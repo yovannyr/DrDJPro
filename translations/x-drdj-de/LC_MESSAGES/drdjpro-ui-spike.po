@@ -4211,3 +4211,9 @@ msgstr " · bestätigt"
 
 msgid " · draft"
 msgstr " · Entwurf"
+
+msgid "Performance"
+msgstr "Performance"
+
+msgid "C/D read-only placeholders"
+msgstr "C/D nur als Platzhalter, schreibgeschützt"

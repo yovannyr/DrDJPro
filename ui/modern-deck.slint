@@ -2,7 +2,7 @@ import { MessageText } from "message-text.slint";
 import { SectionJumpControl, SectionJumpView } from "section-jump.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
-import { HotCueRow } from "theme.slint";
+import { HotCueRow, DjTheme } from "theme.slint";
 import { HoldButton, ValueRail } from "modern-controls.slint";
 import { ModernOverviewStrip, ModernDetailWaveform } from "modern-waveform.slint";
 
@@ -22,17 +22,23 @@ export component ModernTrackHeader inherits Rectangle {
     in property <string> label;
     in property <[float]> peaks;
     in property <[color]> colors;
+    in property <image> overview-picture;
     in property <[HotCueRow]> cues;
     in property <float> playhead: 0.5;
     in property <float> loop-start: -1;
     in property <float> loop-end: -1;
     callback seek(float);
+    // Performance shows tempo and pitch in the header, in the deck colour.
+    in property <bool> show-bpm: false;
+    in property <string> bpm: "";
+    in property <float> pitch-percent: 0;
     background: ModernTheme.surface;
-    height: 102px;
+    height: 104px;
+    Rectangle { x: 0; width: 3px; height: parent.height; background: root.accent; }
     HorizontalLayout {
-        padding: 10px; spacing: 9px;
+        padding: 10px; padding-left: 14px; spacing: 12px;
         Rectangle {
-            width: 58px; height: 58px; background: #202831; border-width: 1px; border-color: root.accent;
+            width: 64px; height: 64px; border-radius: 4px; clip: true; background: #202831; border-width: 1px; border-color: root.accent;
             Rectangle {
                 background: root.cover; border-radius: 4px; opacity: 0.7;
             }
@@ -43,11 +49,21 @@ export component ModernTrackHeader inherits Rectangle {
             spacing: 3px;
             HorizontalLayout {
                 Text { text: root.label; color: root.accent; width: 22px; font-size: 12px; font-weight: 700; }
-                Text { text: root.title == "" ? @tr("No track loaded") : root.title; color: ModernTheme.text; font-size: 15px; font-weight: 700; overflow: elide; }
-                Text { width: 180px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; horizontal-alignment: right; overflow: elide; }
+                Text { text: root.title == "" ? @tr("No track loaded") : root.title; color: ModernTheme.text; font-size: 16px; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                if root.show-bpm : Text {
+                    text: root.bpm == "" ? "—" : root.bpm;
+                    color: root.accent; font-size: 22px; font-weight: 600; font-family: DjTheme.font-numeric;
+                    horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+                }
+                if root.show-bpm : Text {
+                    width: 52px; text: root.loaded ? (root.pitch-percent > 0 ? "+" : "") + round(root.pitch-percent * 10) / 10 + " %" : "";
+                    color: ModernTheme.muted; font-size: 11px; font-family: DjTheme.font-numeric;
+                    horizontal-alignment: right; vertical-alignment: center;
+                }
+                if !root.show-bpm : Text { width: 150px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
             HorizontalLayout {
-                Text { text: root.artist == "" ? "—" : root.artist; color: ModernTheme.muted; font-size: 11px; overflow: elide; }
+                Text { text: root.artist == "" ? "—" : root.artist; color: ModernTheme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
                 if root.section-jump.supported : SectionJumpControl {
                     jump: root.section-jump; deck-label: @tr("Deck ") + root.label;
                     select-target(i) => { root.select-section(i); }
@@ -55,6 +71,7 @@ export component ModernTrackHeader inherits Rectangle {
                     cancel-jump => { root.cancel-section(); }
                 }
                 Text { width: 60px; text: root.musical-key == "" ? @tr("KEY —") : @tr("KEY ") + root.musical-key; color: root.accent; font-size: 10px; horizontal-alignment: right; }
+                if root.show-bpm : Text { width: 104px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
             ModernOverviewStrip {
                 section-mark: root.section-jump.supported ? root.section-jump.mark : -1;
@@ -63,6 +80,7 @@ export component ModernTrackHeader inherits Rectangle {
                 accent: root.accent;
                 peaks: root.peaks;
                 colors: root.colors;
+                picture: root.overview-picture;
                 cues: root.cues;
                 playhead: root.playhead;
                 loop-start: root.loop-start;
@@ -153,6 +171,32 @@ export component ModernPlatter inherits Rectangle {
     }
 }
 
+// Vertical pitch fader with range and value, used by the Performance deck.
+component PitchColumn inherits VerticalLayout {
+    in property <string> bpm;
+    in property <float> pitch-percent;
+    in property <float> pitch-min;
+    in property <float> pitch-max;
+    in property <bool> loaded;
+    in property <bool> enabled;
+    in property <color> accent;
+    callback requested(float);
+    callback gesture-ended();
+    spacing: 4px; width: 46px;
+    Text { text: @tr("TEMPO"); color: ModernTheme.muted; font-size: 9px; horizontal-alignment: center; }
+    ValueRail {
+        width: 30px; horizontal-stretch: 0; vertical-stretch: 1; x: 8px;
+        value: clamp((root.pitch-percent - root.pitch-min) / max(0.000001, root.pitch-max - root.pitch-min), 0, 1);
+        enabled: root.enabled; label: @tr("Pitch"); accent: root.accent;
+        requested(value) => { root.requested(value); }
+        gesture-ended => { root.gesture-ended(); }
+    }
+    Text {
+        text: root.loaded ? (root.pitch-percent > 0 ? "+" : "") + round(root.pitch-percent * 10) / 10 + "%" : "—";
+        color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: center;
+    }
+}
+
 // Single-deck performance panel with jogwheel, transport, pads, tempo.
 export component PerformanceDeck inherits Rectangle {
     in property <image> cover-image;
@@ -193,7 +237,132 @@ export component PerformanceDeck inherits Rectangle {
     border-width: 1px;
     border-color: root.external-hover ? root.accent : ModernTheme.line;
     min-width: 210px;
+    // Performance layout: no platter (the controller or the stacked waveforms
+    // carry the timing), sync row inside the deck, pitch fader on the outer edge.
+    in property <bool> show-platter: true;
+    in property <bool> mirrored: false;
+    in property <bool> sync-active: false;
+    in property <bool> keylock-active: false;
+    in property <bool> quantize-active: false;
+    border-radius: 6px;
     VerticalLayout {
+    if !root.show-platter : HorizontalLayout {
+        padding: 10px; spacing: 12px;
+        if root.mirrored : PitchColumn {
+            bpm: root.bpm; pitch-percent: root.pitch-percent; pitch-min: root.pitch-min; pitch-max: root.pitch-max;
+            loaded: root.loaded; enabled: root.controllable && root.loaded; accent: root.accent;
+            requested(value) => { root.control-requested(root.deck-index, ControlKind.pitch, value); }
+            gesture-ended => { root.gesture-ended(root.deck-index); }
+        }
+        VerticalLayout {
+            spacing: 8px; horizontal-stretch: 1;
+            // Rows keep their labels readable down to the 850 px window minimum.
+            HorizontalLayout {
+                spacing: 6px; height: 32px;
+                HoldButton {
+                    text: @tr("SYNC"); active: root.sync-active; accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.sync); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: @tr("KEYLOCK"); active: root.keylock-active; accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable;
+                    started => { root.action(root.deck-index, DeckAction.keylock); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: @tr("QUANTIZE"); active: root.quantize-active; accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable;
+                    started => { root.action(root.deck-index, DeckAction.quantize); }
+                    canceled => { }
+                }
+            }
+            for row in [0, 4] : HorizontalLayout {
+                spacing: 6px;
+                for offset in [0, 1, 2, 3] : HoldButton {
+                    property <int> slot: row + offset;
+                    property <bool> set: self.slot < root.cues.length && root.cues[self.slot].occupied;
+                    horizontal-stretch: 1; height: 40px;
+                    accessibility-label: "" + (self.slot + 1) + (self.set ? " " + root.cues[self.slot].name : "");
+                    text: !self.set ? "" + (self.slot + 1) : (root.cues[self.slot].name == "" ? @tr("Cue ") + (self.slot + 1) : root.cues[self.slot].name);
+                    caption: self.set ? "" + (self.slot + 1) : "";
+                    stripe: self.set ? root.cues[self.slot].tint : transparent;
+                    accent: self.set ? root.cues[self.slot].tint : root.accent;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.hold-started(root.deck-index, HoldAction.hot-cue, self.slot); }
+                    ended => { root.hold-ended(root.deck-index, HoldAction.hot-cue, self.slot); }
+                    canceled => { root.hold-canceled(root.deck-index, HoldAction.hot-cue, self.slot); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px; height: 32px;
+                HoldButton {
+                    text: @tr("LOOP"); active: root.loop-active; accent: root.accent; horizontal-stretch: 1.4;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.loop-toggle); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: "1/2"; accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.loop-half); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: @tr("x2"); accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.loop-double); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: @tr("FX"); accent: root.accent; horizontal-stretch: 1;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.fx); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: @tr("EDIT"); accent: root.accent; horizontal-stretch: 1.4;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.edit); }
+                    canceled => { }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 6px; height: 42px;
+                HoldButton {
+                    text: @tr("CUE"); horizontal-stretch: 1; height: 42px; accent: DjTheme.cue-amber;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.hold-started(root.deck-index, HoldAction.cue, -1); }
+                    ended => { root.hold-ended(root.deck-index, HoldAction.cue, -1); }
+                    canceled => { root.hold-canceled(root.deck-index, HoldAction.cue, -1); }
+                }
+                HoldButton {
+                    text: root.playing ? @tr("PAUSE") : @tr("PLAY"); horizontal-stretch: 1.4; height: 42px;
+                    active: root.playing; accent: DjTheme.play-green;
+                    enabled: root.controllable && root.loaded;
+                    started => { root.action(root.deck-index, DeckAction.play-pause); }
+                    canceled => { }
+                }
+                HoldButton {
+                    text: !root.supported ? @tr("UNSUPPORTED") : (root.can-control ? @tr("LOAD") : @tr("READ ONLY"));
+                    accent: root.accent; height: 42px; horizontal-stretch: 0.8;
+                    accessibility-label: @tr("DECK ") + root.label + @tr(" load track");
+                    enabled: root.controllable;
+                    started => { root.action(root.deck-index, DeckAction.load); }
+                    canceled => { }
+                }
+            }
+        }
+        if !root.mirrored : PitchColumn {
+            bpm: root.bpm; pitch-percent: root.pitch-percent; pitch-min: root.pitch-min; pitch-max: root.pitch-max;
+            loaded: root.loaded; enabled: root.controllable && root.loaded; accent: root.accent;
+            requested(value) => { root.control-requested(root.deck-index, ControlKind.pitch, value); }
+            gesture-ended => { root.gesture-ended(root.deck-index); }
+        }
+    }
+    if root.show-platter : VerticalLayout {
         padding: 10px; spacing: 8px;
         HorizontalLayout {
             Text { text: @tr("DECK ") + root.label; color: root.accent; font-size: 11px; font-weight: 700; }
@@ -203,7 +372,7 @@ export component PerformanceDeck inherits Rectangle {
             spacing: 8px;
             Rectangle {
                 horizontal-stretch: 1;
-                min-height: root.compact ? 112px : 190px;
+                min-height: root.compact ? 112px : 168px;
                 preferred-height: root.compact ? 132px : 212px;
                 ModernPlatter {
                     width: min(parent.width, parent.height); height: self.width;
@@ -228,7 +397,7 @@ export component PerformanceDeck inherits Rectangle {
                 ValueRail {
                     width: 22px; horizontal-stretch: 0;
                     value: clamp((root.pitch-percent - root.pitch-min) / max(0.000001, root.pitch-max - root.pitch-min), 0, 1);
-                    enabled: root.controllable && root.loaded; label: @tr("Pitch");
+                    enabled: root.controllable && root.loaded; label: @tr("Pitch"); accent: root.accent;
                     requested(value) => { root.control-requested(root.deck-index, ControlKind.pitch, value); }
                     gesture-ended => { root.gesture-ended(root.deck-index); }
                 }
@@ -321,5 +490,6 @@ export component PerformanceDeck inherits Rectangle {
                 canceled => { }
             }
         }
+    }
     }
 }

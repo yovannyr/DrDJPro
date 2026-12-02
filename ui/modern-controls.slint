@@ -1,4 +1,5 @@
 import { ModernTheme } from "modern-theme.slint";
+import { DjTheme } from "theme.slint";
 
 // Edge-aware control: never turn a cue press into an ordinary clicked callback.
 export component HoldButton inherits Rectangle {
@@ -7,17 +8,22 @@ export component HoldButton inherits Rectangle {
     in property <bool> enabled: false;
     in property <bool> active: false;
     in property <color> accent: ModernTheme.green;
+    // Cue pads: a colour stripe on the left instead of a tinted face.
+    in property <color> stripe: transparent;
+    in property <string> caption;
     callback started();
     callback ended();
     callback canceled();
     property <bool> engaged: false;
     min-width: 24px;
     preferred-width: 56px;
-    height: 28px;
-    border-radius: 2px;
+    height: 32px;
+    border-radius: 5px;
     border-width: 1px;
-    border-color: key.has-focus ? #efffff : ModernTheme.line;
-    background: root.engaged ? root.accent : (root.active ? #244235 : ModernTheme.raised);
+    border-color: key.has-focus ? ModernTheme.blue : (root.active && root.enabled ? root.accent : ModernTheme.line);
+    background: root.engaged ? root.accent
+        : (root.active ? root.accent.mix(ModernTheme.raised, 0.18)
+        : (touch.has-hover && root.enabled ? ModernTheme.raised.brighter(0.25) : ModernTheme.raised));
     forward-focus: key;
     accessible-role: button;
     accessible-label: root.accessibility-label;
@@ -29,9 +35,26 @@ export component HoldButton inherits Rectangle {
             root.canceled();
         }
     }
+    if root.stripe != transparent : Rectangle {
+        x: 0; y: 0; width: 4px; height: parent.height;
+        border-top-left-radius: 5px; border-bottom-left-radius: 5px;
+        background: root.stripe;
+    }
+    if root.caption != "" : Text {
+        x: 12px; y: parent.height - 18px; height: 14px; width: parent.width - 18px;
+        text: root.caption; color: ModernTheme.muted; font-size: 10px;
+        font-family: DjTheme.font-numeric; overflow: elide;
+    }
     Text {
-        text: root.text; color: root.enabled ? ModernTheme.text : ModernTheme.muted;
-        font-size: 11px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+        x: root.stripe != transparent ? 12px : 6px;
+        width: parent.width - (root.stripe != transparent ? 18px : 12px);
+        y: root.caption != "" ? 4px : 0px;
+        height: root.caption != "" ? 18px : parent.height;
+        horizontal-alignment: root.stripe != transparent ? left : center;
+        text: root.text;
+        color: !root.enabled ? ModernTheme.muted : (root.engaged ? ModernTheme.background : (root.active ? root.accent.brighter(0.3) : ModernTheme.text));
+        font-size: 11px; font-weight: 600; letter-spacing: 0.3px;
+        vertical-alignment: center; overflow: elide;
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -76,28 +99,56 @@ export component ValueRail inherits Rectangle {
     in property <float> value: 0.5;
     in property <bool> vertical: true;
     in property <bool> enabled: false;
-    in property <color> accent: ModernTheme.text;
+    in property <color> accent: DjTheme.deck-a;
     in property <string> label;
     callback requested(float);
     callback gesture-ended();
-    background: #080a0d;
-    border-width: 1px; border-color: ModernTheme.line;
+    background: transparent;
     min-width: 14px; min-height: 14px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: 0.01;
+    accessible-action-set-value(v) => {
+        if root.enabled && v.is-float() { root.requested(clamp(v.to-float(), 0, 1)); root.gesture-ended(); }
+    }
     property <bool> dragging: false;
+    // Same look as the round slider thumbs in Classic: thin track, filled up to
+    // the value in the accent colour, round thumb with a coloured core.
+    property <length> thumb: 18px;
+    property <float> level: clamp(root.value, 0, 1);
     Rectangle {
-        x: root.vertical ? (parent.width - 2px) / 2 : 4px;
-        y: root.vertical ? 4px : (parent.height - 2px) / 2;
-        width: root.vertical ? 2px : parent.width - 8px;
-        height: root.vertical ? parent.height - 8px : 2px;
-        background: ModernTheme.line;
+        x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
+        y: root.vertical ? root.thumb / 2 : (parent.height - 4px) / 2;
+        width: root.vertical ? 4px : max(0px, parent.width - root.thumb);
+        height: root.vertical ? max(0px, parent.height - root.thumb) : 4px;
+        border-radius: 2px;
+        background: #2a303b;
     }
     Rectangle {
-        x: root.vertical ? 2px : 4px + clamp(root.value, 0, 1) * max(0px, parent.width - 18px);
-        y: root.vertical ? 4px + (1 - clamp(root.value, 0, 1)) * max(0px, parent.height - 18px) : (parent.height - 2px) / 2;
-        width: root.vertical ? parent.width - 4px : 10px;
-        height: root.vertical ? 10px : parent.height - 4px;
-        background: root.enabled ? root.accent : #677382;
-        border-radius: 1px;
+        x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
+        y: root.vertical ? root.thumb / 2 + (1 - root.level) * max(0px, parent.height - root.thumb) : (parent.height - 4px) / 2;
+        width: root.vertical ? 4px : root.level * max(0px, parent.width - root.thumb);
+        height: root.vertical ? root.level * max(0px, parent.height - root.thumb) : 4px;
+        border-radius: 2px;
+        background: root.enabled ? root.accent : #4a525f;
+    }
+    Rectangle {
+        width: root.thumb; height: root.thumb; border-radius: root.thumb / 2;
+        x: root.vertical ? (parent.width - root.thumb) / 2 : root.level * max(0px, parent.width - root.thumb);
+        y: root.vertical ? (1 - root.level) * max(0px, parent.height - root.thumb) : (parent.height - root.thumb) / 2;
+        background: #2b3240; border-width: 1px; border-color: #3a4150;
+        drop-shadow-blur: 3px; drop-shadow-color: #00000080; drop-shadow-offset-y: 1px;
+        Rectangle {
+            width: touch.has-hover || root.dragging ? 12px : 10px; height: self.width;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: root.enabled ? root.accent : #4a525f;
+            animate width { duration: 80ms; }
+        }
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -156,8 +207,8 @@ export component ModernKnob inherits Rectangle {
         width: min(32px, root.height - 15px); height: self.width;
         x: (parent.width - self.width) / 2; y: (root.height - self.height - 13px) / 2;
         border-radius: self.width / 2;
-        background: #222932; border-width: 1px;
-        border-color: keys.has-focus ? #eeeeee : ModernTheme.line;
+        background: @radial-gradient(circle, #2a303b 0%, #171b22 100%); border-width: 1px;
+        border-color: keys.has-focus ? ModernTheme.blue : #333a46;
         indicator := Rectangle {
             width: 5px; height: 5px; border-radius: 2.5px;
             x: (parent.width - self.width) / 2 + (parent.width / 2 - 4px) * sin(root.pointer-angle);

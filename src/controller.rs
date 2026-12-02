@@ -295,6 +295,12 @@ type SearchRequest = (
     crate::library::SearchSpec,
 );
 const LIBRARY_PAGE_SIZE: usize = 200;
+/// Pixel waveform image sizes; Slint scales them to the widget, so these only
+/// bound detail and per-update cost, not layout.
+const OVERVIEW_IMAGE_WIDTH: u32 = 1600;
+const OVERVIEW_IMAGE_HEIGHT: u32 = 72;
+const DETAIL_IMAGE_WIDTH: u32 = 1600;
+const DETAIL_IMAGE_HEIGHT: u32 = 144;
 
 /// Physical pitch fader must be within this many percentage points of the current pitch
 /// before it may drive a deck; prevents a tempo jump after a GUI or range change.
@@ -9329,14 +9335,22 @@ impl AudioController {
                     .detail
                     .as_ref()
                     .map_or_else(ModelRc::default, |d| color_model(d.overview_colors()));
+                // Rendered once per prepared track on the GUI thread.
+                let picture = s.detail.as_ref().map_or_else(slint::Image::default, |d| {
+                    slint::Image::from_rgba8(
+                        d.render_overview_image(OVERVIEW_IMAGE_WIDTH, OVERVIEW_IMAGE_HEIGHT),
+                    )
+                });
                 match id {
                     DeckId::A => {
                         ui.set_left_waveform(model);
                         ui.set_left_waveform_colors(colors);
+                        ui.set_left_overview_image(picture);
                     }
                     DeckId::B => {
                         ui.set_right_waveform(model);
                         ui.set_right_waveform_colors(colors);
+                        ui.set_right_overview_image(picture);
                     }
                 }
                 displayed[index] = s.overview.clone();
@@ -9381,14 +9395,22 @@ impl AudioController {
                 if changed {
                     let model = ModelRc::new(Rc::new(VecModel::from(detail.render(range))));
                     let colors = color_model(&detail.render_colors(range));
+                    // Only when the visible range moved; ~0.9 MB per deck, GUI thread only.
+                    let picture = slint::Image::from_rgba8(detail.render_image(
+                        range,
+                        DETAIL_IMAGE_WIDTH,
+                        DETAIL_IMAGE_HEIGHT,
+                    ));
                     match id {
                         DeckId::A => {
                             ui.set_left_detail(model);
                             ui.set_left_detail_colors(colors);
+                            ui.set_left_detail_image(picture);
                         }
                         DeckId::B => {
                             ui.set_right_detail(model);
                             ui.set_right_detail_colors(colors);
+                            ui.set_right_detail_image(picture);
                         }
                     }
                 }
@@ -9902,6 +9924,13 @@ mod tests {
         ui.invoke_modern_action(0, crate::DeckAction::PlayPause);
         assert!(engine.snapshot(DeckId::A).playing);
 
+        ui.invoke_modern_hold_started(0, crate::HoldAction::NudgeForward, -1);
+        assert_eq!(engine.snapshot(DeckId::A).nudge_direction, 1);
+        ui.set_view_mode(crate::LayoutMode::Performance);
+        ui.invoke_layout_changed();
+        assert_eq!(ui.get_layout_index(), 2);
+        assert_eq!(engine.snapshot(DeckId::A).nudge_direction, 0);
+        assert!(engine.snapshot(DeckId::A).playing);
         ui.invoke_modern_hold_started(0, crate::HoldAction::NudgeForward, -1);
         assert_eq!(engine.snapshot(DeckId::A).nudge_direction, 1);
         ui.set_view_mode(crate::LayoutMode::Classic);
@@ -19548,7 +19577,7 @@ mod tests {
             assert_eq!(ui.get_selected_crate(), id);
             assert_eq!(ui.get_library_rows().row_count(), 1);
             let row = control(&ui, "Library track 1");
-            assert!((row.size().height - 22.).abs() < 0.1);
+            assert!((row.size().height - 24.).abs() < 0.1);
         }
         ui.invoke_select_crate(-1);
         finish_search(&c);
@@ -22572,7 +22601,7 @@ mod tests {
             model.row_data_calls.get() > reads_before_show,
             "Showing covers must invalidate the existing delegate's row data"
         );
-        assert!(cell.size().height <= 22. && cell.size().width <= 36.);
+        assert!(cell.size().height <= 24. && cell.size().width <= 36.);
         assert!(std::ptr::eq(rows.as_any(), ui.get_library_rows().as_any()));
         let deadline = Instant::now() + Duration::from_secs(5);
         while rows.row_data(0).unwrap().cover.size().width == 0 {

@@ -4211,3 +4211,9 @@ msgstr " · aprobado"
 
 msgid " · draft"
 msgstr " · borrador"
+
+msgid "Performance"
+msgstr "Performance"
+
+msgid "C/D read-only placeholders"
+msgstr "C/D: marcadores de solo lectura"

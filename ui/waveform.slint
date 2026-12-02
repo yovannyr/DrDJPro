@@ -1,7 +1,8 @@
 import { MessageText } from "message-text.slint";
 import { SectionJumpMarker } from "section-jump.slint";
 // Generated with the full local GUI input; input handlers are retained.
-import { Button, Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 
 export component WaveformStrip inherits Rectangle {
@@ -11,6 +12,7 @@ export component WaveformStrip inherits Rectangle {
     in property <brush> accent;
     in property <[float]> values;
     in property <[color]> colors;
+    in property <image> picture;
     in property <[BeatLine]> beats;
     in property <[HotCueRow]> hot-cues;
     in property <LoopRange> loop-range;
@@ -41,12 +43,25 @@ export component WaveformStrip inherits Rectangle {
         width: min(max(1px, max(0, root.loop-range.end - root.loop-range.start) / 100 * parent.width), max(0px,parent.width - self.x));
         height: parent.height; background: root.loop-range.active ? #36dfa333 : #a8b3c31c;
     }
-    for value[i] in values : Rectangle {
-        x: i * parent.width / max(1, values.length);
-        y: (parent.height - self.height) / 2;
-        width: parent.width / max(1, values.length);
-        height: clamp(value, 0, 1) * max(0px, parent.height - 6px);
-        background: i < colors.length ? colors[i] : accent;
+    // Pixel waveform from Rust (three layered bands); bars remain the fallback
+    // for demo data and tests. The played part of an overview is dimmed.
+    if root.picture.width > 0 : Image {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        source: root.picture; image-fit: fill; image-rendering: smooth;
+    }
+    if root.picture.width > 0 && root.overview : Rectangle {
+        x: 0; width: clamp(root.marker, 0, 100) / 100 * parent.width; height: parent.height;
+        background: #0b0d11a0;
+    }
+    if root.picture.width == 0 : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        for value[i] in root.values : Rectangle {
+            x: i * parent.width / max(1, root.values.length);
+            y: (parent.height - self.height) / 2;
+            width: parent.width / max(1, root.values.length);
+            height: clamp(value, 0, 1) * max(0px, parent.height - 6px);
+            background: i < root.colors.length ? root.colors[i] : root.accent;
+        }
     }
     for line in beats : Rectangle {
         accessible-role: image; accessible-label: deck-label + (line.warp-marker ? @tr(" warp marker") : @tr(" beat line")); accessible-value: line.position;
@@ -137,6 +152,7 @@ export component DetailWaveform inherits Rectangle {
     in property <brush> accent;
     in property <[float]> detail;
     in property <[color]> colors;
+    in property <image> picture;
     in property <[BeatLine]> beats;
     in property <[HotCueRow]> hot-cues;
     in property <LoopRange> loop-range;
@@ -246,7 +262,7 @@ export component DetailWaveform inherits Rectangle {
             min-height: 36px; preferred-height: 82px; max-height: 108px; vertical-stretch: 1;
             section-mark: root.section-mark;
             overview: false; deck-label: root.deck-label; accent: root.accent;
-            values: root.detail; colors: root.colors; hot-cues: root.hot-cues; loop-range: root.loop-range; beats: root.beats; enabled: root.enabled;
+            values: root.detail; colors: root.colors; picture: root.picture; hot-cues: root.hot-cues; loop-range: root.loop-range; beats: root.beats; enabled: root.enabled;
             position: root.position; marker: root.marker; range-start: root.detail-start; range-end: root.detail-end;
             seek(value) => { root.seek(value); }
         }

@@ -5,7 +5,7 @@
 Abre Configuración → Todas las configuraciones.... A través de las pestañas Decks, Audio, Mezclador, Biblioteca y vista, Controlador e IA accedes a las distintas secciones. Con Esc o Atrás vuelves a los decks para llegar a la superficie de trabajo.
 
 - Decks. Con el MC4000 conectado, puedes cambiar entre Entrenamiento y Decks virtuales en Vista. Para la cuadrícula de cuantización, primero cargas una pista y activas CUANTIZAR a la derecha en la barra superior. Selecciona la anchura de la cuadrícula para A o B. Con la cuadrícula de beat activa, los cues nuevos se ajustan a la cuadrícula. Iniciar cue en la cuadrícula controla el momento del salto de cue. Ajustar loops alinea los loops automáticos con la cuadrícula.
-- Biblioteca y vista. Selecciona Clásica o Moderna como diseño. A través de las casillas de verificación muestras las columnas de tabla deseadas. Mostrar tonalidad y energía en portadas muestra la tonalidad y la energía directamente en las portadas cuando los datos están disponibles. REMOTO abre la ventana de visualización independiente.
+- Biblioteca y vista. Selecciona Clásica, Moderna o Performance como diseño. A través de las casillas de verificación muestras las columnas de tabla deseadas. Mostrar tonalidad y energía en portadas muestra la tonalidad y la energía directamente en las portadas cuando los datos están disponibles. REMOTO abre la ventana de visualización independiente.
 
 ## Manual, atajos de teclado y número de versión
 

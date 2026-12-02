@@ -1,6 +1,6 @@
 import { SectionJumpView } from "section-jump.slint";
 import { ModernTheme } from "modern-theme.slint";
-import { BeatLine, HotCueRow } from "theme.slint";
+import { BeatLine, HotCueRow, DjTheme } from "theme.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
 import { ModernTrackHeader, PerformanceDeck } from "modern-deck.slint";
 import { ModernChannelStrip } from "modern-mixer.slint";
@@ -68,16 +68,20 @@ export component ModernPair inherits Rectangle {
     in property <bool> compact: false;
     in property <bool> show-crossfader: true;
     in property <float> crossfader: 0.5;
-    in property <color> left-accent: ModernTheme.green;
-    in property <color> right-accent: ModernTheme.blue;
+    in property <color> left-accent: ModernTheme.blue;
+    in property <color> right-accent: ModernTheme.orange;
     in property <[float]> left-overview;
     in property <[float]> right-overview;
     in property <[float]> left-detail;
     in property <[float]> right-detail;
     in property <[color]> left-overview-colors;
     in property <[color]> left-detail-colors;
+    in property <image> left-overview-image;
+    in property <image> left-detail-image;
     in property <[color]> right-overview-colors;
     in property <[color]> right-detail-colors;
+    in property <image> right-overview-image;
+    in property <image> right-detail-image;
     in property <[HotCueRow]> left-cues;
     in property <[HotCueRow]> right-cues;
     in property <[BeatLine]> left-beats;
@@ -117,6 +121,10 @@ export component ModernPair inherits Rectangle {
     in property <bool> right-monitored: false;
     in property <bool> right-monitor-available: false;
     in property <int> external-drop-deck: -1;
+    // Performance: full-width stacked detail waveforms, platter-free decks and
+    // a compact centre mixer. The deck and header elements stay the same
+    // instances so drop targets and controller bindings are unchanged.
+    in property <bool> performance: false;
     background: ModernTheme.background;
     callback action(int, DeckAction);
     callback hold-started(int, HoldAction, int);
@@ -148,35 +156,80 @@ export component ModernPair inherits Rectangle {
         HorizontalLayout {
             spacing: 2px;
             left-header := ModernTrackHeader {
+                // Equal halves regardless of title length.
+                horizontal-stretch: 1; preferred-width: 0px;
                 section-jump: root.left-section;
                 select-section(i) => { root.select-section-target(0, i); }
                 arm-section => { root.arm-section-jump(0); }
                 cancel-section => { root.cancel-section-jump(0); }
                 cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; artist: root.left-artist;
                 musical-key: root.left-musical-key; time-text: root.left-time-text;
+                show-bpm: root.performance; bpm: root.left-bpm; pitch-percent: root.left-pitch-percent;
                 loaded: root.left-loaded; label: root.first-index == 0 ? "A" : "C";
                 accent: root.left-accent; peaks: root.left-overview; colors: root.left-overview-colors;
+                overview-picture: root.left-overview-image;
                 cues: root.left-cues; playhead: root.left-playhead;
                 loop-start: root.left-overview-loop-start; loop-end: root.left-overview-loop-end;
                 seek(position) => { root.seek-requested(root.first-index, position); }
             }
             right-header := ModernTrackHeader {
+                // Equal halves regardless of title length.
+                horizontal-stretch: 1; preferred-width: 0px;
                 section-jump: root.right-section;
                 select-section(i) => { root.select-section-target(1, i); }
                 arm-section => { root.arm-section-jump(1); }
                 cancel-section => { root.cancel-section-jump(1); }
                 cover-image: root.right-cover-image; cover: root.right-cover; title: root.right-title; artist: root.right-artist;
                 musical-key: root.right-musical-key; time-text: root.right-time-text;
+                show-bpm: root.performance; bpm: root.right-bpm; pitch-percent: root.right-pitch-percent;
                 loaded: root.right-loaded; label: root.first-index == 0 ? "B" : "D";
                 accent: root.right-accent; peaks: root.right-overview; colors: root.right-overview-colors;
+                overview-picture: root.right-overview-image;
                 cues: root.right-cues; playhead: root.right-playhead;
                 loop-start: root.right-overview-loop-start; loop-end: root.right-overview-loop-end;
                 seek(position) => { root.seek-requested(root.first-index + 1, position); }
             }
         }
+        // Performance: both detail waveforms across the full width, one playhead line.
+        if root.performance : Rectangle {
+            vertical-stretch: 1; min-height: 100px; background: DjTheme.wave-bg;
+            VerticalLayout {
+                spacing: 1px;
+                ModernDetailWaveform {
+                    min-height: 48px; vertical-stretch: 1;
+                    deck-label: @tr("A / DETAIL"); accessible-deck-label: @tr("Deck A");
+                    accent: root.left-accent;
+                    section-mark: root.left-section.supported ? root.left-section.mark : -1;
+                    detail: root.left-detail; colors: root.left-detail-colors; picture: root.left-detail-image;
+                    beats: root.left-beats; cues: root.left-cues;
+                    playhead: root.left-detail-playhead;
+                    loop-start: root.left-detail-loop-start; loop-end: root.left-detail-loop-end;
+                    detail-start: root.left-detail-start; detail-end: root.left-detail-end;
+                    enabled: root.active-view && root.left-supported && root.left-can-control && root.left-loaded;
+                    seek(position) => { root.seek-requested(root.first-index, position); }
+                    zoom-step(step) => { root.detail-zoom(root.first-index, step); }
+                }
+                ModernDetailWaveform {
+                    min-height: 48px; vertical-stretch: 1;
+                    deck-label: @tr("B / DETAIL"); accessible-deck-label: @tr("Deck B");
+                    accent: root.right-accent;
+                    section-mark: root.right-section.supported ? root.right-section.mark : -1;
+                    detail: root.right-detail; colors: root.right-detail-colors; picture: root.right-detail-image;
+                    beats: root.right-beats; cues: root.right-cues;
+                    playhead: root.right-detail-playhead;
+                    loop-start: root.right-detail-loop-start; loop-end: root.right-detail-loop-end;
+                    detail-start: root.right-detail-start; detail-end: root.right-detail-end;
+                    enabled: root.active-view && root.right-supported && root.right-can-control && root.right-loaded;
+                    seek(position) => { root.seek-requested(root.first-index + 1, position); }
+                    zoom-step(step) => { root.detail-zoom(root.first-index + 1, step); }
+                }
+            }
+        }
         // Main performance area
         HorizontalLayout {
             spacing: 2px;
+            vertical-stretch: root.performance ? 0 : 1;
+            min-height: root.performance ? 244px : 0px;
             // Left deck
             left-performance-deck := PerformanceDeck {
                 cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; bpm: root.left-bpm;
@@ -186,6 +239,8 @@ export component ModernPair inherits Rectangle {
                 external-hover: root.external-drop-deck == root.first-index;
                 cues: root.left-cues; accent: root.left-accent; label: root.first-index == 0 ? "A" : "C";
                 deck-index: root.first-index; active-view: root.active-view; compact: root.compact;
+                show-platter: !root.performance; mirrored: false;
+                sync-active: root.left-sync-active; keylock-active: root.left-keylock-active; quantize-active: root.left-quantize-active;
                 horizontal-stretch: 1;
                 action(deck, action) => { root.action(deck, action); }
                 hold-started(deck, kind, slot) => { root.hold-started(deck, kind, slot); }
@@ -202,7 +257,7 @@ export component ModernPair inherits Rectangle {
                 platter-pitch-percent: root.left-platter-pitch-percent;
             }
             // Left mixer strip
-            ModernChannelStrip {
+            if !root.performance : ModernChannelStrip {
                 accent: root.left-accent; active-view: root.active-view;
                 deck-index: root.first-index; supported: root.left-supported; can-control: root.left-can-control;
                 gain: root.left-gain; high: root.left-high; mid: root.left-mid; low: root.left-low;
@@ -213,7 +268,7 @@ export component ModernPair inherits Rectangle {
                 gesture-ended(deck) => { root.gesture-ended(deck); }
             }
             // Center waveform area
-            Rectangle {
+            if !root.performance : Rectangle {
                 horizontal-stretch: 1.4; min-width: 180px; background: ModernTheme.surface;
                 VerticalLayout {
                     padding: 10px; spacing: 8px;
@@ -272,7 +327,7 @@ export component ModernPair inherits Rectangle {
                         accessible-deck-label: root.first-index == 0 ? @tr("Deck A") : @tr("Deck C");
                         accent: root.left-accent;
                         section-mark: root.left-section.supported ? root.left-section.mark : -1;
-                        detail: root.left-detail; colors: root.left-detail-colors;
+                        detail: root.left-detail; colors: root.left-detail-colors; picture: root.left-detail-image;
                         beats: root.left-beats; cues: root.left-cues;
                         playhead: root.left-detail-playhead;
                         loop-start: root.left-detail-loop-start; loop-end: root.left-detail-loop-end;
@@ -287,7 +342,7 @@ export component ModernPair inherits Rectangle {
                         accessible-deck-label: root.first-index == 0 ? @tr("Deck B") : @tr("Deck D");
                         accent: root.right-accent;
                         section-mark: root.right-section.supported ? root.right-section.mark : -1;
-                        detail: root.right-detail; colors: root.right-detail-colors;
+                        detail: root.right-detail; colors: root.right-detail-colors; picture: root.right-detail-image;
                         beats: root.right-beats; cues: root.right-cues;
                         playhead: root.right-detail-playhead;
                         loop-start: root.right-detail-loop-start; loop-end: root.right-detail-loop-end;
@@ -310,8 +365,55 @@ export component ModernPair inherits Rectangle {
                     }
                 }
             }
+            // Performance: compact mixer between the decks.
+            if root.performance : Rectangle {
+                background: DjTheme.panel-dark; border-radius: 6px;
+                VerticalLayout {
+                    padding: 6px; spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 4px; vertical-stretch: 1;
+                        ModernChannelStrip {
+                            wide: true;
+                            accent: root.left-accent; active-view: root.active-view;
+                            deck-index: root.first-index; supported: root.left-supported; can-control: root.left-can-control;
+                            gain: root.left-gain; high: root.left-high; mid: root.left-mid; low: root.left-low;
+                            filter: root.left-filter; volume: root.left-volume; meter: root.left-meter;
+                            monitored: root.left-monitored; monitor-available: root.left-monitor-available;
+                            action(deck, action) => { root.action(deck, action); }
+                            control-requested(deck, kind, value) => { root.control-requested(deck, kind, value); }
+                            gesture-ended(deck) => { root.gesture-ended(deck); }
+                        }
+                        ModernChannelStrip {
+                            wide: true;
+                            accent: root.right-accent; active-view: root.active-view;
+                            deck-index: root.first-index + 1; supported: root.right-supported; can-control: root.right-can-control;
+                            gain: root.right-gain; high: root.right-high; mid: root.right-mid; low: root.right-low;
+                            filter: root.right-filter; volume: root.right-volume; meter: root.right-meter;
+                            monitored: root.right-monitored; monitor-available: root.right-monitor-available;
+                            action(deck, action) => { root.action(deck, action); }
+                            control-requested(deck, kind, value) => { root.control-requested(deck, kind, value); }
+                            gesture-ended(deck) => { root.gesture-ended(deck); }
+                        }
+                    }
+                    if root.show-crossfader : VerticalLayout {
+                        spacing: 2px;
+                        ValueRail {
+                            height: 22px; vertical: false; value: root.crossfader;
+                            enabled: root.active-view && root.left-can-control && root.right-can-control && root.left-supported && root.right-supported;
+                            label: @tr("Crossfader");
+                            requested(value) => { root.control-requested(-1, ControlKind.crossfader, value); }
+                            gesture-ended => { root.gesture-ended(-1); }
+                        }
+                        HorizontalLayout {
+                            Text { text: "A"; color: root.left-accent; font-size: 10px; font-family: DjTheme.font-numeric; }
+                            Text { text: @tr("CROSSFADER"); color: ModernTheme.muted; font-size: 9px; horizontal-alignment: center; horizontal-stretch: 1; }
+                            Text { text: "B"; color: root.right-accent; font-size: 10px; font-family: DjTheme.font-numeric; }
+                        }
+                    }
+                }
+            }
             // Right mixer strip
-            ModernChannelStrip {
+            if !root.performance : ModernChannelStrip {
                 accent: root.right-accent; active-view: root.active-view;
                 deck-index: root.first-index + 1; supported: root.right-supported; can-control: root.right-can-control;
                 gain: root.right-gain; high: root.right-high; mid: root.right-mid; low: root.right-low;
@@ -332,6 +434,8 @@ export component ModernPair inherits Rectangle {
                 label: root.first-index == 0 ? "B" : "D";
                 deck-index: root.first-index + 1; accent: root.right-accent;
                 compact: root.compact; active-view: root.active-view;
+                show-platter: !root.performance; mirrored: true;
+                sync-active: root.right-sync-active; keylock-active: root.right-keylock-active; quantize-active: root.right-quantize-active;
                 horizontal-stretch: 1;
                 action(deck, action) => { root.action(deck, action); }
                 hold-started(deck, kind, slot) => { root.hold-started(deck, kind, slot); }

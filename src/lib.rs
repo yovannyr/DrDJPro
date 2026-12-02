@@ -213,6 +213,9 @@ mod ui_framework;
 
 mod waveform_overlay;
 
+/// Pixel waveform images for the GUI thread (display only).
+pub mod waveform_image;
+
 #[path = "features/presentation.rs"]
 pub mod presentation;
 

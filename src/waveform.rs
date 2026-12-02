@@ -95,6 +95,53 @@ impl DetailPeaks {
             .collect()
     }
 
+    /// Pixel image of the visible range: one column per image column, three
+    /// layered bands. Runs on the GUI timer from prepared envelopes only.
+    pub fn render_image(
+        &self,
+        range: DetailRange,
+        width: u32,
+        height: u32,
+    ) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+        let first = (range.start_frame / DETAIL_FRAMES_PER_PEAK).min(self.chunks());
+        let end = range
+            .end_frame
+            .div_ceil(DETAIL_FRAMES_PER_PEAK)
+            .clamp(first, self.chunks());
+        drdjpro_ui_spike::waveform_image::render(width, height, end - first, |chunks| {
+            self.column(first + chunks.start..first + chunks.end)
+        })
+    }
+
+    /// Full-track pixel overview from the same envelope; rendered once per track.
+    pub fn render_overview_image(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+        drdjpro_ui_spike::waveform_image::render(width, height, self.chunks(), |chunks| {
+            self.column(chunks)
+        })
+    }
+
+    fn chunks(&self) -> usize {
+        self.peaks.len().min(self.bands.detail.len())
+    }
+
+    fn column(&self, chunks: std::ops::Range<usize>) -> drdjpro_ui_spike::waveform_image::Column {
+        let peak = self.peaks[chunks.clone()]
+            .iter()
+            .copied()
+            .fold(0.0_f32, f32::max);
+        let mut bands = [0.0_f32; 3];
+        for energy in &self.bands.detail[chunks] {
+            for (sum, value) in bands.iter_mut().zip(energy.levels()) {
+                *sum += value;
+            }
+        }
+        drdjpro_ui_spike::waveform_image::Column { peak, bands }
+    }
+
     fn peak_ranges(&self, range: DetailRange) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
         let frames = range.end_frame - range.start_frame;
         let bins = frames.min(OVERVIEW_BINS);
