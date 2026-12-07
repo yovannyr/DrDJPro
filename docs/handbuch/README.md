@@ -8,6 +8,8 @@ Die Performance-Übungen zeigen die Windows-App vom 7. Dezember 2026. Die frühe
 
 [Übungsaudio herunterladen](Dr_DJ_Pro_Uebungsaudio.zip) · Drei kurze Deck-Tracks und zwei Pad-Klänge aus derselben Studioaufnahme stehen zum Nachspielen der Mess- und Tempoübungen bereit.
 
+**Titel per Tastatur laden.** Hat die Titeltabelle den Fokus, wechselst du mit ↑ und ↓ zwischen den Zeilen. Umschalt+← lädt die Auswahl auf Deck A, Umschalt+→ auf Deck B. Das Zieldeck muss pausiert sein. [Bibliothek und Musikimport](05-bibliothek.md)
+
 ## Kapitel
 
 1. [Installation und Updates](00-installation.md)

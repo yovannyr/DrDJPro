@@ -45,6 +45,6 @@ Für eigene Builds gibt es modellgestütztes Beat-/Downbeat-Tracking, vorberechn
 
 Probier einen Übergang mit zwei Tracks aus, die du gut kennst. Funktioniert ein Ausgang, ein Controller oder ein Dateiformat anders als erwartet? Mit App-Version, Betriebssystem, Gerät und den Schritten bis zum Fehler lässt sich dein Bericht nachvollziehen. [Fehler oder Idee melden](https://github.com/yovannyr/DrDJPro/issues) · [Hilfe und Diagnose](docs/handbuch/10-einstellungen-und-diagnose.md)
 
-Für Entwickler gibt es das [GUI-Inventar](docs/GUI_COMPONENTS.md) und das [Messprotokoll für große Bibliotheken](docs/LIBRARY_STORAGE.md#repeatable-native-library-performance-protocol-2026-10-30). Ein absoluter JSON-Zielpfad in `DRDJ_LIBRARY_PERF_PATH` aktiviert die Messung für einen nativen Lauf. Der Bericht entsteht beim regulären Beenden.
+Der [Dokumentationswegweiser](docs/README.md) führt zu Entwicklung, Hardwaretests und Projekthistorie. Für Entwickler gibt es das [GUI-Inventar](docs/GUI_COMPONENTS.md) und das [Messprotokoll für große Bibliotheken](docs/LIBRARY_STORAGE.md#repeatable-native-library-performance-protocol-2026-10-30). Ein absoluter JSON-Zielpfad in `DRDJ_LIBRARY_PERF_PATH` aktiviert die Messung für einen nativen Lauf. Der Bericht entsteht beim regulären Beenden.
 
 [Projektlizenz (MIT)](LICENSE) · [Hinweise zu Drittkomponenten](THIRD_PARTY_NOTICES.md) · [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev/)

@@ -1127,7 +1127,7 @@ nicht Bestandteil der Reparatur. Hash vor den Abschlussprüfungen:
 `08da1426f21ffddb4e18ac57e7364bb33975c5a0b80abc56d72acfa51e4450f2`.
 
 Die Ladezeitkorrektur und gemessenen Phasen stehen in
-[track-loading-performance.md](track-loading-performance.md). Die drei Nutzer-MP3s
+[track-loading-performance.md](../../track-loading-performance.md). Die drei Nutzer-MP3s
 und generierte vierminütige WAV/MP3 werden im kompletten Headless-Deckpfad mit
 Fünf-Sekunden-Assertion geprüft. Im ersten erfolgreichen optimierten Lauf lagen
 alle zehn A/B-Ladevorgänge zwischen 2,78 und 3,64 Sekunden.

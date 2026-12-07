@@ -1,5 +1,7 @@
 # KI-Integration DRDJPro-Rust — Plan (Slice 0, A0, A1)
 
+Die im damaligen Plan zitierte [Gap-Analyse](https://github.com/yovannyr/DrDJPro/blob/7346029af14b37349785303d23ade055b7a7cbe3/docs/serato_feature_gap_analysis.md) ist in der Git-Historie einsehbar.
+
 Stand: 2026-11-11 · Basis: Commit `86d871d` (öffentlicher Klon, nur gelesen).
 **Nicht geprüft:** Die Analyse stammt aus dem Quelltext. Es war keine Rust-Toolchain verfügbar, daher wurde nichts kompiliert und kein Test ausgeführt. Alle Aussagen zu "funktioniert/funktioniert nicht" gelten für den Code, nicht für das laufende Programm.
 

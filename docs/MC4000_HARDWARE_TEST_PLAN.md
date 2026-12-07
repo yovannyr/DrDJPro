@@ -15,8 +15,7 @@ S10 ergaenzt Split Cue/kontextuelle Hardwaremeter, S11 momentanes Censor.
 S12 ergaenzt musikalische Delay-Zeitbasis/Tap/Reset, S13 drei serielle FX-Slots.
 S14 ergaenzt den Vier-Slot-Sampler, S15 die zwei App-Padmodi und LED-Zustaende.
 S15 ist softwareseitig implementiert; die native Gesamtqualifikation ist offen.
-Native Abnahmen fuer S2-S15
-bleiben bis zur tatsaechlichen Ausfuehrung offen.
+Bei der [Hörprobe am 22. November](historie/pruefungen/UI-PRUEFBERICHT-2026-11-21.md#mc4000-hörprobe-in-modern) wurden Gain, High, Mid, Low, Filter und PFL auf beiden Decks in Modern bestätigt. Für die Gesamtqualifikation sind unter anderem Pad-LEDs und die Wiederherstellung nach einer USB-Unterbrechung gesondert am Gerät zu prüfen. Die [Abschlussprüfung zur Musikvorbereitung](specs/MUSIKVORBEREITUNG_ABSCHLUSSPRUEFUNG.md) enthält weitere Einzelabnahmen.
 
 Fuer jeden Fall festhalten: Commit, Datum, Windows-/Treiberstand, Audiogeraet,
 Samplerate, Ausgangspaare, Tracks, Ergebnis PASS/FAIL/NOT IMPLEMENTED,
