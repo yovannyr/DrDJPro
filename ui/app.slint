@@ -1318,6 +1318,7 @@ export component AppWindow inherits Window {
             performance: root.view-mode == LayoutMode.Performance;
             library-open: root.modern-library-open;
             active-view: !root.settings-open;
+            mixer-available: root.audio-enabled;
             crossfader: root.crossfader;
             external-drop-deck: modern-drop.has-drag ? root.modern-hover-deck : root.external-drop-deck;
             deck-a-title: root.left-display-title;

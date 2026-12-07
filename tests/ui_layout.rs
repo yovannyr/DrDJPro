@@ -1529,6 +1529,7 @@ fn settings_routes_preserve_playback_and_keep_live_shortcuts_out_of_setup() {
         assert_eq!(ui.invoke_external_drop_target(dest.x + 2., dest.y + 2.), 1);
         assert!(ui.get_left_playing());
         assert_eq!(ui.get_selected_track(), 9);
+        let previous_help_requests = help_requests.get();
         click(&ui, "Hilfe");
         tap_key(&ui, Key::DownArrow);
         tap_key(&ui, Key::Return);
@@ -1538,11 +1539,12 @@ fn settings_routes_preserve_playback_and_keep_live_shortcuts_out_of_setup() {
                 .is_some());
             click(&ui, "Information schließen");
         }
+        assert_eq!(
+            help_requests.get() - previous_help_requests,
+            u32::from(cfg!(target_os = "windows")),
+            "native help requests in {mode:?}"
+        );
     }
-    assert_eq!(
-        help_requests.get(),
-        if cfg!(target_os = "windows") { 2 } else { 0 }
-    );
     ui.set_library_tab(1);
     click(&ui, "Open iTunes Music XML library");
     assert!(imported.get());
@@ -1899,4 +1901,122 @@ fn modern_scratch_releases_on_right_button_up_and_focus_loss() {
         .dispatch_event(WindowEvent::WindowActiveChanged(false));
     assert_eq!(release_count.get(), 2, "release on focus loss");
     assert_eq!(begin_count.get(), 2, "no double begin on second attempt");
+}
+
+#[test]
+fn mixer_faders_handle_pointer_keyboard_and_background_loading() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+
+    i_slint_backend_testing::init_no_event_loop();
+    for mode in [LayoutMode::Modern, LayoutMode::Performance] {
+        let ui = AppWindow::new().unwrap();
+        ui.set_view_mode(mode);
+        ui.set_audio_enabled(true);
+        ui.set_left_loaded(true);
+        ui.set_left_playing(true);
+        ui.show().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(1280., 900.));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+
+        let cross = ElementHandle::find_by_accessible_label(&ui, "Crossfader")
+            .next()
+            .expect("crossfader");
+        let mut channels: Vec<_> =
+            ElementHandle::find_by_accessible_label(&ui, "Channel volume").collect();
+        channels.sort_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x));
+        let [left, right] = channels.as_slice() else {
+            panic!("expected two channel faders");
+        };
+
+        ui.set_channel_a(0.);
+        ui.set_channel_b(0.);
+        ui.set_crossfader(0.);
+        for (fader, vertical, mixer_value) in [
+            (
+                left,
+                true,
+                AppWindow::get_channel_a as fn(&AppWindow) -> f32,
+            ),
+            (right, true, AppWindow::get_channel_b),
+            (&cross, false, AppWindow::get_crossfader),
+        ] {
+            if !vertical {
+                ui.set_right_busy(true);
+                ui.set_loading(true);
+            }
+            let origin = fader.absolute_position();
+            let size = fader.size();
+            let thumb_center = |value: f32| {
+                let (x, y) = if vertical {
+                    (size.width / 2., 9. + (1. - value) * (size.height - 18.))
+                } else {
+                    (9. + value * (size.width - 18.), size.height / 2.)
+                };
+                slint::LogicalPosition::new(origin.x + x, origin.y + y)
+            };
+            let assert_value = |expected: f32| {
+                let actual = mixer_value(&ui);
+                assert!(
+                    (actual - expected).abs() < 0.0001,
+                    "{mode:?} at {origin:?}: expected {expected}, got {actual}"
+                );
+            };
+
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: thumb_center(0.),
+                button: PointerEventButton::Left,
+            });
+            assert_value(0.);
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: thumb_center(0.75),
+            });
+            assert_value(0.75);
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: thumb_center(0.75),
+                button: PointerEventButton::Left,
+            });
+
+            // Moving a thumb grabbed off centre must preserve that grab offset.
+            let grabbed_at = |value| {
+                let mut position = thumb_center(value);
+                if vertical {
+                    position.y += 5.;
+                } else {
+                    position.x += 5.;
+                }
+                position
+            };
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: grabbed_at(0.75),
+                button: PointerEventButton::Left,
+            });
+            assert_value(0.75);
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: grabbed_at(0.5),
+            });
+            assert_value(0.5);
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: grabbed_at(0.5),
+                button: PointerEventButton::Left,
+            });
+
+            tap_key(&ui, Key::Tab);
+            chord(&ui, &[Key::Shift], Key::Tab, false);
+            tap_key(
+                &ui,
+                if vertical {
+                    Key::UpArrow
+                } else {
+                    Key::RightArrow
+                },
+            );
+            assert_value(0.51);
+            if !vertical {
+                ui.set_audio_enabled(false);
+                fader.set_accessible_value("0.2");
+                assert_value(0.51);
+            }
+        }
+    }
 }

@@ -20,6 +20,7 @@ export component ModernView inherits Rectangle {
     in property <bool> performance: false;
     in property <bool> library-open: true;
     in property <bool> active-view: true;
+    in property <bool> mixer-available: false;
     in property <float> crossfader: 0.5;
     in property <int> external-drop-deck: -1;
 
@@ -221,6 +222,7 @@ export component ModernView inherits Rectangle {
             performance: root.performance && !root.four-slots;
             active-view: root.active-view;
             show-crossfader: true;
+            mixer-available: root.mixer-available;
             external-drop-deck: root.external-drop-deck;
             crossfader: root.crossfader;
             left-accent: ModernTheme.blue;

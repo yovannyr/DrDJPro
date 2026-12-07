@@ -103,7 +103,10 @@ export component ValueRail inherits Rectangle {
     in property <string> label;
     callback requested(float);
     callback gesture-ended();
+    forward-focus: keys;
     background: transparent;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: DjTheme.focus-border;
     min-width: 14px; min-height: 14px;
     accessible-role: slider;
     accessible-label: root.label;
@@ -119,27 +122,30 @@ export component ValueRail inherits Rectangle {
     // Same look as the round slider thumbs in Classic: thin track, filled up to
     // the value in the accent colour, round thumb with a coloured core.
     property <length> thumb: 18px;
+    property <length> travel: max(0px, (root.vertical ? root.height : root.width) - root.thumb);
+    property <length> pointer-offset;
+    property <length> thumb-start: (root.vertical ? 1 - root.level : root.level) * root.travel;
     property <float> level: clamp(root.value, 0, 1);
     Rectangle {
         x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
         y: root.vertical ? root.thumb / 2 : (parent.height - 4px) / 2;
-        width: root.vertical ? 4px : max(0px, parent.width - root.thumb);
-        height: root.vertical ? max(0px, parent.height - root.thumb) : 4px;
+        width: root.vertical ? 4px : root.travel;
+        height: root.vertical ? root.travel : 4px;
         border-radius: 2px;
         background: #2a303b;
     }
     Rectangle {
         x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
-        y: root.vertical ? root.thumb / 2 + (1 - root.level) * max(0px, parent.height - root.thumb) : (parent.height - 4px) / 2;
-        width: root.vertical ? 4px : root.level * max(0px, parent.width - root.thumb);
-        height: root.vertical ? root.level * max(0px, parent.height - root.thumb) : 4px;
+        y: root.vertical ? root.thumb / 2 + (1 - root.level) * root.travel : (parent.height - 4px) / 2;
+        width: root.vertical ? 4px : root.thumb-start;
+        height: root.vertical ? root.level * root.travel : 4px;
         border-radius: 2px;
         background: root.enabled ? root.accent : #4a525f;
     }
     Rectangle {
         width: root.thumb; height: root.thumb; border-radius: root.thumb / 2;
-        x: root.vertical ? (parent.width - root.thumb) / 2 : root.level * max(0px, parent.width - root.thumb);
-        y: root.vertical ? (1 - root.level) * max(0px, parent.height - root.thumb) : (parent.height - root.thumb) / 2;
+        x: root.vertical ? (parent.width - root.thumb) / 2 : root.thumb-start;
+        y: root.vertical ? root.thumb-start : (parent.height - root.thumb) / 2;
         background: #2b3240; border-width: 1px; border-color: #3a4150;
         drop-shadow-blur: 3px; drop-shadow-color: #00000080; drop-shadow-offset-y: 1px;
         Rectangle {
@@ -150,6 +156,33 @@ export component ValueRail inherits Rectangle {
             animate width { duration: 80ms; }
         }
     }
+    function drag-to(position: length) {
+        if root.travel > 0px {
+            let ratio = clamp((position - root.thumb / 2 - root.pointer-offset) / root.travel, 0, 1);
+            root.requested(root.vertical ? 1 - ratio : ratio);
+        }
+    }
+    keys := FocusScope {
+        width: 0px; height: 0px; enabled: root.enabled;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta || event.modifiers.shift {
+                return reject;
+            }
+            if event.text == (root.vertical ? Key.UpArrow : Key.RightArrow) {
+                root.requested(min(1, root.level + root.accessible-value-step));
+            } else if event.text == (root.vertical ? Key.DownArrow : Key.LeftArrow) {
+                root.requested(max(0, root.level - root.accessible-value-step));
+            } else if event.text == Key.Home {
+                root.requested(0);
+            } else if event.text == Key.End {
+                root.requested(1);
+            } else {
+                return reject;
+            }
+            root.gesture-ended();
+            return accept;
+        }
+    }
     touch := TouchArea {
         enabled: root.enabled;
         pointer-event(event) => {
@@ -157,8 +190,16 @@ export component ValueRail inherits Rectangle {
                 if root.dragging { root.dragging = false; root.gesture-ended(); }
             } else if event.button == PointerEventButton.left {
                 if event.kind == PointerEventKind.down {
+                    keys.focus();
+                    let position = root.vertical ? self.mouse-y : self.mouse-x;
+                    let delta = position - (root.thumb-start + root.thumb / 2);
                     root.dragging = true;
-                    root.requested(root.vertical ? 1 - clamp(self.mouse-y / max(1px, root.height), 0, 1) : clamp(self.mouse-x / max(1px, root.width), 0, 1));
+                    if abs(delta) <= root.thumb / 2 {
+                        root.pointer-offset = delta;
+                    } else {
+                        root.pointer-offset = 0px;
+                        root.drag-to(position);
+                    }
                 } else if event.kind == PointerEventKind.up {
                     if root.dragging { root.dragging = false; root.gesture-ended(); }
                 }
@@ -166,7 +207,7 @@ export component ValueRail inherits Rectangle {
         }
         moved => {
             if root.dragging {
-                root.requested(root.vertical ? 1 - clamp(self.mouse-y / max(1px, root.height), 0, 1) : clamp(self.mouse-x / max(1px, root.width), 0, 1));
+                root.drag-to(root.vertical ? self.mouse-y : self.mouse-x);
             }
         }
     }

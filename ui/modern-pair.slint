@@ -67,6 +67,7 @@ export component ModernPair inherits Rectangle {
     in property <bool> active-view: true;
     in property <bool> compact: false;
     in property <bool> show-crossfader: true;
+    in property <bool> mixer-available: false;
     in property <float> crossfader: 0.5;
     in property <color> left-accent: ModernTheme.blue;
     in property <color> right-accent: ModernTheme.orange;
@@ -357,7 +358,7 @@ export component ModernPair inherits Rectangle {
                         Text { height: 12px; text: @tr("CROSSFADER / A — B"); color: ModernTheme.muted; font-size: 9px; horizontal-alignment: center; }
                         ValueRail {
                             height: 22px; vertical: false; value: root.crossfader;
-                            enabled: root.active-view && root.left-can-control && root.right-can-control && root.left-supported && root.right-supported;
+                            enabled: root.active-view && root.mixer-available;
                             label: @tr("Crossfader");
                             requested(value) => { root.control-requested(-1, ControlKind.crossfader, value); }
                             gesture-ended => { root.gesture-ended(-1); }
@@ -399,7 +400,7 @@ export component ModernPair inherits Rectangle {
                         spacing: 2px;
                         ValueRail {
                             height: 22px; vertical: false; value: root.crossfader;
-                            enabled: root.active-view && root.left-can-control && root.right-can-control && root.left-supported && root.right-supported;
+                            enabled: root.active-view && root.mixer-available;
                             label: @tr("Crossfader");
                             requested(value) => { root.control-requested(-1, ControlKind.crossfader, value); }
                             gesture-ended => { root.gesture-ended(-1); }
