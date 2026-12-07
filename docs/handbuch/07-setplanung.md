@@ -122,6 +122,16 @@ Export WAV schreibt die Audiodatei. Video exportieren rendert ein MP4, auf Wunsc
 
 Markiere die Überlappung der beiden Clips und höre sie zunächst vor. Exportiere diesen kurzen Bereich als WAV. Kontrolliere Anfang, Ende und Dauer in einem Player. Dieselbe Auswahl kannst du für einen kurzen MP4-Ausschnitt verwenden, wenn FFmpeg eingerichtet ist.
 
+## Performance-Praxis · Eine Übergabe aus der Vorbereitungsliste proben
+
+Öffne Prep Queue unter den Decks. Wähle einen vorbereiteten Titel, lade ihn auf das freie Deck und öffne die Liste erneut. Probiere den Übergang, bevor du die Reihenfolge weiterer Titel festlegst.
+
+![Die Aufnahme zeigt genau einen vorgemerkten Titel. Der Hinweis neben den Sortiertasten erklärt, dass LOAD den Eintrag erhält.](bilder/performance-07.png)
+
+*Die Aufnahme zeigt genau einen vorgemerkten Titel. Der Hinweis neben den Sortiertasten erklärt, dass LOAD den Eintrag erhält.*
+
+**Prüfpunkt.** Der geladene Eintrag bleibt in der Liste. Mit Up und Down änderst du seine Position, sobald mehrere Einträge vorhanden sind.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Titel analysieren und vorbereiten](06-vorbereitung.md) · [Weiter · MIDI-Szenen und Begleitung](07a-midi-szenen.md)

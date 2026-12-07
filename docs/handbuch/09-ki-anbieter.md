@@ -73,6 +73,16 @@ Wenn nach dem Trennen noch ein Widerruf aussteht, öffne die [Nutzungsverwaltung
 
 Ein erreichbarer Server kann eine unbekannte Modellkennung melden. Prüfe erst die Verbindung, rufe dann die Modellliste ab und kontrolliere zuletzt die Funktionszuordnung. Bei gesperrtem Tresor beachte den Sitzungsstatus, bevor du dich auf einen späteren Neustart verlässt.
 
+## Performance-Praxis · Zwei Voraussetzungen für einen KI-Vorschlag prüfen
+
+Öffne Einstellungen → Analyse-Einstellungen… → Functions. Lies bei Assistant die Zuordnung und den Hinweis zum gewählten Track. Kehre zu den Decks zurück, markiere einen Titel in Library und öffne Functions erneut. Prüfe, welche Voraussetzung noch fehlt.
+
+![Der Funktionsbereich nennt die fehlende Zuordnung über Assign und die erforderliche Bibliotheksauswahl darunter.](bilder/performance-09.png)
+
+*Der Funktionsbereich nennt die fehlende Zuordnung über Assign und die erforderliche Bibliotheksauswahl darunter.*
+
+**Prüfpunkt.** Die Abbildung zeigt zwei getrennte Hinweise. Dem Assistant fehlt die Anbieterzuordnung, und es ist kein Bibliothekstitel ausgewählt. Ein geladenes Deck allein erfüllt die Titelauswahl nicht.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Audio, Controller und externes Display](08-audio-und-controller.md) · [Weiter · Einstellungen, Hilfe und Fehlerdiagnose](10-einstellungen-und-diagnose.md)

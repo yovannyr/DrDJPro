@@ -7,7 +7,7 @@ Wenn beim Soundcheck etwas fehlt, ist die nächste Beobachtung wertvoller als da
 Öffne Einstellungen → Alle Einstellungen…. Über die Reiter Decks, Audio, Mixer, Bibliothek & Ansicht, Controller und KI erreichst du die einzelnen Bereiche. Mit Esc oder Zurück zu den Decks gelangst du zur Arbeitsfläche.
 
 - **Decks.** Bei verbundenem MC4000 kannst du unter Ansicht zwischen Training und Virtuelle Decks wechseln. Für das Quantisierungsraster lädst du zuerst einen Titel und aktivierst QUANTIZE rechts in der Kopfzeile. Wähle die Rasterweite für A oder B. Bei aktivem Beatgrid lässt Cues einrasten neu gesetzte Cues auf dem Raster landen. Cue am Raster starten steuert den Zeitpunkt des Cue-Sprungs. Loops einrasten richtet Auto-Loops am Raster aus.
-- **Bibliothek & Ansicht.** Wähle Classic oder Modern als Layout. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
+- **Bibliothek & Ansicht.** Wähle Classic, Modern oder Performance als Layout. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
 
 ![Die gemeinsamen Einstellungen trennen Decks, Audio, Mixer, Bibliothek, Controller und KI.](bilder/decks-einrichten.png)
 
@@ -130,6 +130,16 @@ Für eine schnelle Hörprobe kannst du eine Datei direkt über den Standard-Audi
 ### Dateifehler oder Routing?
 
 Prüfe bei einer verdächtigen Übungsdatei zuerst mit --analyze, ob der Decoder Dauer und Pegel liefert. Spiele dann dieselbe Datei allein über --play. Vergleiche mit der Ausgabe am Deck und beachte, dass der im Programm gewählte Ausgang vom Systemstandard abweichen kann.
+
+## Performance-Praxis · Eine fehlende Spalte zurückholen
+
+Öffne Einstellungen → Bibliothek & Ansicht. Prüfe, ob im Feld Layout Performance steht. Blende für diese Übung bei Key das Häkchen aus, gehe zurück zur Library und kontrolliere die Kopfzeile. Aktiviere die Spalte anschließend wieder.
+
+![Im gekürzten Einstellungsbereich sind Layout, Cover-Option und die ersten Spalten der Titeltabelle sichtbar.](bilder/performance-10.png)
+
+*Im gekürzten Einstellungsbereich sind Layout, Cover-Option und die ersten Spalten der Titeltabelle sichtbar.*
+
+**Prüfpunkt.** Die Tonartspalte verschwindet und kehrt zurück. Die Layoutauswahl bleibt auf Performance und dein geladenes Deck behält seinen Titel.
 
 ---
 

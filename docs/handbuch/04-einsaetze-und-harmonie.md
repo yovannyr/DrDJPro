@@ -59,6 +59,16 @@ Vergleiche das Ende einer Gesangsphrase mit dem Anfang einer zweiten. Lasse Temp
 
 Lege drei markante Hooks auf die ersten vier Pads ihrer Titel. Gib dem zweiten Hook das gezeigte Ziel. Ein Einsatz bei 31 Sekunden liegt im Fenster, einer bei 33 Sekunden außerhalb. Lies die Rückmeldung und wiederhole genau den Übergang, bei dem du zu früh oder zu spät warst.
 
+## Performance-Praxis · Einen markierten Einstieg wiederfinden
+
+Lade einen Übungstitel mit vorbereitetem Hot Cue auf B. In der Aufnahme heißt der erste Punkt Entry. Starte kurz vor dem Punkt, höre bis zum Einsatz und rufe anschließend den belegten Pad-Platz auf. Zähle ab dort vier Schläge.
+
+![Auf Deck B trägt der belegte Platz 1 den Namen Entry. CUE und PLAY liegen in der eigenen Transportreihe darunter.](bilder/performance-04.png)
+
+*Auf Deck B trägt der belegte Platz 1 den Namen Entry. CUE und PLAY liegen in der eigenen Transportreihe darunter.*
+
+**Prüfpunkt.** Der Sprung führt bei jedem Versuch zur selben musikalischen Stelle. Hörst du vor der nächsten Eins noch einen Auftakt, notiere ihn für die Übergabe.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Mixer, Kopfhörer, Effekte und Sampler](03-mixer-effekte-sampler.md) · [Weiter · Bibliothek und Musikimport](05-bibliothek.md)

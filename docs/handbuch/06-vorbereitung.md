@@ -102,6 +102,16 @@ Der [Einrichtungsabschnitt für Bibliotheksassistent und MCP](https://github.com
 
 Wähle einen dir vertrauten Titel und lies die Begründung zu Transition. Lade den vorgeschlagenen Kandidaten auf ein freies Deck. Höre das Ende von A mit dessen Einstieg. Stimmen Tempo und Tonart, können zwei gleichzeitig einsetzende Stimmen den Vorschlag musikalisch trotzdem unpassend machen.
 
+## Performance-Praxis · Analysewerte vor dem Soundcheck lesen
+
+Wähle unter Prepare einen analysierten Titel. Lies BPM estimate, Camelot estimate und Recommended gain. Im Beispiel stehen 117,9 BPM, 11A und −3,8 dB. Vergleiche die Tonart mit dem nächsten Titel und höre beide Einstiege bei leisem Pegel.
+
+![In der Vorbereitung stehen die Schätzwerte unter den Werkzeugen und über der blauen Titelübersicht.](bilder/performance-06.png)
+
+*In der Vorbereitung stehen die Schätzwerte unter den Werkzeugen und über der blauen Titelübersicht.*
+
+**Prüfpunkt.** Du kannst die drei Werte dem markierten Titel zuordnen. Beurteile mit den Ohren, ob der Übergang harmoniert und ob du den Pegel nachregeln möchtest.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Bibliothek und Musikimport](05-bibliothek.md) · [Weiter · Sets planen, vergleichen und exportieren](07-setplanung.md)

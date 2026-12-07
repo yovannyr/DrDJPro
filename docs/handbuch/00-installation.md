@@ -64,6 +64,16 @@ Die Aufnahmen zeigen die Windows-Oberfläche mit den sechs Menüs. Einzelne Fens
 
 Wenn du eine später hinzugekommene Funktion in RC1 suchst, prüfe die Versionsangabe und die Hinweise der jeweiligen Veröffentlichung. Die Beispiele zu Setplanung und MIDI-Szenen beziehen sich auf die dokumentierte Fassung mit Menüleiste.
 
+## Performance-Praxis · Das installierte Layout erkennen
+
+Wähle im Menü Ansicht (View) zuerst zwei Decks und dann Performance. Unter Windows erreichst du dieselbe Ansicht mit Strg+3. Öffne das Menü noch einmal und lies die Häkchen ab.
+
+![Im Ansichtsmenü stehen Layout und Deckanzahl in zwei getrennten Gruppen.](bilder/performance-00.png)
+
+*Im Ansichtsmenü stehen Layout und Deckanzahl in zwei getrennten Gruppen.*
+
+**Prüfpunkt.** Die Aufnahme zeigt Performance und 2 decks als aktive Auswahl. Oben im Hauptfenster stehen jetzt zwei Detailwellen untereinander. Bei vier Slots verwendet die App die Modern-Anordnung.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Weiter · Dein erster Mix](01-erster-mix.md)

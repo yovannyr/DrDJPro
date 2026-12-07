@@ -69,6 +69,16 @@ Unter **Einstellungen → Sprache** stehen Deutsch, Español und English zur Wah
 
 Probiere den Weg mit einem einzelnen Titel. Markiere ihn, drücke **Strg + P** und öffne die Vorbereitungs-Warteschlange. Wenn du denselben Titel von dort auf A lädst, bleibt er in der Liste stehen. In der Timeline kannst du ihn später als Clip arrangieren. Auf dem Mac liest du die jeweilige Tastenkombination direkt neben ihrem Menüeintrag.
 
+## Performance-Praxis · Den ersten Übergang mit dem Crossfader fahren
+
+Lade die Studioclips A und B, öffne beide Kanalfader und stelle den Abhörpegel leise ein. Fokussiere den Crossfader und drücke Pos1. Starte A, zähle eine Phrase und starte B auf der nächsten Eins. Ziehe den Crossfader über vier Takte nach B.
+
+![Die beiden senkrechten Kanalfader bestimmen die Einzelpegel. Der waagerechte Regler darunter übergibt zwischen A und B.](bilder/performance-01.png)
+
+*Die beiden senkrechten Kanalfader bestimmen die Einzelpegel. Der waagerechte Regler darunter übergibt zwischen A und B.*
+
+**Prüfpunkt.** Der blaue Punkt steht zu Beginn links bei A. Am rechten Anschlag hörst du bei geöffnetem Kanal nur B. Wiederhole die Übergabe und höre auf den Takt, an dem B übernimmt.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Installation und Updates](00-installation.md) · [Weiter · Decks, Beatgrid und Synchronisation](02-decks-und-beatgrid.md)

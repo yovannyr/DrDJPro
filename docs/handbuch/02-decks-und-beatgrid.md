@@ -125,6 +125,16 @@ Läuft ein Titel mit gespeichertem Beatgrid, öffne am Deck Takt-Sprung. Wähle 
 
 Setze am Refrain einen Hot Cue. Merke den Sprung während des vorherigen Taktes vor und zähle weiter. Die laufende Phrase soll bis zur Grenze reichen. Prüfe auch das Abbrechen, solange der Sprung noch vorgemerkt ist.
 
+## Performance-Praxis · Eine Temposchätzung am Puls prüfen
+
+Im Bild meldet Deck A rund 58,98 BPM. Klopfe beim Abspielen acht Schläge mit und zähle anschließend im doppelten Tempo. In der Vorbereitung wird derselbe Titel mit 117,9 BPM geführt. Entscheide nach dem Schlagzeug, welche Zählweise dir für den Übergang hilft.
+
+![Der Ausschnitt zeigt den Kopf von A, seine Übersicht und den linken Teil der beiden Detailwellen. Die obere Spur gehört zu A.](bilder/performance-02.png)
+
+*Der Ausschnitt zeigt den Kopf von A, seine Übersicht und den linken Teil der beiden Detailwellen. Die obere Spur gehört zu A.*
+
+**Prüfpunkt.** 58,98 × 2 ergibt rund 117,96. Der Unterschied lässt sich hier durch halbes oder doppeltes Zählen erklären. Prüfe den ersten Schlag einer Phrase separat, bevor du SYNC einsetzt.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Dein erster Mix](01-erster-mix.md) · [Weiter · Mixer, Kopfhörer, Effekte und Sampler](03-mixer-effekte-sampler.md)

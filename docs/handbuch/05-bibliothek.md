@@ -102,6 +102,16 @@ Für zusätzliche Katalogdaten markiere einen Titel und wähle APPLE-METADATEN. 
 
 Nimm eine kleine exportierte Playlist, in der derselbe Titel zweimal vorkommt. Öffne sie nach dem Import als Quell-Playlist. Vergleiche die Positionen und lade eine vorhandene lokale Aufnahme. Wenn nur ein Abonnement-Eintrag vorhanden ist, fehlt die für das Deck benötigte lokale Datei.
 
+## Performance-Praxis · Den nächsten Titel aus der Bibliothek wählen
+
+Öffne unter den Decks Library und suche nach einem Titel. Vergleiche Title, Artist, BPM und Key, bevor du die Zeile markierst. Lade die Auswahl mit Load B auf das pausierte Deck B und lies den Titel im orangefarbenen Deckkopf ab.
+
+![Die Suchzeile und die Ladebefehle liegen über der Titeltabelle. Im Bild ist noch keine Zeile ausgewählt.](bilder/performance-05.png)
+
+*Die Suchzeile und die Ladebefehle liegen über der Titeltabelle. Im Bild ist noch keine Zeile ausgewählt.*
+
+**Prüfpunkt.** Bibliothekszeile und Deckkopf gehören zum selben Titel. Eine neue Suche ändert die geladene Aufnahme erst, wenn du wieder einen Ladebefehl gibst.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Einsätze üben und Harmonien vergleichen](04-einsaetze-und-harmonie.md) · [Weiter · Titel analysieren und vorbereiten](06-vorbereitung.md)

@@ -39,6 +39,16 @@ Für eine öffentliche Demo eignen sich eigene Aufnahmen oder Musik, für die du
 | Alle verfügbaren Downloads | [Veröffentlichungen](https://github.com/yovannyr/DrDJPro/releases) |
 | Rückmeldungen sammeln | [Öffentliche Issues](https://github.com/yovannyr/DrDJPro/issues) |
 
+## Performance-Praxis · Eine Übergabe in einer Minute zeigen
+
+Zeige zuerst auf die beiden Detailwellen. Lass eine zweite Person Deck B anhand der orangefarbenen Markierung finden. Bitte sie, einen vorbereiteten Hot Cue zu benennen und den Crossfader zu zeigen. Führe erst dann den Wechsel von A nach B bei leisem Pegel vor.
+
+![Der Ausschnitt des Performance-Pults zeigt beide Wellen, die acht Cue-Plätze je Deck und den Mixer in der Mitte.](bilder/performance-11.png)
+
+*Der Ausschnitt des Performance-Pults zeigt beide Wellen, die acht Cue-Plätze je Deck und den Mixer in der Mitte.*
+
+**Prüfpunkt.** Dein Gegenüber kann nach der Vorführung den Einsatzpunkt und die Lautstärkeübergabe selbst zeigen. Lass den nächsten Durchgang mit vertauschten Deckrollen beginnen.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Einstellungen, Hilfe und Fehlerdiagnose](10-einstellungen-und-diagnose.md)

@@ -4,7 +4,7 @@ Du möchtest beim nächsten Übergang den Refrain von B genau auf die Eins von A
 
 **Für unterwegs** · [A5-Druckfassung herunterladen](Dr_DJ_Pro_Handbuch_A5.pdf) · [HTML-Einzeldatei herunterladen](https://raw.githubusercontent.com/yovannyr/DrDJPro/main/docs/handbuch/Dr_DJ_Pro_Handbuch.html). Speichere die HTML-Datei und öffne sie im Browser. Bilder und Kapitel sind darin eingebettet.
 
-Die Beispiele zeigen den Windows-Entwicklungsstand mit Menüleiste vom 29. November 2026. Kapitel 1 ordnet die direkten Wege in der veröffentlichten Vorschau 0.1.0 RC1 zu. Für DVS, Stem-Werkzeuge, externe KI und getrenntes Vorhören stehen die jeweiligen Voraussetzungen bei der Funktion.
+Die Performance-Übungen zeigen die Windows-App vom 7. Dezember 2026. Die früheren Aufnahmen zeigen die Fassung vom 29. November 2026. Jedes der 13 Kapitel enthält eine Performance-Übung mit Bildschirmaufnahme und Prüfpunkt. Kapitel 1 ordnet die direkten Wege in der veröffentlichten Vorschau 0.1.0 RC1 zu. Für DVS, Stem-Werkzeuge, externe KI und getrenntes Vorhören stehen die jeweiligen Voraussetzungen bei der Funktion.
 
 [Übungsaudio herunterladen](Dr_DJ_Pro_Uebungsaudio.zip) · Drei kurze Deck-Tracks und zwei Pad-Klänge aus derselben Studioaufnahme stehen zum Nachspielen der Mess- und Tempoübungen bereit.
 

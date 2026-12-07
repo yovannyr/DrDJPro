@@ -99,6 +99,16 @@ Nimm einen tiefen Impuls und einen kurzen hellen Klick. Beginne mit beiden in de
 
 Nimm eine sparsame viertaktige Basis auf. Spiele für das eintaktige Fill nur die letzten beiden Schläge dichter. Merke es bei laufender Basis vor und zähle die Takte mit. Prüfe, ob die Rückkehr zur Basis rhythmisch wie eine neue Eins wirkt.
 
+## Performance-Praxis · Den Mixer ohne Maus bedienen
+
+Lade zwei Clips und stelle beide Decks zunächst auf Pause. Gehe mit Tab zum Crossfader. Drücke Pos1, dann mehrmals Pfeil rechts. Springe mit Ende nach B. Fokussiere anschließend einen Kanalfader und probiere Pfeil hoch und Pfeil runter.
+
+![Blau gehört zu A, Orange zu B. PFL liegt neben dem jeweiligen Kanalfader.](bilder/performance-03.png)
+
+*Blau gehört zu A, Orange zu B. PFL liegt neben dem jeweiligen Kanalfader.*
+
+**Prüfpunkt.** Am Crossfader wandert der Knopf waagerecht, am Kanalfader senkrecht. Starte zum Hörvergleich nur A bei leisem Pegel und prüfe, welche Stellung sein Signal ausblendet.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Decks, Beatgrid und Synchronisation](02-decks-und-beatgrid.md) · [Weiter · Einsätze üben und Harmonien vergleichen](04-einsaetze-und-harmonie.md)

@@ -75,6 +75,16 @@ Vergleiche Ausgangs- und Zielfassung mit Quelle hören und Ziel hören. Mapping 
 
 Wähle für eine kurze C-Dur-Szene D-Dur als Ziel. Prüfe am ersten C, ob es zum D wird. Enthält deine Phrase zusätzlich einen chromatischen Durchgangston, entscheide für diesen Ton einzeln über die Tonhöhe. Höre beide Fassungen, bevor du das Mapping anwendest.
 
+## Performance-Praxis · Ein viertaktiges Motiv für den Übergang anlegen
+
+Öffne aus dem Performance-Pult Set → Plan a set… → MIDI scene editor. Stelle für die Übung 120 BPM, 4/4, vier Takte und C:maj ein. Bestätige mit Confirm timing / key. Trage unter Events den ersten Melodieton auf Start tick 0 ein und füge ihn mit Add hinzu.
+
+![Der Szenenkopf zeigt Tempo, Zähler, Nenner, Taktanzahl und Tonart. Events ist der gewählte Reiter.](bilder/performance-07a.png)
+
+*Der Szenenkopf zeigt Tempo, Zähler, Nenner, Taktanzahl und Tonart. Events ist der gewählte Reiter.*
+
+**Prüfpunkt.** Im Ereignisbereich erscheint der Ton mit seinem Startwert. Zähle beim späteren Abspielen vier Takte zu je vier Schlägen, bevor du zum Einsatz im Deck zurückkehrst.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · Sets planen, vergleichen und exportieren](07-setplanung.md) · [Weiter · Audio, Controller und externes Display](08-audio-und-controller.md)

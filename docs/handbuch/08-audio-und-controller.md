@@ -112,6 +112,16 @@ Für einen zusätzlichen MIDI-Padcontroller drückst du im Displayfenster AKTUAL
 
 Wähle für einen zusätzlichen Padcontroller Kanal 1 und Startnote 36. Löse die Noten 43 und 44 aus. Die erste gehört zum achten Cue auf A, die zweite zum ersten Cue auf B. Prüfe die Eingangsreaktion im Fenster, bevor du mit hinterlegten Cues in eine laufende Wiedergabe springst.
 
+## Performance-Praxis · Den Kopfhörerweg vor dem Set prüfen
+
+Öffne MON unter den Decks. Prüfe, ob CUE B (pre-fader) wählbar ist. Mit eingerichtetem separatem Ausgangspaar kannst du B bei geschlossenem Kanalfader im Kopfhörer prüfen. Stelle den Kopfhörerpegel vor dem Start niedrig ein.
+
+![Im Monitorfenster sind der Kopfhörerpegel und der Cue/Master-Mix getrennt einstellbar. Die Aufnahme zeigt deaktivierte Cue-Felder.](bilder/performance-08.png)
+
+*Im Monitorfenster sind der Kopfhörerpegel und der Cue/Master-Mix getrennt einstellbar. Die Aufnahme zeigt deaktivierte Cue-Felder.*
+
+**Prüfpunkt.** Bei getrenntem Routing kannst du B vorhören, während A am Master bleibt. Sind die Cue-Felder wie im Bild grau, prüfe zuerst Audiogerät und Kanalzuordnung in den Audioeinstellungen.
+
 ---
 
 [Inhaltsverzeichnis](README.md) · [Zurück · MIDI-Szenen und Begleitung](07a-midi-szenen.md) · [Weiter · KI-Anbieter und Vorschläge](09-ki-anbieter.md)
