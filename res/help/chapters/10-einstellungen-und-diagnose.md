@@ -5,7 +5,7 @@
 Öffne Einstellungen → Alle Einstellungen…. Über die Reiter Decks, Audio, Mixer, Bibliothek & Ansicht, Controller und KI erreichst du die einzelnen Bereiche. Mit Esc oder Zurück zu den Decks gelangst du zur Arbeitsfläche.
 
 - Decks. Bei verbundenem MC4000 kannst du unter Ansicht zwischen Training und Virtuelle Decks wechseln. Für das Quantisierungsraster lädst du zuerst einen Titel und aktivierst QUANTIZE rechts in der Kopfzeile. Wähle die Rasterweite für A oder B. Bei aktivem Beatgrid lässt Cues einrasten neu gesetzte Cues auf dem Raster landen. Cue am Raster starten steuert den Zeitpunkt des Cue-Sprungs. Loops einrasten richtet Auto-Loops am Raster aus.
-- Bibliothek & Ansicht. Wähle Classic oder Modern als Layout. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
+- Bibliothek & Ansicht. Wähle Classic, Modern oder Performance als Layout. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
 
 ## Handbuch, Tastenkürzel und Versionsnummer
 

@@ -41,6 +41,7 @@ def notices(destination, target):
             stream.write(path.read_text(encoding="utf-8", errors="replace") + "\n")
 
         for name in ["LICENSE", "THIRD_PARTY_NOTICES.md", "ui/layout-fonts/LICENSE.txt",
+                     "ui/layout-fonts/LICENSE-Inter.txt", "ui/layout-fonts/LICENSE-JetBrainsMono.txt",
                      "crates/drdj-keylock/vendor/WRAPPER-LICENSE.md",
                      "crates/drdj-keylock/vendor/signalsmith-stretch/LICENSE.txt",
                      "crates/drdj-keylock/vendor/signalsmith-linear/LICENSE.txt"]:

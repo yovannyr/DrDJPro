@@ -1,6 +1,7 @@
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
-import { Button, Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 
 export component VirtualPlatter inherits Rectangle {
@@ -297,15 +298,15 @@ export component DjAction inherits Rectangle {
     callback clicked();
     property <bool> keyboard-pressed: false;
     min-width: 24px;
-    preferred-width: label.preferred-width + 16px;
+    preferred-width: label.preferred-width + 22px;
     horizontal-stretch: 0;
     height: DjTheme.control-height;
     background: !root.enabled ? DjTheme.panel-bg :
         (touch.pressed || root.keyboard-pressed ? DjTheme.control-pressed :
-        (root.active ? root.accent : (touch.has-hover ? DjTheme.control-hover : DjTheme.control-bg)));
+        (root.active ? root.accent.mix(DjTheme.raised, 0.22) : (touch.has-hover ? DjTheme.control-hover : DjTheme.raised)));
     border-width: 1px;
-    border-color: keys.has-focus ? DjTheme.focus-border : DjTheme.divider;
-    border-radius: 1px;
+    border-color: keys.has-focus ? DjTheme.focus-border : (root.active && root.enabled ? root.accent : DjTheme.divider);
+    border-radius: DjTheme.radius;
     forward-focus: keys;
     accessible-role: button;
     accessible-label: root.text;
@@ -318,7 +319,9 @@ export component DjAction inherits Rectangle {
         text: root.text;
         font-family: DjTheme.font-ui;
         font-size: root.text-size;
-        color: root.enabled ? root.ink : DjTheme.text-disabled;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        color: !root.enabled ? DjTheme.text-disabled : (root.active ? root.accent.brighter(0.35) : root.ink);
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;

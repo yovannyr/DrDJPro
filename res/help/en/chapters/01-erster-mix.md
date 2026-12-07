@@ -16,9 +16,9 @@ In the Settings menu, open the "Audio output..." item. Under CURRENT, you can se
 
 If it remains silent despite the level display, check the Master output under Settings → Audio Output…, then check the channel fader and the position of the crossfader. If Load A or Load B is locked, select an available file and pause the target deck.
 
-## Classic, Modern and the number of decks
+## Classic, Modern, Performance and the number of decks
 
-Under View → Classic you will find the deck tools next to RELOOP, including the large detailed waveforms with EDIT GRID as well as the EQ, FX, SAMPLER and MON switches. View → Modern shows jog wheels and channel strips. In Modern, you can drag circularly at the edge of a loaded jog wheel while holding down the left mouse button to manually move the playback position. Release the button to stop the movement. HIDE LIBRARY and SHOW LIBRARY hide and show the shared library.
+Under View → Classic you will find the deck tools next to RELOOP, including the large detailed waveforms with EDIT GRID as well as the EQ, FX, SAMPLER and MON switches. View → Modern shows jog wheels and channel strips. In Modern, you can drag circularly at the edge of a loaded jog wheel while holding down the left mouse button to manually move the playback position. Release the button to stop the movement. HIDE LIBRARY and SHOW LIBRARY hide and show the shared library. View → Performance (Ctrl+3) stacks the detailed waveforms of both decks across the full width so you can compare kicks directly. The decks have no jogwheel there and carry SYNC, KEYLOCK and QUANTIZE themselves, with a compact mixer between them. With four slots, Performance uses the Modern arrangement.
 
 With View → 2 Decks you have more space for A and B. View → 4 Slots additionally shows the inactive slots C and D. When switching views, the tracks on A and B remain loaded. If an MC4000 is connected, you can choose between Training and Virtual Decks under Settings → All Settings… → Decks.
 

@@ -1,5 +1,6 @@
 import { MessageText } from "message-text.slint";
-import {Button, CheckBox, ComboBox, LineEdit, ListView} from "std-widgets.slint";
+import { CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 export struct TimelineRow { title:string, start:string, end:string, source:string, position:float, fraction:float, missing:bool }
 export struct TimelineRange { label:string, left:float, span:float, valid:bool }

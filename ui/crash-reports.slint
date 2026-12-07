@@ -1,5 +1,6 @@
 import { MessageText } from "message-text.slint";
-import {Button,CheckBox,LineEdit,ListView,TextEdit} from "std-widgets.slint";
+import { CheckBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 export struct CrashReportRow {time:string,version:string,state:string}
 export component CrashReportsWindow inherits Window {
     title:@tr("Crash reports and sharing");

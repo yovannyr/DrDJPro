@@ -1,6 +1,7 @@
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
-import { Button, Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 import { LibraryButton } from "controls.slint";
 import { ImportReviewRow, ImportReviewPanel } from "import-review.slint";
@@ -41,7 +42,7 @@ export component CratePanel inherits Rectangle {
         }
         ListView {
             for entry in root.rows : Rectangle {
-                height: 22px; background: root.selection == entry.id ? #07577e : #181818;
+                height: DjTheme.row-height; background: root.selection == entry.id ? DjTheme.selection-bg : DjTheme.panel-bg;
                 accessible-role: button; accessible-label: @tr("Crate ") + entry.id;
                 accessible-description: entry.smart ? @tr("Smart crate ") + entry.name : entry.name + " (" + entry.count + @tr(" tracks)");
                 accessible-action-default => { if !root.busy { root.select-crate(entry.id); } }
@@ -221,10 +222,10 @@ export component TrackLibrary inherits Rectangle {
     callback reveal-row(int);
     reveal-row(index) => {
         if index >= 0 {
-            if index * 22px + library-list.content-y < 0px {
-                library-list.content-y = -index * 22px;
-            } else if (index + 1) * 22px + library-list.content-y > library-list.height {
-                library-list.content-y = min(0px, library-list.height - (index + 1) * 22px);
+            if index * DjTheme.row-height + library-list.content-y < 0px {
+                library-list.content-y = -index * DjTheme.row-height;
+            } else if (index + 1) * DjTheme.row-height + library-list.content-y > library-list.height {
+                library-list.content-y = min(0px, library-list.height - (index + 1) * DjTheme.row-height);
             }
         }
     }
@@ -378,7 +379,7 @@ export component TrackLibrary inherits Rectangle {
     out property <length> scroll-y: library-list.content-y;
     callback scroll-page(bool);
     scroll-page(end) => {
-        library-list.content-y = end ? min(0px, library-list.height - root.rows.length * 22px) : 0px;
+        library-list.content-y = end ? min(0px, library-list.height - root.rows.length * DjTheme.row-height) : 0px;
     }
     callback change-page(int);
     in property <string> empty-text;
@@ -407,13 +408,13 @@ export component TrackLibrary inherits Rectangle {
                 accessible-label: title + @tr(" library tab");
                 clicked => { root.tab-selected(index); }
             }
-            search-input := LineEdit { height: 24px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
+            search-input := LineEdit { height: 28px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
             LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
             LibraryButton { text: @tr("Load A"); accessible-label: @tr("Load selected into deck A"); enabled: can-load-left; clicked => { root.load-left(); } }
             LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
         }
         if tab == 5 : HorizontalLayout {
-            height: 24px; spacing: 3px;
+            height: 28px; spacing: 4px;
             if tab == 5 : LibraryButton { text: @tr("Remove"); accessible-label: @tr("Remove selected track from prep queue"); enabled: !root.busy && root.selection > 0; clicked => { root.prep-action(1); } }
             if tab == 5 : LibraryButton { text: @tr("Up"); accessible-label: @tr("Move prep track up"); enabled: !root.busy && root.selection > 0; clicked => { root.prep-action(2); } }
             if tab == 5 : LibraryButton { text: @tr("Down"); accessible-label: @tr("Move prep track down"); enabled: !root.busy && root.selection > 0; clicked => { root.prep-action(3); } }
@@ -673,8 +674,8 @@ export component TrackLibrary inherits Rectangle {
         table-scroll := Flickable {
           interactive: false;
           content-x <=> root.table-scroll-x;
-          // The column header and one selectable 22px row must fit together.
-          min-width: 0px; min-height: 46px; vertical-stretch: 1;
+          // The column header and one selectable row must fit together.
+          min-width: 0px; min-height: 52px; vertical-stretch: 1;
           content-width: max(self.width, root.table-width * 1px);
           content-height: self.height;
           VerticalLayout {
@@ -691,7 +692,7 @@ export component TrackLibrary inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
           }
         nav := FocusScope {
-            min-height: 22px; vertical-stretch: 1;
+            min-height: DjTheme.row-height; vertical-stretch: 1;
             key-pressed(event) => {
                 if root.cue-trim-open { return reject; }
                 if event.text == Key.DownArrow { root.move-selection(1); return accept; }
@@ -699,16 +700,16 @@ export component TrackLibrary inherits Rectangle {
                 return reject;
             }
             library-list := ListView {
-                content-height: root.rows.length * 22px;
+                content-height: root.rows.length * DjTheme.row-height;
                 for row[index] in root.rows : Rectangle {
-                    height: 22px; background: root.selection == row.id ? #07577e : (mod(index, 2) == 0 ? #202020 : #111111);
+                    height: DjTheme.row-height; background: root.selection == row.id ? DjTheme.selection-bg : (mod(index, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
                     accessible-role: button; accessible-label: @tr("Library track ") + row.id;
                     accessible-description: (row.available ? "" : @tr("Missing file: ")) + row.name + " " + row.artist + @tr(" BPM ") + row.bpm + @tr(" Key ") + row.key + @tr(" Energy ") + row.energy + " " + row.album + " " + row.prepare-duration + @tr(" Gain dB ") + row.gain + " " + MessageText.display(row.analysis-status) + " " + row.path + (MessageText.display(row.metadata-error) == "" ? "" : @tr(" Metadata unavailable: ") + MessageText.display(row.metadata-error));
                     accessible-action-default => { root.select-track(row.id); nav.focus(); }
                     HorizontalLayout {
                         spacing: 0px;
                         for column in root.columns : Rectangle {
-                            width: column.width * 1px; height: 22px;
+                            width: column.width * 1px; height: DjTheme.row-height;
                             if column.id == 11 : CoverThumbnail {
                                 width: parent.width; height: parent.height;
                                 track-id: row.id; artwork: row.cover;
@@ -716,9 +717,10 @@ export component TrackLibrary inherits Rectangle {
                                 selected: root.selection == row.id; overlay: root.cover-overlay-enabled;
                             }
                         if column.id != 11 : Text {
-                            width: parent.width; height: parent.height;
+                            height: parent.height;
                             text: column.id == 6 ? "" + row.id : column.id == 0 ? row.name : column.id == 3 ? (row.artist == "" ? "—" : row.artist) : column.id == 4 ? (row.album == "" ? "—" : row.album) : column.id == 7 ? row.bpm : column.id == 8 ? row.key : column.id == 12 ? row.energy : column.id == 9 ? row.gain : column.id == 10 ? (row.available ? MessageText.display(row.analysis-status) : @tr("Missing")) : column.id == 5 ? row.prepare-duration : column.id == 2 ? row.path : (row.available ? row.format : @tr("MISSING"));
-                            font-size: 11px; vertical-alignment: center; color: column.id == 7 ? #4fc2ed : column.id == 8 ? #d597ed : #cccccc; overflow: elide;
+                            x: 0px; width: parent.width;
+                            font-size: 12px; vertical-alignment: center; color: column.id == 7 ? #7cc8ff : column.id == 8 ? #c9a7ff : DjTheme.text-primary; overflow: elide;
                             accessible-role: text; accessible-label: @tr("Track ") + row.id + " " + column.sort-label;
                             accessible-description: self.text;
                         }

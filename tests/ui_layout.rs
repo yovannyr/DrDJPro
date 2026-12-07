@@ -52,7 +52,11 @@ fn six_menus_and_quantize_fit_the_header_in_both_layouts() {
     use slint::platform::{Key, PointerEventButton};
 
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_audio_enabled(true);
         ui.set_quantize_preferences_ready(true);
@@ -258,7 +262,11 @@ fn library_menu_shortcuts_respect_each_playing_deck_and_allow_prep() {
 #[test]
 fn preparation_tools_are_reachable_in_both_layouts() {
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_modern_library_open(true);
@@ -312,7 +320,11 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
     use std::cell::RefCell;
 
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_audio_enabled(true);
@@ -482,7 +494,11 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
     use slint::platform::{Key, WindowEvent};
     use std::cell::RefCell;
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_audio_enabled(true);
         ui.set_view_mode(mode);
@@ -607,7 +623,11 @@ fn import_review_pages_large_batches_and_keeps_transport_available() {
         }
     }
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_audio_enabled(true);
         ui.set_left_loaded(true);
@@ -763,7 +783,11 @@ fn cover_labels_show_confirmed_catalog_values_in_both_layouts() {
         ui.set_cover_overlay_enabled(!ui.get_cover_overlay_enabled());
     });
     ui.show().unwrap();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         ui.set_view_mode(mode);
         for selected in [1, 2] {
             ui.set_selected_track(selected);
@@ -857,7 +881,11 @@ fn cover_labels_show_confirmed_catalog_values_in_both_layouts() {
 #[test]
 fn chord_pair_pins_independent_tracks_and_confirms_the_selected_source_interval() {
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_modern_library_open(true);
@@ -978,7 +1006,11 @@ fn local_keys_query_both_positions_and_close_on_selection_change() {
     use slint::platform::WindowEvent;
 
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_modern_library_open(true);
@@ -1050,7 +1082,11 @@ fn local_keys_query_both_positions_and_close_on_selection_change() {
 #[test]
 fn clipped_peak_inspection_exposes_matched_auditions_and_an_explicit_export() {
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_modern_library_open(true);
@@ -1098,7 +1134,11 @@ fn clipped_peak_inspection_exposes_matched_auditions_and_an_explicit_export() {
 fn sampler_browser_keeps_selection_separate_from_assignment_in_both_layouts() {
     use slint::ModelRc;
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_audio_enabled(true);
@@ -1156,7 +1196,11 @@ fn sampler_browser_keeps_selection_separate_from_assignment_in_both_layouts() {
 #[test]
 fn reference_piano_uses_the_selected_passage_and_requires_headphones_in_both_layouts() {
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_audio_enabled(true);
@@ -1268,7 +1312,11 @@ fn cover_label_editor_preserves_typed_values_and_cancels_on_track_change() {
 #[test]
 fn prepare_tempo_comparison_exposes_variants_and_protects_the_grid_in_both_layouts() {
     i_slint_backend_testing::init_no_event_loop();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         let ui = AppWindow::new().unwrap();
         ui.set_view_mode(mode);
         ui.set_library_tab(4);
@@ -1429,7 +1477,11 @@ fn settings_routes_preserve_playback_and_keep_live_shortcuts_out_of_setup() {
     let observed = cues.clone();
     ui.on_hold_hot_cue_left(move |_, _, _| observed.set(observed.get() + 1));
     ui.show().unwrap();
-    for mode in [LayoutMode::Classic, LayoutMode::Modern] {
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
         ui.set_view_mode(mode);
         let dest = ElementHandle::find_by_accessible_label(&ui, "DECK B load track")
             .next()
@@ -1477,6 +1529,7 @@ fn settings_routes_preserve_playback_and_keep_live_shortcuts_out_of_setup() {
         assert_eq!(ui.invoke_external_drop_target(dest.x + 2., dest.y + 2.), 1);
         assert!(ui.get_left_playing());
         assert_eq!(ui.get_selected_track(), 9);
+        let previous_help_requests = help_requests.get();
         click(&ui, "Hilfe");
         tap_key(&ui, Key::DownArrow);
         tap_key(&ui, Key::Return);
@@ -1486,11 +1539,12 @@ fn settings_routes_preserve_playback_and_keep_live_shortcuts_out_of_setup() {
                 .is_some());
             click(&ui, "Information schließen");
         }
+        assert_eq!(
+            help_requests.get() - previous_help_requests,
+            u32::from(cfg!(target_os = "windows")),
+            "native help requests in {mode:?}"
+        );
     }
-    assert_eq!(
-        help_requests.get(),
-        if cfg!(target_os = "windows") { 2 } else { 0 }
-    );
     ui.set_library_tab(1);
     click(&ui, "Open iTunes Music XML library");
     assert!(imported.get());
@@ -1602,6 +1656,77 @@ fn production_layout_geometry_keeps_transport_and_waveforms_reachable() {
             }
         }
     }
+}
+
+#[test]
+fn performance_layout_stacks_waveforms_above_platter_free_decks() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.set_audio_enabled(true);
+    ui.set_left_loaded(true);
+    ui.set_right_loaded(true);
+    ui.show().unwrap();
+    chord(&ui, &[slint::platform::Key::Control], "3", false);
+    assert_eq!(ui.get_view_mode(), LayoutMode::Performance);
+    assert_eq!(ui.get_layout_index(), 2);
+    let find = |label: &str| {
+        let found: Vec<_> = ElementHandle::find_by_accessible_label(&ui, label).collect();
+        assert_eq!(found.len(), 1, "unique visible {label}");
+        found.into_iter().next().unwrap()
+    };
+    for width in [850., 1280.] {
+        ui.window().set_size(slint::LogicalSize::new(width, 860.));
+        for deck in ["A", "B"] {
+            assert!(
+                ElementHandle::find_by_accessible_label(
+                    &ui,
+                    &format!("Deck {deck} modern platter")
+                )
+                .next()
+                .is_none(),
+                "Performance shows no platter for {deck}"
+            );
+            let wave = find(&format!("Deck {deck} detail waveform"));
+            let load = find(&format!("DECK {deck} load track"));
+            let wave_bottom = wave.absolute_position().y + wave.size().height;
+            assert!(
+                wave.size().width > width * 0.9,
+                "{deck} waveform spans the window at {width}"
+            );
+            assert!(
+                wave_bottom <= load.absolute_position().y,
+                "{deck} waveform above deck at {width}"
+            );
+            for label in [
+                format!("DECK {deck} load track"),
+                format!("Deck {deck} PFL"),
+            ] {
+                let item = find(&label);
+                let pos = item.absolute_position();
+                let size = item.size();
+                assert!(size.width > 0. && size.height > 0., "{label}");
+                assert!(
+                    pos.x >= 0. && pos.x + size.width <= width + 1.,
+                    "{label} x at {width}"
+                );
+                assert!(
+                    pos.y >= 0. && pos.y + size.height <= 861.,
+                    "{label} y at {width}"
+                );
+            }
+        }
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(&ui, "Crossfader").count(),
+            1
+        );
+    }
+    let actions = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = actions.clone();
+    ui.on_modern_action(move |deck, action| observed.borrow_mut().push((deck, action)));
+    click(&ui, "DECK B load track");
+    assert_eq!(actions.borrow().as_slice(), &[(1, DeckAction::Load)]);
+    chord(&ui, &[slint::platform::Key::Control], "1", false);
+    assert_eq!(ui.get_view_mode(), LayoutMode::Classic);
 }
 
 #[test]
@@ -1776,4 +1901,122 @@ fn modern_scratch_releases_on_right_button_up_and_focus_loss() {
         .dispatch_event(WindowEvent::WindowActiveChanged(false));
     assert_eq!(release_count.get(), 2, "release on focus loss");
     assert_eq!(begin_count.get(), 2, "no double begin on second attempt");
+}
+
+#[test]
+fn mixer_faders_handle_pointer_keyboard_and_background_loading() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+
+    i_slint_backend_testing::init_no_event_loop();
+    for mode in [LayoutMode::Modern, LayoutMode::Performance] {
+        let ui = AppWindow::new().unwrap();
+        ui.set_view_mode(mode);
+        ui.set_audio_enabled(true);
+        ui.set_left_loaded(true);
+        ui.set_left_playing(true);
+        ui.show().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(1280., 900.));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+
+        let cross = ElementHandle::find_by_accessible_label(&ui, "Crossfader")
+            .next()
+            .expect("crossfader");
+        let mut channels: Vec<_> =
+            ElementHandle::find_by_accessible_label(&ui, "Channel volume").collect();
+        channels.sort_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x));
+        let [left, right] = channels.as_slice() else {
+            panic!("expected two channel faders");
+        };
+
+        ui.set_channel_a(0.);
+        ui.set_channel_b(0.);
+        ui.set_crossfader(0.);
+        for (fader, vertical, mixer_value) in [
+            (
+                left,
+                true,
+                AppWindow::get_channel_a as fn(&AppWindow) -> f32,
+            ),
+            (right, true, AppWindow::get_channel_b),
+            (&cross, false, AppWindow::get_crossfader),
+        ] {
+            if !vertical {
+                ui.set_right_busy(true);
+                ui.set_loading(true);
+            }
+            let origin = fader.absolute_position();
+            let size = fader.size();
+            let thumb_center = |value: f32| {
+                let (x, y) = if vertical {
+                    (size.width / 2., 9. + (1. - value) * (size.height - 18.))
+                } else {
+                    (9. + value * (size.width - 18.), size.height / 2.)
+                };
+                slint::LogicalPosition::new(origin.x + x, origin.y + y)
+            };
+            let assert_value = |expected: f32| {
+                let actual = mixer_value(&ui);
+                assert!(
+                    (actual - expected).abs() < 0.0001,
+                    "{mode:?} at {origin:?}: expected {expected}, got {actual}"
+                );
+            };
+
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: thumb_center(0.),
+                button: PointerEventButton::Left,
+            });
+            assert_value(0.);
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: thumb_center(0.75),
+            });
+            assert_value(0.75);
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: thumb_center(0.75),
+                button: PointerEventButton::Left,
+            });
+
+            // Moving a thumb grabbed off centre must preserve that grab offset.
+            let grabbed_at = |value| {
+                let mut position = thumb_center(value);
+                if vertical {
+                    position.y += 5.;
+                } else {
+                    position.x += 5.;
+                }
+                position
+            };
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: grabbed_at(0.75),
+                button: PointerEventButton::Left,
+            });
+            assert_value(0.75);
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: grabbed_at(0.5),
+            });
+            assert_value(0.5);
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: grabbed_at(0.5),
+                button: PointerEventButton::Left,
+            });
+
+            tap_key(&ui, Key::Tab);
+            chord(&ui, &[Key::Shift], Key::Tab, false);
+            tap_key(
+                &ui,
+                if vertical {
+                    Key::UpArrow
+                } else {
+                    Key::RightArrow
+                },
+            );
+            assert_value(0.51);
+            if !vertical {
+                ui.set_audio_enabled(false);
+                fader.set_accessible_value("0.2");
+                assert_value(0.51);
+            }
+        }
+    }
 }

@@ -15,6 +15,10 @@ impl BandEnergy {
             *value += extra;
         }
     }
+    /// Summed squared samples per band (low, mid, high).
+    pub fn levels(self) -> [f32; 3] {
+        self.0
+    }
     pub fn color(self) -> Rgb {
         let total: f32 = self.0.iter().sum();
         if total <= f32::EPSILON {

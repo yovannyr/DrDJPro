@@ -1,0 +1,94 @@
+import { DjTheme } from "theme.slint";
+
+// Drop-in replacement for the std-widgets Button (text, enabled, checkable,
+// checked, primary, clicked) in the shared DrDJ look. The std Palette is
+// read-only, so files import this as `Button` to restyle without touching call
+// sites. Labels elide instead of overlapping neighbours when a translation is
+// longer than the space a layout grants; the full text stays the accessible label.
+export component DjButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> checkable: false;
+    in-out property <bool> checked: false;
+    in property <bool> primary: false;
+    // Borderless variant for menu headings and toolbars.
+    in property <bool> flat: false;
+    in property <length> font-size: 11px;
+    out property <bool> pressed: touch.pressed || root.keyboard-pressed;
+    out property <bool> has-focus: keys.has-focus;
+    callback clicked();
+    property <bool> keyboard-pressed: false;
+    property <bool> lit: root.checked || root.primary;
+
+    min-width: 24px;
+    preferred-width: label.preferred-width + 26px;
+    min-height: 26px;
+    preferred-height: 30px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: DjTheme.radius;
+    border-width: root.flat && !keys.has-focus ? 0px : 1px;
+    border-color: keys.has-focus ? DjTheme.focus-border
+        : (root.lit && root.enabled ? DjTheme.focus-border : DjTheme.divider);
+    background: !root.enabled ? (root.flat ? transparent : DjTheme.panel-bg)
+        : root.pressed ? DjTheme.control-pressed
+        : root.lit ? DjTheme.selection-bg
+        : touch.has-hover ? DjTheme.control-hover
+        : (root.flat ? transparent : DjTheme.raised);
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.activate(); }
+    changed enabled => { if !root.enabled { root.keyboard-pressed = false; } }
+
+    function activate() {
+        if !root.enabled { return; }
+        if root.checkable { root.checked = !root.checked; }
+        root.clicked();
+    }
+
+    label := Text {
+        x: 10px; width: parent.width - 20px;
+        text: root.text;
+        font-family: DjTheme.font-ui;
+        font-size: root.font-size;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        color: !root.enabled ? DjTheme.text-disabled
+            : root.lit ? #ffffff
+            : (root.flat ? DjTheme.text-secondary : DjTheme.text-primary);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.activate(); }
+    }
+    keys := FocusScope {
+        width: 0px; height: 0px;
+        enabled: root.enabled;
+        focus-lost(reason) => { root.keyboard-pressed = false; }
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.keyboard-pressed = true; }
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if root.keyboard-pressed {
+                    root.keyboard-pressed = false;
+                    root.activate();
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

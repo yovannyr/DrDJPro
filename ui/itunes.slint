@@ -1,5 +1,6 @@
 import { MessageText, LocalizedDetail } from "message-text.slint";
-import {Button,ComboBox,LineEdit,ListView} from "std-widgets.slint";
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 export struct ItunesRow {title:string,artist:string,album:string,state:string}
 export component ItunesWindow inherits Window {
     title:@tr("iTunes / Music XML library");preferred-width:920px;preferred-height:700px;min-width:700px;min-height:560px;background:#151515;

@@ -1,12 +1,15 @@
+import { DjTheme } from "theme.slint";
+
+// Modern reads the shared tokens so all layouts keep one visual language.
 export global ModernTheme {
-    in property <color> background: #0b0d10;
-    in property <color> surface: #11151a;
-    in property <color> raised: #181d24;
-    in property <color> line: #2d333c;
-    in property <color> text: #edf1f5;
-    in property <color> muted: #919ba9;
-    in property <color> green: #62dd96;
-    in property <color> blue: #5fa9ff;
-    in property <color> purple: #bc96ff;
-    in property <color> orange: #edb16b;
+    in property <color> background: DjTheme.app-bg;
+    in property <color> surface: DjTheme.panel-bg;
+    in property <color> raised: DjTheme.raised;
+    in property <color> line: DjTheme.divider;
+    in property <color> text: DjTheme.text-primary;
+    in property <color> muted: DjTheme.text-secondary;
+    in property <color> green: DjTheme.deck-c;
+    in property <color> blue: DjTheme.deck-a;
+    in property <color> purple: DjTheme.deck-d;
+    in property <color> orange: DjTheme.deck-b;
 }

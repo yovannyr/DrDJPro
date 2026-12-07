@@ -9,6 +9,7 @@ export component ModernOverviewStrip inherits Rectangle {
     in property <brush> accent;
     in property <[float]> peaks;
     in property <[color]> colors;
+    in property <image> picture;
     in property <[BeatLine]> beats;
     in property <[HotCueRow]> cues;
     in property <float> playhead: 0.5;
@@ -20,12 +21,25 @@ export component ModernOverviewStrip inherits Rectangle {
     background: ModernTheme.surface; clip: true;
     height: 36px;
 
-    for value[i] in peaks : Rectangle {
-        x: i * parent.width / max(1, peaks.length);
-        y: (parent.height - self.height) / 2;
-        width: max(1px, parent.width / max(1, peaks.length) - 1px);
-        height: clamp(value, 0, 1) * max(0px, parent.height - 6px);
-        background: i < colors.length ? colors[i] : accent;
+    // Pixel waveform from Rust (three layered bands); bars remain the fallback
+    // for demo data and tests. The played part of an overview is dimmed.
+    if root.picture.width > 0 : Image {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        source: root.picture; image-fit: fill; image-rendering: smooth;
+    }
+    if root.picture.width > 0 : Rectangle {
+        x: 0; width: clamp(root.playhead, 0, 1) * parent.width; height: parent.height;
+        background: #0b0d11a0;
+    }
+    if root.picture.width == 0 : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        for value[i] in root.peaks : Rectangle {
+            x: i * parent.width / max(1, root.peaks.length);
+            y: (parent.height - self.height) / 2;
+            width: max(1px, parent.width / max(1, root.peaks.length) - 1px);
+            height: clamp(value, 0, 1) * max(0px, parent.height - 6px);
+            background: i < root.colors.length ? root.colors[i] : root.accent;
+        }
     }
 
     for beat[i] in beats : Rectangle {
@@ -74,6 +88,7 @@ export component ModernDetailWaveform inherits Rectangle {
     in property <string> accessible-deck-label: root.deck-label;
     in property <brush> accent;
     in property <[float]> detail;
+    in property <image> picture;
     in property <[color]> colors;
     in property <[BeatLine]> beats;
     in property <[HotCueRow]> cues;
@@ -101,12 +116,21 @@ export component ModernDetailWaveform inherits Rectangle {
         return clamp(label-x, 0px, max(0px, root.width - 54px));
     }
 
-    for value[i] in detail : Rectangle {
-        x: i * parent.width / max(1, detail.length);
-        y: (parent.height - self.height) / 2;
-        width: parent.width / max(1, detail.length);
-        height: clamp(value, 0, 1) * max(0px, parent.height - 8px);
-        background: i < colors.length ? colors[i] : accent;
+    // Pixel waveform from Rust (three layered bands); bars remain the fallback
+    // for demo data and tests. The played part of an overview is dimmed.
+    if root.picture.width > 0 : Image {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        source: root.picture; image-fit: fill; image-rendering: smooth;
+    }
+    if root.picture.width == 0 : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        for value[i] in root.detail : Rectangle {
+            x: i * parent.width / max(1, root.detail.length);
+            y: (parent.height - self.height) / 2;
+            width: parent.width / max(1, root.detail.length);
+            height: clamp(value, 0, 1) * max(0px, parent.height - 8px);
+            background: i < root.colors.length ? root.colors[i] : root.accent;
+        }
     }
 
     for beat[i] in beats : Rectangle {

@@ -1,4 +1,5 @@
 import { ModernTheme } from "modern-theme.slint";
+import { DjTheme } from "theme.slint";
 import { ControlKind, DeckAction } from "modern-state.slint";
 import { ModernKnob, ValueRail } from "modern-controls.slint";
 import { HoldButton } from "modern-controls.slint";
@@ -23,10 +24,59 @@ export component ModernChannelStrip inherits Rectangle {
     callback control-requested(int, ControlKind, float);
     callback gesture-ended(int);
     callback action(int, DeckAction);
-    width: 69px; background: #10141a;
+    // Performance: knobs in two columns so they stay large in a short mixer.
+    in property <bool> wide: false;
+    width: root.wide ? 118px : 69px; background: root.wide ? transparent : #10141a;
     HorizontalLayout {
         padding: 3px; spacing: 2px;
-        VerticalLayout {
+        if root.wide : GridLayout {
+            spacing: 2px;
+            Row {
+                ModernKnob {
+                    deck-name: root.deck-name; label: @tr("Gain"); value: root.gain; accent: root.accent; enabled: root.controllable;
+                    requested(value) => { root.control-requested(root.deck-index, ControlKind.gain, value); }
+                    gesture-ended => { root.gesture-ended(root.deck-index); }
+                }
+                ModernKnob {
+                    deck-name: root.deck-name; label: @tr("High"); value: root.high; neutral-value: 2 / 3;
+                    accent: root.accent; enabled: root.controllable;
+                    requested(value) => { root.control-requested(root.deck-index, ControlKind.high, value); }
+                    gesture-ended => { root.gesture-ended(root.deck-index); }
+                }
+            }
+            Row {
+                ModernKnob {
+                    deck-name: root.deck-name; label: @tr("Mid"); value: root.mid; neutral-value: 2 / 3;
+                    accent: root.accent; enabled: root.controllable;
+                    requested(value) => { root.control-requested(root.deck-index, ControlKind.mid, value); }
+                    gesture-ended => { root.gesture-ended(root.deck-index); }
+                }
+                ModernKnob {
+                    deck-name: root.deck-name; label: @tr("Low"); value: root.low; neutral-value: 2 / 3;
+                    accent: root.accent; enabled: root.controllable;
+                    requested(value) => { root.control-requested(root.deck-index, ControlKind.low, value); }
+                    gesture-ended => { root.gesture-ended(root.deck-index); }
+                }
+            }
+            Row {
+                ModernKnob {
+                    deck-name: root.deck-name; label: @tr("Filter"); value: root.filter; accent: root.accent; enabled: root.controllable;
+                    requested(value) => { root.control-requested(root.deck-index, ControlKind.filter, value); }
+                    gesture-ended => { root.gesture-ended(root.deck-index); }
+                }
+                HoldButton {
+                    text: @tr("PFL"); active: root.monitored; accent: root.accent;
+                    accessibility-label: root.deck-name + @tr(" PFL");
+                    accessible-checkable: true;
+                    accessible-checked: root.monitored;
+                    accessible-description: root.monitor-available ? @tr("Pre-fader headphone cue") :
+                        @tr("Independent headphone cue requires an output device with at least four channels.");
+                    enabled: root.controllable && root.monitor-available;
+                    started => { root.action(root.deck-index, DeckAction.monitor); }
+                }
+            }
+        }
+        if !root.wide : VerticalLayout {
             spacing: 0px;
             ModernKnob {
                 deck-name: root.deck-name; label: @tr("Gain"); value: root.gain; accent: root.accent; enabled: root.controllable;
@@ -76,11 +126,12 @@ export component ModernChannelStrip inherits Rectangle {
         VerticalLayout {
             spacing: 5px;
             Rectangle {
-                height: 80px; width: 8px; background: #080a0c;
-                Rectangle { y: parent.height * (1 - clamp(root.meter, 0, 1)); height: parent.height * clamp(root.meter, 0, 1); background: root.accent; }
+                height: 80px; width: 8px; border-radius: 2px; clip: true;
+                background: @linear-gradient(0deg, DjTheme.meter-green 0%, DjTheme.meter-green 68%, DjTheme.meter-yellow 84%, DjTheme.meter-red 100%);
+                Rectangle { y: 0; height: parent.height * (1 - clamp(root.meter, 0, 1)); background: #1c2129; }
             }
             ValueRail {
-                width: 17px; value: root.volume; enabled: root.controllable; label: @tr("Channel volume");
+                width: 20px; value: root.volume; enabled: root.controllable; label: @tr("Channel volume"); accent: root.accent;
                 requested(value) => { root.control-requested(root.deck-index, ControlKind.volume, value); }
                 gesture-ended => { root.gesture-ended(root.deck-index); }
             }

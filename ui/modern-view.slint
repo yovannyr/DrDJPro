@@ -4,7 +4,7 @@ import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slin
 import { BeatLine } from "theme.slint";
 import { ModernPair } from "modern-pair.slint";
 import { HotCueRow } from "theme.slint";
-import { Button } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 
 // Moderne DJ-Performance-Ansicht für zwei Decks (A/B oder C/D).
 // Nimmt deck-spezifische primitive Properties — die Mapping-Logik
@@ -16,8 +16,11 @@ export component ModernView inherits Rectangle {
     callback arm-section-jump(int);
     callback cancel-section-jump(int);
     in property <bool> four-slots: false;
+    // Performance arranges the A/B pair around full-width stacked waveforms.
+    in property <bool> performance: false;
     in property <bool> library-open: true;
     in property <bool> active-view: true;
+    in property <bool> mixer-available: false;
     in property <float> crossfader: 0.5;
     in property <int> external-drop-deck: -1;
 
@@ -44,6 +47,8 @@ export component ModernView inherits Rectangle {
     in property <[float]> deck-a-detail;
     in property <[color]> deck-a-overview-colors;
     in property <[color]> deck-a-detail-colors;
+    in property <image> deck-a-overview-image;
+    in property <image> deck-a-detail-image;
     in property <[HotCueRow]> deck-a-cues;
     in property <[BeatLine]> deck-a-beats;
     in property <float> deck-a-playhead: 0.5;
@@ -93,6 +98,8 @@ export component ModernView inherits Rectangle {
     in property <[float]> deck-b-detail;
     in property <[color]> deck-b-overview-colors;
     in property <[color]> deck-b-detail-colors;
+    in property <image> deck-b-overview-image;
+    in property <image> deck-b-detail-image;
     in property <[HotCueRow]> deck-b-cues;
     in property <[BeatLine]> deck-b-beats;
     in property <float> deck-b-playhead: 0.5;
@@ -201,7 +208,8 @@ export component ModernView inherits Rectangle {
                 accessible-label: root.library-open ? @tr("Hide track library") : @tr("Show track library");
                 clicked => { root.toggle-library(); }
             }
-            Text { text: @tr("A/B supported") + (root.four-slots ? @tr(" • C/D read-only placeholders") : ""); color: ModernTheme.muted; font-size: 10px; vertical-alignment: center; }
+            if root.four-slots : Text { text: @tr("C/D read-only placeholders"); color: ModernTheme.muted; font-size: 10px; vertical-alignment: center; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
         }
 
         // Primary pair (A/B or C/D)
@@ -211,11 +219,13 @@ export component ModernView inherits Rectangle {
             arm-section-jump(deck) => { root.arm-section-jump(deck); }
             cancel-section-jump(deck) => { root.cancel-section-jump(deck); }
             first-index: 0; compact: root.four-slots;
+            performance: root.performance && !root.four-slots;
             active-view: root.active-view;
             show-crossfader: true;
+            mixer-available: root.mixer-available;
             external-drop-deck: root.external-drop-deck;
             crossfader: root.crossfader;
-            left-accent: ModernTheme.green;
+            left-accent: ModernTheme.blue;
             left-cover-image: root.deck-a-cover-image;
             left-cover: root.deck-a-cover;
             left-title: root.deck-a-title;
@@ -238,6 +248,8 @@ export component ModernView inherits Rectangle {
             left-detail: root.deck-a-detail;
             left-overview-colors: root.deck-a-overview-colors;
             left-detail-colors: root.deck-a-detail-colors;
+            left-overview-image: root.deck-a-overview-image;
+            left-detail-image: root.deck-a-detail-image;
             left-cues: root.deck-a-cues;
             left-beats: root.deck-a-beats;
             left-playhead: root.deck-a-playhead;
@@ -258,7 +270,7 @@ export component ModernView inherits Rectangle {
             left-platter-position: root.deck-a-platter-position;
             left-platter-bpm: root.deck-a-platter-bpm;
             left-platter-pitch-percent: root.deck-a-platter-pitch-percent;
-            right-accent: ModernTheme.blue;
+            right-accent: ModernTheme.orange;
             right-cover-image: root.deck-b-cover-image;
             right-cover: root.deck-b-cover;
             right-title: root.deck-b-title;
@@ -281,6 +293,8 @@ export component ModernView inherits Rectangle {
             right-detail: root.deck-b-detail;
             right-overview-colors: root.deck-b-overview-colors;
             right-detail-colors: root.deck-b-detail-colors;
+            right-overview-image: root.deck-b-overview-image;
+            right-detail-image: root.deck-b-detail-image;
             right-cues: root.deck-b-cues;
             right-beats: root.deck-b-beats;
             right-playhead: root.deck-b-playhead;
@@ -318,7 +332,7 @@ export component ModernView inherits Rectangle {
             active-view: root.active-view;
             show-crossfader: false;
             crossfader: root.crossfader;
-            left-accent: ModernTheme.purple;
+            left-accent: ModernTheme.green;
             left-cover-image: root.deck-c-cover-image;
             left-cover: root.deck-c-cover;
             left-title: root.deck-c-title;
@@ -341,7 +355,7 @@ export component ModernView inherits Rectangle {
             left-playhead: root.deck-c-playhead;
             left-detail-loop-start: root.deck-c-detail-loop-start;
             left-detail-loop-end: root.deck-c-detail-loop-end;
-            right-accent: ModernTheme.orange;
+            right-accent: ModernTheme.purple;
             right-cover-image: root.deck-d-cover-image;
             right-cover: root.deck-d-cover;
             right-title: root.deck-d-title;

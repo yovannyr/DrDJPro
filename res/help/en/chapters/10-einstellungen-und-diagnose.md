@@ -5,7 +5,7 @@
 Open Settings → All Settings.... You can access the individual areas via the tabs Decks, Audio, Mixer, Library & View, Controller, and AI. Press Esc or Back to return to the decks and the workspace.
 
 - Decks. If an MC4000 is connected, you can switch between Training and Virtual Decks under View. For the quantization grid, you first load a track and activate QUANTIZE on the right in the header bar. Select the grid resolution for A or B. With an active beatgrid, snapping causes newly set cues to land on the grid. Cue at grid start controls the timing of the cue jump. Snap loops aligns auto-loops to the grid.
-- Library & View. Select Classic or Modern as the layout. Use the checkboxes to show or hide the desired table columns. Show key and energy on covers displays the key and energy directly on the covers if the data is available. REMOTE opens the separate display window.
+- Library & View. Select Classic, Modern or Performance as the layout. Use the checkboxes to show or hide the desired table columns. Show key and energy on covers displays the key and energy directly on the covers if the data is available. REMOTE opens the separate display window.
 
 ## Manual, Keyboard Shortcuts, and Version Number
 

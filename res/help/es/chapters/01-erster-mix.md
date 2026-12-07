@@ -16,9 +16,9 @@ Abre en el menú Configuración el punto "Salida de audio…". Debajo de ACTUAL 
 
 Si sigue sin haber sonido a pesar de la indicación de nivel, verifica la salida Master en Configuración → Salida de audio…, luego el fader de canal y la posición del crossfader. Si Cargar A o Cargar B están bloqueados, marca un archivo disponible y pausa el deck de destino.
 
-## Classic, Modern y el número de Decks
+## Classic, Modern, Performance y el número de Decks
 
-En Vista → Classic encontrarás las herramientas del Deck junto a RELOOP, incluidas las grandes formas de onda detalladas con EDITAR REJILLA, así como los interruptores EQ, FX, SAMPLER y MON. Vista → Modern muestra las Jogwheels y los faders de canal. En Modern, puedes arrastrar circularmente en el borde de una Jogwheel cargada manteniendo pulsado el botón izquierdo del ratón para mover manualmente la posición de reproducción. Suelta el botón para detener el movimiento. OCULTAR BIBLIOTECA y MOSTRAR BIBLIOTECA ocultan y muestran la biblioteca compartida.
+En Vista → Classic encontrarás las herramientas del Deck junto a RELOOP, incluidas las grandes formas de onda detalladas con EDITAR REJILLA, así como los interruptores EQ, FX, SAMPLER y MON. Vista → Modern muestra las Jogwheels y los faders de canal. En Modern, puedes arrastrar circularmente en el borde de una Jogwheel cargada manteniendo pulsado el botón izquierdo del ratón para mover manualmente la posición de reproducción. Suelta el botón para detener el movimiento. OCULTAR BIBLIOTECA y MOSTRAR BIBLIOTECA ocultan y muestran la biblioteca compartida. Vista → Performance (Ctrl+3) apila las formas de onda detalladas de ambos decks a todo lo ancho para comparar los bombos directamente. Ahí los decks no tienen jogwheel e incluyen SYNC, KEYLOCK y QUANTIZE, con un mezclador compacto entre ellos. Con cuatro slots, Performance usa la disposición Modern.
 
 Con Vista → 2 Decks tienes más espacio para A y B. Vista → 4 Slots muestra además los lugares inactivos C y D. Al cambiar de vista, las pistas en A y B permanecen cargadas. Con un MC4000 conectado, puedes elegir entre Training y Decks Virtuales en Configuración → Todos los ajustes… → Decks.
 

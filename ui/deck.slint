@@ -1,7 +1,8 @@
 import { MessageText } from "message-text.slint";
 import { SectionJumpControl, SectionJumpView } from "section-jump.slint";
 // Generated with the full local GUI input; input handlers are retained.
-import { Button, Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 import { DjAction, HotCuePad, NudgeHold, VirtualPlatter } from "controls.slint";
 import { WaveformStrip } from "waveform.slint";
@@ -31,6 +32,7 @@ export component CompactDeck inherits Rectangle {
     in property <string> platter-bpm: "—";
     in property <string> platter-time: "—";
     in property <[float]> waveform;
+    in property <image> waveform-picture;
     in property <[color]> colors;
     in property <bool> audio-enabled;
     in property <bool> loaded;
@@ -91,6 +93,10 @@ export component CompactDeck inherits Rectangle {
     pure callback accepts-drop(data-transfer) -> bool;
     callback drop-track(data-transfer) -> bool;
     in property <bool> external-hover: false;
+    // Some tool rows only contain fixed-width controls; without an explicit
+    // bound they cap the whole deck and leave half of the window unused.
+    horizontal-stretch: 1; max-width: 100000px;
+    border-radius: DjTheme.radius;
     background: DjTheme.panel-bg; border-width: 1px; border-color: deck-drop.has-drag || root.external-hover ? root.accent : DjTheme.divider;
     deck-drop := DropArea {
         width: 100%; height: 100%;
@@ -98,7 +104,7 @@ export component CompactDeck inherits Rectangle {
         dropped(event) => { return root.drop-track(event.data) ? DragAction.copy : DragAction.none; }
     }
     VerticalLayout {
-        padding: 6px; spacing: 3px;
+        padding: 8px; spacing: 4px;
         HorizontalLayout {
             Text {
                 text: root.deck-label + (root.controller-mode ? @tr(" / MC4000") : @tr(" / TRAINING"));
@@ -144,7 +150,7 @@ HorizontalLayout {
 
 
         }
-WaveformStrip { height: 42px; overview: true; section-mark: root.section-jump.supported ? root.section-jump.mark : -1; deck-label: root.deck-label; accent: root.accent; values: root.waveform; colors: root.colors; hot-cues: root.hot-cues; loop-range: root.loop-range; position: root.position; marker: root.position; enabled: !root.audio-enabled || root.loaded; seek(value) => { if root.audio-enabled { root.seek(value); } else { root.position = value; } } }
+WaveformStrip { height: 42px; overview: true; picture: root.waveform-picture; section-mark: root.section-jump.supported ? root.section-jump.mark : -1; deck-label: root.deck-label; accent: root.accent; values: root.waveform; colors: root.colors; hot-cues: root.hot-cues; loop-range: root.loop-range; position: root.position; marker: root.position; enabled: !root.audio-enabled || root.loaded; seek(value) => { if root.audio-enabled { root.seek(value); } else { root.position = value; } } }
 
 
             horizontal-stretch: 1;
@@ -314,7 +320,7 @@ DjAction { height: 20px; text: @tr("START"); accessible-label: deck-label + @tr(
 DjAction { height: 20px; text: @tr("STUTTER"); accessible-label: deck-label + @tr(" stutter"); enabled: loaded && !loading; clicked => { root.stutter(); } }
         }
         if !root.cue-editing && root.tools-panel == 0 : HorizontalLayout {
-            height: 26px;
+            height: 26px; spacing: 4px;
             Text { text: @tr("SLOT"); color: DjTheme.text-secondary; font-size: 10px; vertical-alignment: center; }
             SpinBox { minimum: 1; maximum: 8; value <=> root.delete-slot; accessible-label: deck-label + @tr(" delete hot cue slot"); }
             DjAction { text: @tr("EDIT"); accessible-label: deck-label + @tr(" edit hot cue"); enabled: loaded && !loading; clicked => { root.edit-hot-cue(root.delete-slot - 1); } }

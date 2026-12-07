@@ -3,6 +3,14 @@
 This file supplements, rather than replaces, dependency and asset notices.
 The repository's own MIT license remains in `LICENSE`.
 
+## Interface fonts
+
+The desktop interface embeds Inter 4.1 (Regular, SemiBold, Bold; © The Inter
+Project Authors) and JetBrains Mono 2.304 (Regular, SemiBold; © The JetBrains
+Mono Project Authors). Both are licensed under the SIL Open Font License 1.1;
+see `ui/layout-fonts/LICENSE-Inter.txt` and
+`ui/layout-fonts/LICENSE-JetBrainsMono.txt`.
+
 ## Optional `dvs-xwax` build
 
 The `drdj-dvs` crate includes the xwax decoder by Mark Hills, pinned to
