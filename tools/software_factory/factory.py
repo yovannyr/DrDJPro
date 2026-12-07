@@ -165,13 +165,33 @@ def draft(node: dict) -> str:
     raise ValueError('; '.join(errors) + '; GPT-6.1 Terra Mittel über den Codex-Host verwenden')
 
 
+def planned_spec_files(registry: dict) -> dict[int, Path]:
+    """Resolve the source for each qualification package in the factory plan."""
+    specs_dir = ROOT / "docs/specs"
+    sources = {}
+    for item in registry["items"]:
+        if item["id"].startswith("Q"):
+            number = item["spec"]
+            matches = [path for path in specs_dir.glob(f"{number}-*/spec.md") if path.is_file()]
+            if len(matches) != 1:
+                raise ValueError(f"Spec {number}: genau eine Quelldatei erwartet, {len(matches)} gefunden")
+            sources[number] = matches[0]
+    return sources
+
+
+def declared_requirements(spec: Path) -> set[str]:
+    """Read FR and SC declarations in list items or headings, excluding prose references."""
+    declarations = r'^(?:- \*\*|### )((?:FR|SC)-(?:\d{3}-)?\d{3})(?:\*\*)?:'
+    return set(re.findall(declarations, spec.read_text(encoding="utf-8"), re.MULTILINE))
+
+
 def g01_baseline(registry: dict) -> str:
-    specs = list((ROOT / "docs/specs").glob("*/spec.md"))
+    specs = planned_spec_files(registry)
     total_fr = total_sc = 0
-    for spec in specs:
-        text = spec.read_text(encoding="utf-8")
-        total_fr += len(set(re.findall(r"FR-(?:\d{3}-)?\d{3}", text)))
-        total_sc += len(set(re.findall(r"SC-(?:\d{3}-)?\d{3}", text)))
+    for spec in specs.values():
+        requirements = declared_requirements(spec)
+        total_fr += sum(req.startswith("FR-") for req in requirements)
+        total_sc += sum(req.startswith("SC-") for req in requirements)
     status = command_output("git", "status", "--short")
     return f'''# G01: Factory-Probelauf und Bestandsaufnahme
 

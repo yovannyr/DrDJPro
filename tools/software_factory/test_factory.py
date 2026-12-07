@@ -1,6 +1,5 @@
 import copy
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,13 +43,41 @@ class FactoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unbekannte'):
             factory.validate(data)
 
-    def test_all_spec_functional_requirements_are_assigned(self):
+    def test_all_planned_requirements_match_assignments(self):
         assigned = {(x.get('spec'), req) for x in self.registry['items'] for req in x['requirements']}
-        for path in (factory.ROOT / 'docs/specs').glob('*/spec.md'):
-            number = int(path.parent.name.split('-')[0])
-            for requirement in set(re.findall(r'FR-(?:\d{3}-)?\d{3}', path.read_text(encoding='utf-8'))):
-                self.assertIn((number, requirement), assigned)
+        declared = {
+            (number, req)
+            for number, path in factory.planned_spec_files(self.registry).items()
+            for req in factory.declared_requirements(path)
+        }
+        self.assertSetEqual(declared, assigned)
         self.assertEqual(sum(len(x['requirements']) for x in self.nodes.values() if x['id'].startswith('Q')), 200)
+
+    def test_pilot_counts_only_specs_in_the_plan(self):
+        registry = {'items': [{'id': 'Q01', 'spec': 1}]}
+        with tempfile.TemporaryDirectory() as temp, patch.object(factory, 'ROOT', Path(temp)):
+            for name in ('1-planned', '26-later'):
+                path = Path(temp) / 'docs/specs' / name / 'spec.md'
+                path.parent.mkdir(parents=True)
+                path.write_text('- **FR-001**: first\n### SC-001: success\nSee also FR-025-006.', encoding='utf-8')
+            with patch.object(factory, 'command_output', return_value=''):
+                report = factory.g01_baseline(registry)
+            self.assertIn('1 Specs, 1 verschiedene specbezogene FR und 1 SC', report)
+
+    def test_planned_spec_requires_one_source(self):
+        registry = {'items': [{'id': 'Q26', 'spec': 26}]}
+        with tempfile.TemporaryDirectory() as temp, patch.object(factory, 'ROOT', Path(temp)):
+            with self.assertRaisesRegex(ValueError, 'Spec 26:.*0 gefunden'):
+                factory.planned_spec_files(registry)
+            path = Path(temp) / 'docs/specs/26-crash-handler/spec.md'
+            path.parent.mkdir(parents=True)
+            path.touch()
+            self.assertEqual(factory.planned_spec_files(registry), {26: path})
+            duplicate = Path(temp) / 'docs/specs/26-copy/spec.md'
+            duplicate.parent.mkdir()
+            duplicate.touch()
+            with self.assertRaisesRegex(ValueError, 'Spec 26:.*2 gefunden'):
+                factory.planned_spec_files(registry)
 
     def test_blocked_slice_is_not_ready(self):
         state = {'version': 1, 'slices': {'G01': {'status': 'blocked', 'reason': 'open'}}}
