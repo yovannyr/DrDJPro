@@ -138,21 +138,21 @@ fn make_loop(scene: &Scene, layers: [Vec<Note>; 2], c: &Cancellation) -> Result<
     })
 }
 impl AudioController {
-    pub(super) fn wire_scene_music(self: &Rc<Self>, v: &SceneWindow) {
+    pub(super) fn wire_scene_music(self: &Rc<Self>, v: &AppWindow) {
         let w = Rc::downgrade(self);
-        v.on_link_source(move || {
+        v.scene_dialog().on_link_source(move || {
             if let Some(c) = w.upgrade() {
                 c.link_scene_source(false);
             }
         });
         let w = Rc::downgrade(self);
-        v.on_transcribe(move || {
+        v.scene_dialog().on_transcribe(move || {
             if let Some(c) = w.upgrade() {
                 c.link_scene_source(true);
             }
         });
         let w = Rc::downgrade(self);
-        v.on_original(move || {
+        v.scene_dialog().on_original(move || {
             if let Some(c) = w.upgrade() {
                 let src = c.scene.borrow().draft.source.clone();
                 if let Some(source) = src {
@@ -168,7 +168,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_hear_notes(move || {
+        v.scene_dialog().on_hear_notes(move || {
             if let Some(c) = w.upgrade() {
                 let draft = c.scene.borrow().draft.clone();
                 if let Err(e) = c.audition_scene_notes(&draft) {
@@ -177,13 +177,13 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_generate_variants(move || {
+        v.scene_dialog().on_generate_variants(move || {
             if let Some(c) = w.upgrade() {
                 c.make_scene_variants();
             }
         });
         let w = Rc::downgrade(self);
-        v.on_hear_variant(move |i| {
+        v.scene_dialog().on_hear_variant(move |i| {
             if let Some(c) = w.upgrade() {
                 if let Err(e) = c.switch_scene_variant(i) {
                     c.scene.borrow().status(&e);
@@ -191,7 +191,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_accept_variant(move |i| {
+        v.scene_dialog().on_accept_variant(move |i| {
             if let Some(c) = w.upgrade() {
                 let mut s = c.scene.borrow_mut();
                 if let Some(notes) = usize::try_from(i)
@@ -216,7 +216,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_export_role(move |i| {
+        v.scene_dialog().on_export_role(move |i| {
             if let Some(c) = w.upgrade() {
                 c.export_scene_notes(i);
             }
@@ -271,13 +271,14 @@ impl AudioController {
                 .filter(|v| v.is_finite() && (0.0..=604800.).contains(v))
                 .map(|v| (v * 1000.).round() as u64)
         };
-        let (Some(start_ms), Some(length_ms @ 1..=60000)) =
-            (parse(&v.get_source_start()), parse(&v.get_source_length()))
-        else {
+        let (Some(start_ms), Some(length_ms @ 1..=60000)) = (
+            parse(&v.scene_dialog().get_source_start()),
+            parse(&v.scene_dialog().get_source_length()),
+        ) else {
             s.status("Choose a non-negative start and up to 60 seconds of source audio.");
             return;
         };
-        let kind = match v.get_source_kind() {
+        let kind = match v.scene_dialog().get_source_kind() {
             0 => SourceKind::Original,
             1 => SourceKind::Bass,
             2 => SourceKind::Vocals,
@@ -465,13 +466,13 @@ mod acceptance {
         c.open_midi_scene().unwrap();
         let view = c.scene.borrow().view.as_ref().unwrap().clone_strong();
         let link = |length: &str| {
-            view.set_source_start("0.1".into());
-            view.set_source_length(length.into());
-            view.invoke_link_source();
+            view.scene_dialog().set_source_start("0.1".into());
+            view.scene_dialog().set_source_length(length.into());
+            view.scene_dialog().invoke_link_source();
             let limit = std::time::Instant::now() + Duration::from_secs(10);
             loop {
                 c.poll_scene();
-                let status = view.get_status();
+                let status = view.scene_dialog().get_status();
                 if status.contains("ends before") || status.contains("Source audio linked") {
                     return status;
                 }

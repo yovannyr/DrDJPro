@@ -40,11 +40,11 @@ impl State {
     pub(super) fn clear_bridge_results(&mut self, notice: &str) {
         self.bridge.clear();
         if let Some(s) = &self.session {
-            s.view.set_bridge_rows(Default::default());
-            s.view.set_bridge_index(-1);
-            s.view.set_bridge_can_audition_ab(false);
-            s.view.set_bridge_can_audition_bc(false);
-            s.view.set_bridge_status(notice.into());
+            s.view.planning_dialog().set_bridge_rows(Default::default());
+            s.view.planning_dialog().set_bridge_index(-1);
+            s.view.planning_dialog().set_bridge_can_audition_ab(false);
+            s.view.planning_dialog().set_bridge_can_audition_bc(false);
+            s.view.planning_dialog().set_bridge_status(notice.into());
         }
     }
 }
@@ -112,27 +112,28 @@ fn audition_ready(found: &Results, idx: usize, second: bool) -> bool {
         && leg.to_entry.is_some()
 }
 impl AudioController {
-    pub(super) fn wire_bridges(self: &Rc<Self>, view: &SetPlanningWindow) {
+    pub(super) fn wire_bridges(self: &Rc<Self>, view: &AppWindow) {
         let weak = Rc::downgrade(self);
-        view.on_dismiss(move || {
+        view.planning_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_set_planning();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_set_destination(move || {
+        view.planning_dialog().on_set_destination(move || {
             if let Some(c) = weak.upgrade() {
                 c.pin_destination();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_search_bridges(move |use_bpm, bpm, use_key, key| {
-            if let Some(c) = weak.upgrade() {
-                c.search_bridges(use_bpm, &bpm, use_key, key);
-            }
-        });
+        view.planning_dialog()
+            .on_search_bridges(move |use_bpm, bpm, use_key, key| {
+                if let Some(c) = weak.upgrade() {
+                    c.search_bridges(use_bpm, &bpm, use_key, key);
+                }
+            });
         let weak = Rc::downgrade(self);
-        view.on_invalidate_bridges(move || {
+        view.planning_dialog().on_invalidate_bridges(move || {
             if let Some(c) = weak.upgrade() {
                 c.set_planning
                     .borrow_mut()
@@ -140,7 +141,7 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_select_bridge(move |i| {
+        view.planning_dialog().on_select_bridge(move |i| {
             if let Some(c) = weak.upgrade() {
                 let mut state = c.set_planning.borrow_mut();
                 state.bridge.stop();
@@ -156,13 +157,13 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_audition_bridge(move |second| {
+        view.planning_dialog().on_audition_bridge(move |second| {
             if let Some(c) = weak.upgrade() {
                 c.audition_bridge_leg(second);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_stop_bridge(move || {
+        view.planning_dialog().on_stop_bridge(move || {
             if let Some(c) = weak.upgrade() {
                 c.set_planning.borrow_mut().bridge.stop();
             }
@@ -178,12 +179,15 @@ impl AudioController {
         match t {
             Ok(t) if s.anchor.as_ref().is_some_and(|a| a.id == t.id) => s
                 .view
+                .planning_dialog()
                 .set_bridge_status("Choose a different destination track.".into()),
             Ok(t) => {
-                s.view.set_destination_label(pin_label(&t));
+                s.view
+                    .planning_dialog()
+                    .set_destination_label(pin_label(&t));
                 s.destination = Some(t);
             }
-            Err(e) => s.view.set_bridge_status(e.into()),
+            Err(e) => s.view.planning_dialog().set_bridge_status(e.into()),
         }
     }
     fn search_bridges(&self, bpm_enabled: bool, bpm: &str, key_enabled: bool, limit: i32) {
@@ -195,11 +199,13 @@ impl AudioController {
         };
         let view = &s.view;
         let (Some(a), Some(z)) = (&s.anchor, &s.destination) else {
-            view.set_bridge_status("Choose both an anchor and a destination.".into());
+            view.planning_dialog()
+                .set_bridge_status("Choose both an anchor and a destination.".into());
             return;
         };
         if a.id == z.id {
-            view.set_bridge_status("Choose two different endpoints.".into());
+            view.planning_dialog()
+                .set_bridge_status("Choose two different endpoints.".into());
             return;
         }
         let max_bpm = if bpm_enabled {
@@ -211,7 +217,8 @@ impl AudioController {
             {
                 Some(v) => Some(v),
                 None => {
-                    view.set_bridge_status("Enter a non-negative BPM difference.".into());
+                    view.planning_dialog()
+                        .set_bridge_status("Enter a non-negative BPM difference.".into());
                     return;
                 }
             }
@@ -219,14 +226,16 @@ impl AudioController {
             None
         };
         if key_enabled && !(0..=6).contains(&limit) {
-            view.set_bridge_status("Choose a maximum transposition from 0 to 6.".into());
+            view.planning_dialog()
+                .set_bridge_status("Choose a maximum transposition from 0 to 6.".into());
             return;
         }
         let max_key = key_enabled.then_some(limit as u8);
         let ids = [a.id, z.id];
         let paths = [a.path.clone(), z.path.clone()];
         let catalog = self.library.borrow().planning_catalog();
-        view.set_bridge_status("Evaluating both transitions…".into());
+        view.planning_dialog()
+            .set_bridge_status("Evaluating both transitions…".into());
         state.bridge.search.submit(Box::new(move |c| {
             let bridges = catalog.bridges(ids[0], ids[1], max_bpm, max_key, c)?;
             let pins = if bridges.is_empty() {
@@ -256,12 +265,14 @@ impl AudioController {
             return;
         };
         if !audition_ready(found, i, second) {
-            v.set_bridge_status("A source or listening marker is unavailable.".into());
+            v.planning_dialog()
+                .set_bridge_status("A source or listening marker is unavailable.".into());
             return;
         }
         let engine = self.engine.borrow();
         if !engine.preview_route_available() || self.pending_device_switch.borrow().is_some() {
-            v.set_bridge_status("Select a separate headphone output first.".into());
+            v.planning_dialog()
+                .set_bridge_status("Select a separate headphone output first.".into());
             return;
         }
         let Some(pin) = (if second {
@@ -293,11 +304,12 @@ impl AudioController {
         let timing = match timing(leg, bridge.shift, second) {
             Ok(v) => v,
             Err(e) => {
-                v.set_bridge_status(e.into());
+                v.planning_dialog().set_bridge_status(e.into());
                 return;
             }
         };
-        v.set_bridge_status("Preparing the selected headphone transition…".into());
+        v.planning_dialog()
+            .set_bridge_status("Preparing the selected headphone transition…".into());
         engine.stop_tempo_preview();
         state.bridge.monitor = Some((Rc::downgrade(&engine), engine.preview_epoch()));
         state.bridge.audio.submit(Box::new(move |c| {
@@ -314,7 +326,7 @@ impl AudioController {
         let engine = self.engine.borrow();
         let route =
             engine.preview_route_available() && self.pending_device_switch.borrow().is_none();
-        view.set_bridge_route(route);
+        view.planning_dialog().set_bridge_route(route);
         if state.bridge.monitor.as_ref().is_some_and(|(weak, epoch)| {
             !route
                 || weak
@@ -322,40 +334,43 @@ impl AudioController {
                     .is_none_or(|old| !Rc::ptr_eq(&old, &engine) || old.preview_epoch() != *epoch)
         }) {
             state.bridge.stop();
-            view.set_bridge_status("Headphone output changed or another preview took over.".into());
+            view.planning_dialog()
+                .set_bridge_status("Headphone output changed or another preview took over.".into());
         }
         match found {
             Some(Ok(f)) => {
-                view.set_bridge_rows(row_model(f.hits.iter().map(|h| {
-                    let shift = h.bridge.shift.map_or_else(
-                        || "No evidenced transposition".into(),
-                        |n| format!("{n:+} semitones"),
-                    );
-                    format!(
-                        "{} · {}\n{}\n{}",
-                        h.bridge.track.name,
-                        shift,
-                        describe(
-                            "A → B",
-                            &h.bridge.incoming,
-                            f.pins[0].is_some() && h.version.is_some()
-                        ),
-                        describe(
-                            "B → C",
-                            &h.bridge.outgoing,
-                            f.pins[1].is_some() && h.version.is_some()
+                view.planning_dialog()
+                    .set_bridge_rows(row_model(f.hits.iter().map(|h| {
+                        let shift = h.bridge.shift.map_or_else(
+                            || "No evidenced transposition".into(),
+                            |n| format!("{n:+} semitones"),
+                        );
+                        format!(
+                            "{} · {}\n{}\n{}",
+                            h.bridge.track.name,
+                            shift,
+                            describe(
+                                "A → B",
+                                &h.bridge.incoming,
+                                f.pins[0].is_some() && h.version.is_some()
+                            ),
+                            describe(
+                                "B → C",
+                                &h.bridge.outgoing,
+                                f.pins[1].is_some() && h.version.is_some()
+                            )
                         )
-                    )
-                })));
+                    })));
                 state.bridge.selected = (!f.hits.is_empty()).then_some(0);
-                view.set_bridge_status(if f.hits.is_empty() {
-                    "No bridge supported by both transitions under these criteria.".into()
-                } else {
-                    format!("{} bridges.", f.hits.len()).into()
-                });
+                view.planning_dialog()
+                    .set_bridge_status(if f.hits.is_empty() {
+                        "No bridge supported by both transitions under these criteria.".into()
+                    } else {
+                        format!("{} bridges.", f.hits.len()).into()
+                    });
                 state.bridge.found = Some(f);
             }
-            Some(Err(e)) => view.set_bridge_status(e.into()),
+            Some(Err(e)) => view.planning_dialog().set_bridge_status(e.into()),
             None => (),
         }
         if let Some(output) = audio {
@@ -363,16 +378,18 @@ impl AudioController {
                 match output.and_then(|clip| engine.play_sample_preview(&clip)) {
                     Ok(()) => {
                         *epoch = engine.preview_epoch();
-                        view.set_bridge_status("Playing marked transition in headphones.".into());
+                        view.planning_dialog()
+                            .set_bridge_status("Playing marked transition in headphones.".into());
                     }
                     Err(e) => {
                         state.bridge.monitor = None;
-                        view.set_bridge_status(e.into());
+                        view.planning_dialog().set_bridge_status(e.into());
                     }
                 }
             }
         }
-        view.set_bridge_index(state.bridge.selected.map_or(-1, |i| i as i32));
+        view.planning_dialog()
+            .set_bridge_index(state.bridge.selected.map_or(-1, |i| i as i32));
         let enabled = |second| {
             route
                 && state
@@ -381,7 +398,9 @@ impl AudioController {
                     .zip(state.bridge.found.as_ref())
                     .is_some_and(|(i, f)| audition_ready(f, i, second))
         };
-        view.set_bridge_can_audition_ab(enabled(false));
-        view.set_bridge_can_audition_bc(enabled(true));
+        view.planning_dialog()
+            .set_bridge_can_audition_ab(enabled(false));
+        view.planning_dialog()
+            .set_bridge_can_audition_bc(enabled(true));
     }
 }

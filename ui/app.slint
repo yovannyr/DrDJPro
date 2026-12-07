@@ -1,3 +1,5 @@
+import { DialogLayer, DialogPage } from "dialog-layer.slint";
+export { DialogPage } from "dialog-layer.slint";
 export { MessageText, LocalizedDetail } from "message-text.slint";
 import { MessageText, LocalizedDetail } from "message-text.slint";
 import { SectionJumpView } from "section-jump.slint";
@@ -12,7 +14,7 @@ export { LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparison
 export { RemoteDisplayWindow } from "remote-display.slint";
 export { WebBrowserWindow } from "web_view.slint";
 export { ItunesWindow,ItunesRow } from "itunes.slint";
-export { SetPlanningWindow } from "set-planning.slint";
+export { PlanningDialog } from "set-planning.slint";
 export { TimelineWindow, TimelineRow, TimelineRange } from "set-timeline.slint";
 export { PadPatternWindow } from "pad-patterns.slint";
 export { SourceMonitorWindow } from "source-monitor.slint";
@@ -21,7 +23,7 @@ export { PackageWindow } from "portable-set.slint";
 export { HookWindow } from "hook-marks.slint";
 export { HookPracticeWindow } from "hook-practice.slint";
 export { PassageWindow } from "passage-analysis.slint";
-export { SceneWindow, SceneEventRow } from "midi-scene.slint";
+export { SceneDialog, SceneEventRow } from "midi-scene.slint";
 export { CrateOrderWindow, OrderAnchorRow } from "crate-order.slint";
 export { CrashReportsWindow,CrashReportRow } from "crash-reports.slint";
 import { SettingsFrame, SettingsTab, QuantizeGridRow } from "settings.slint";
@@ -95,6 +97,24 @@ export component DvsLicenseWindow inherits Window {
     }
 }
 export component AppWindow inherits Window {
+    in-out property <[DialogPage]> dialog-stack;
+    private property <bool> dialog-open: root.dialog-stack.length > 0;
+    private property <int> dialog-focus-request;
+    changed dialog-open => {
+        if root.dialog-open { root.release-active-hot-cue-key(); dialogs.show(); root.dialog-focus-request += 1; }
+        else { dialogs.close(); }
+    }
+    dialogs := PopupWindow {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        close-policy: no-auto-close;
+        DialogLayer {
+            focus-request: root.dialog-focus-request;
+            stack: root.dialog-stack; tracks: root.library-rows; query <=> root.library-query;
+            can-previous: root.library-can-previous-page; can-next: root.library-can-next-page;
+            search => { root.library-search(); } select-track(id) => { root.select-library(id); }
+            change-page(delta) => { root.library-change-page(delta); }
+        }
+    }
     private property <bool> settings-open;
     in property <string> app-version;
     in property <int> language-index;
@@ -114,7 +134,7 @@ export component AppWindow inherits Window {
         && !root.library-can-relocate-selected;
     private property <bool> can-load-selected-a: root.selected-playable && !root.left-busy && !root.left-playing;
     private property <bool> can-load-selected-b: root.selected-playable && !root.right-busy && !root.right-playing;
-    private property <bool> shortcuts-blocked: root.settings-open || root.menu-info-open
+    private property <bool> shortcuts-blocked: root.dialog-open || root.settings-open || root.menu-info-open
         || root.controller-editor-open || root.controller-search-focused || root.crate-delete-pending
         || root.import-review-open || root.tempo-comparison.open || root.metadata-diagnosis.open
         || root.gig-planning-open || root.clip-check-open || root.local-keys-open || root.chord-pair-open
@@ -1094,6 +1114,7 @@ export component AppWindow inherits Window {
             activated => { if !root.menu-key-repeat { root.menu-dispatch(entry.action); } }
         }
         capture-key-pressed(event) => {
+            if root.dialog-open { return reject; }
             root.menu-key-repeat = event.repeat;
             if root.menu-info-open {
                 if event.text == Key.Escape { root.close-menu-info(); return accept; }
@@ -1116,7 +1137,7 @@ export component AppWindow inherits Window {
         }
         focus-lost(reason) => { root.release-active-hot-cue-key(); }
         key-pressed(event) => {
-            if root.menu-info-open { return reject; }
+            if root.dialog-open || root.menu-info-open { return reject; }
             if root.settings-open {
                 if event.text == Key.Escape { root.close-settings(); return accept; }
                 return reject;

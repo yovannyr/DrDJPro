@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    midi_scene::transpose::{Proposal, Scale},
-    SceneWindow,
-};
+use crate::midi_scene::transpose::{Proposal, Scale};
 
 #[cfg(test)]
 mod acceptance;
@@ -25,35 +22,39 @@ impl ScaleState {
         self.proposal = None;
         self.notice.clear();
     }
-    pub(super) fn publish(&self, v: &SceneWindow) {
-        v.set_scale_source_root(i32::from(self.source.root));
-        v.set_scale_source_minor(self.source.minor);
-        v.set_scale_active(self.proposal.is_some());
-        v.set_scale_ready(self.proposal.as_ref().is_some_and(Proposal::ready));
+    pub(super) fn publish(&self, v: &AppWindow) {
+        v.scene_dialog()
+            .set_scale_source_root(i32::from(self.source.root));
+        v.scene_dialog().set_scale_source_minor(self.source.minor);
+        v.scene_dialog().set_scale_active(self.proposal.is_some());
+        v.scene_dialog()
+            .set_scale_ready(self.proposal.as_ref().is_some_and(Proposal::ready));
         if let Some(p) = &self.proposal {
-            v.set_scale_rows(labels(p.rows()));
-            v.set_scale_issues(labels(p.issue_labels()));
-            v.set_scale_status(if self.notice.is_empty() {
-                p.status().into()
-            } else {
-                self.notice.as_str().into()
-            });
+            v.scene_dialog().set_scale_rows(labels(p.rows()));
+            v.scene_dialog().set_scale_issues(labels(p.issue_labels()));
+            v.scene_dialog()
+                .set_scale_status(if self.notice.is_empty() {
+                    p.status().into()
+                } else {
+                    self.notice.as_str().into()
+                });
         } else {
-            v.set_scale_rows(Default::default());
-            v.set_scale_issues(Default::default());
-            v.set_scale_status(if self.notice.is_empty() {
-                "Choose source and target scales, then map the notes.".into()
-            } else {
-                self.notice.as_str().into()
-            });
+            v.scene_dialog().set_scale_rows(Default::default());
+            v.scene_dialog().set_scale_issues(Default::default());
+            v.scene_dialog()
+                .set_scale_status(if self.notice.is_empty() {
+                    "Choose source and target scales, then map the notes.".into()
+                } else {
+                    self.notice.as_str().into()
+                });
         }
     }
 }
 impl AudioController {
-    pub(super) fn wire_scene_scale(self: &Rc<Self>, v: &SceneWindow) {
+    pub(super) fn wire_scene_scale(self: &Rc<Self>, v: &AppWindow) {
         macro_rules! bind{
             ($cb:ident,$method:ident $(,$arg:ident)*)=>{{
-                let weak=Rc::downgrade(self);v.$cb(move|$($arg),*|{
+                let weak=Rc::downgrade(self);v.scene_dialog().$cb(move|$($arg),*|{
                     if let Some(c)=weak.upgrade(){
                         let result=c.$method($($arg),*);
                         let mut s=c.scene.borrow_mut();if let Err(e)=result{s.scale.notice=e;}

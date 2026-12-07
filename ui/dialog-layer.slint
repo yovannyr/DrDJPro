@@ -1,0 +1,75 @@
+import { PlanningPanel, PlanningDialog } from "set-planning.slint";
+import { ScenePanel, SceneDialog } from "midi-scene.slint";
+import { DjButton as Button } from "dj-button.slint";
+import { LibraryRow } from "theme.slint";
+import { ScrollView, LineEdit, ListView } from "std-widgets.slint";
+import { DjTheme } from "theme.slint";
+
+export enum DialogPage { planning, scene }
+
+export component DialogLayer inherits Rectangle {
+    in property <[DialogPage]> stack;
+    in property <int> focus-request;
+    in property <[LibraryRow]> tracks;
+    in-out property <string> query;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    callback search();
+    callback select-track(int);
+    callback change-page(int);
+    background: #0008;
+    TouchArea {}
+    for page[index] in root.stack : frame := FocusScope {
+        private property <bool> choosing-track;
+        visible: index == root.stack.length - 1;
+        width: min(root.width, page == DialogPage.planning ? 690px : 850px);
+        height: min(root.height, page == DialogPage.planning ? 510px : 570px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        init => { if index > 0 && self.visible { self.focus(); } }
+        changed visible => { if self.visible { self.focus(); } }
+        property <int> focus-request: root.focus-request;
+        changed focus-request => { if self.visible { self.focus(); } }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if self.choosing-track { self.choosing-track = false; return accept; }
+                if page == DialogPage.planning { PlanningDialog.dismiss(); }
+                else { SceneDialog.dismiss(); }
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle { background: DjTheme.app-bg; }
+        VerticalLayout {
+            visible: !parent.choosing-track;
+            HorizontalLayout {
+                height: 34px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: @tr("Choose a track in the library"); clicked => { frame.choosing-track = true; track-search.focus(); } }
+            }
+            ScrollView {
+            if page == DialogPage.planning : PlanningPanel { min-width: 480px; min-height: 330px; }
+            if page == DialogPage.scene : ScenePanel { min-width: 665px; min-height: 430px; }
+            }
+        }
+        VerticalLayout {
+            visible: frame.choosing-track;
+            padding: 8px; spacing: 6px;
+            HorizontalLayout {
+                track-search := LineEdit { text <=> root.query; placeholder-text: @tr("Search library"); edited => { root.search(); } }
+                Button { text: @tr("Back"); clicked => { frame.choosing-track = false; } }
+            }
+            ListView {
+                for track in root.tracks : Button {
+                    text: track.name + " · " + track.artist;
+                    enabled: track.available;
+                    clicked => { root.select-track(track.id); frame.choosing-track = false; }
+                }
+            }
+            HorizontalLayout {
+                Button { text: "‹"; enabled: root.can-previous; clicked => { root.change-page(-1); } }
+                Button { text: "›"; enabled: root.can-next; clicked => { root.change-page(1); } }
+            }
+        }
+    }
+}

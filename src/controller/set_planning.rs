@@ -2,7 +2,6 @@
 use super::*;
 use crate::cancellation::Cancellation;
 use crate::set_planner::{PlanningTrack, Variant};
-use crate::SetPlanningWindow;
 mod bridges;
 
 pub(super) type Task<T> = Box<dyn FnOnce(&Cancellation) -> Result<T, String> + Send>;
@@ -70,7 +69,7 @@ impl<T> Drop for Lane<T> {
 }
 
 struct Session {
-    view: SetPlanningWindow,
+    view: AppWindow,
     generation: u64,
     revision: u64,
     crate_id: i32,
@@ -139,64 +138,70 @@ impl AudioController {
     }
 
     fn open_set_planning(self: &Rc<Self>) -> Result<(), String> {
-        if let Some(s) = &self.set_planning.borrow().session {
-            return s.view.show().map_err(|e| e.to_string());
+        if self.set_planning.borrow().session.is_some() {
+            return Ok(());
         }
-        let view = SetPlanningWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&view);
+        let view = self.ui.upgrade().ok_or("Main window closed.")?;
+        let panel = view.planning_dialog();
+        panel.set_anchor_label(Default::default());
+        panel.set_destination_label(Default::default());
+        panel.set_rows(Default::default());
+        panel.set_bridge_rows(Default::default());
+        panel.set_bridge_index(-1);
+        panel.set_bridge_route(false);
+        panel.set_bridge_can_audition_ab(false);
+        panel.set_bridge_can_audition_bc(false);
+        panel.set_bridge_status(Default::default());
+        panel.set_status(Default::default());
         let weak = Rc::downgrade(self);
-        view.on_open_midi_scene(move || {
+        view.planning_dialog().on_open_midi_scene(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.open_midi_scene() {
                     if let Some(s) = &c.set_planning.borrow().session {
-                        s.view.set_status(e.into());
+                        s.view.planning_dialog().set_status(e.into());
                     }
                 }
             }
         });
-        view.on_open_package(self.planning_window_action(Self::open_package));
+        view.planning_dialog()
+            .on_open_package(self.planning_window_action(Self::open_package));
         let weak = Rc::downgrade(self);
-        view.on_open_passages(move || {
+        view.planning_dialog().on_open_passages(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.open_passages() {
                     if let Some(s) = &c.set_planning.borrow().session {
-                        s.view.set_status(e.into());
+                        s.view.planning_dialog().set_status(e.into());
                     }
                 }
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_open_hook_marks(move || {
+        view.planning_dialog().on_open_hook_marks(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(error) = c.open_hook_marks() {
                     if let Some(s) = &c.set_planning.borrow().session {
-                        s.view.set_status(error.into());
+                        s.view.planning_dialog().set_status(error.into());
                     }
                 }
             }
         });
         self.wire_bridges(&view);
-        view.on_open_project(self.planning_window_action(Self::open_timeline));
+        view.planning_dialog()
+            .on_open_project(self.planning_window_action(Self::open_timeline));
         let weak = Rc::downgrade(self);
-        view.on_set_anchor(move || {
+        view.planning_dialog().on_set_anchor(move || {
             if let Some(c) = weak.upgrade() {
                 c.set_planning_anchor();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_search_variants(move |limit, seed| {
-            if let Some(c) = weak.upgrade() {
-                c.search_variants(limit, &seed);
-            }
-        });
-        let weak = Rc::downgrade(self);
-        view.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_set_planning();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        view.show().map_err(|e| e.to_string())?;
+        view.planning_dialog()
+            .on_search_variants(move |limit, seed| {
+                if let Some(c) = weak.upgrade() {
+                    c.search_variants(limit, &seed);
+                }
+            });
+        view.open_dialog(crate::DialogPage::Planning);
         let session = Session {
             view,
             generation: self.library_generation.get(),
@@ -216,7 +221,7 @@ impl AudioController {
         state.variants.cancel();
         state.bridge.clear();
         if let Some(s) = state.session.take() {
-            let _ = s.view.hide();
+            s.view.close_dialog(crate::DialogPage::Planning);
         }
     }
     fn selected_planning_track(&self) -> Result<PlanningTrack, String> {
@@ -236,16 +241,17 @@ impl AudioController {
         let Some(s) = &mut state.session else {
             return;
         };
-        s.view.set_rows(Default::default());
+        s.view.planning_dialog().set_rows(Default::default());
         match track {
             Ok(t) => {
-                s.view.set_anchor_label(pin_label(&t));
+                s.view.planning_dialog().set_anchor_label(pin_label(&t));
                 s.anchor = Some(t);
                 s.view
+                    .planning_dialog()
                     .set_status("Choose a semitone limit and search.".into());
             }
             Err(e) => {
-                s.view.set_status(e.into());
+                s.view.planning_dialog().set_status(e.into());
             }
         }
     }
@@ -256,21 +262,24 @@ impl AudioController {
         let Some(s) = &state.session else {
             return;
         };
-        s.view.set_rows(Default::default());
+        s.view.planning_dialog().set_rows(Default::default());
         let Some(anchor) = &s.anchor else {
-            s.view.set_status("Choose an anchor track first.".into());
+            s.view
+                .planning_dialog()
+                .set_status("Choose an anchor track first.".into());
             return;
         };
         let (limit, seed) = match parameters(limit, seed) {
             Ok(p) => p,
             Err(e) => {
-                s.view.set_status(e.into());
+                s.view.planning_dialog().set_status(e.into());
                 return;
             }
         };
         let id = anchor.id;
         let catalog = self.library.borrow().planning_catalog();
         s.view
+            .planning_dialog()
             .set_status("Searching transposition variants…".into());
         state
             .variants
@@ -303,7 +312,7 @@ impl AudioController {
                         .planning_track(old.id)
                         .filter(|t| t.path == old.path)
                 });
-                s.view.set_destination_label(
+                s.view.planning_dialog().set_destination_label(
                     s.destination.as_ref().map(pin_label).unwrap_or_default(),
                 );
                 s.anchor = s.anchor.take().and_then(|old| {
@@ -313,9 +322,11 @@ impl AudioController {
                         .filter(|t| t.path == old.path)
                 });
                 s.view
+                    .planning_dialog()
                     .set_anchor_label(s.anchor.as_ref().map(pin_label).unwrap_or_default());
-                s.view.set_rows(Default::default());
+                s.view.planning_dialog().set_rows(Default::default());
                 s.view
+                    .planning_dialog()
                     .set_status("Library changed. Search again for current results.".into());
             }
         }
@@ -327,26 +338,28 @@ impl AudioController {
         if let Some(result) = done {
             match result {
                 Ok(v) => {
-                    s.view.set_rows(row_model(v.iter().map(|v| {
-                        format!(
-                            "{} · Original {} · {:+} semitones · {}",
-                            v.track.name,
-                            v.track
-                                .key
-                                .as_ref()
-                                .map(ToString::to_string)
-                                .unwrap_or_else(|| "unknown".into()),
-                            v.shift,
-                            v.reason
-                        )
-                    })));
-                    s.view.set_status(if v.is_empty() {
+                    s.view
+                        .planning_dialog()
+                        .set_rows(row_model(v.iter().map(|v| {
+                            format!(
+                                "{} · Original {} · {:+} semitones · {}",
+                                v.track.name,
+                                v.track
+                                    .key
+                                    .as_ref()
+                                    .map(ToString::to_string)
+                                    .unwrap_or_else(|| "unknown".into()),
+                                v.shift,
+                                v.reason
+                            )
+                        })));
+                    s.view.planning_dialog().set_status(if v.is_empty() {
                         "No eligible variants within the selected limit.".into()
                     } else {
                         format!("{} variants.", v.len()).into()
                     });
                 }
-                Err(e) => s.view.set_status(e.into()),
+                Err(e) => s.view.planning_dialog().set_status(e.into()),
             }
         }
     }

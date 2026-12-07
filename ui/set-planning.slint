@@ -4,11 +4,7 @@ import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 import { LibraryButton } from "controls.slint";
 
-export component SetPlanningWindow inherits Window {
-    title: @tr("Set planning");
-    preferred-width: 690px; preferred-height: 510px;
-    min-width: 480px; min-height: 330px;
-    background: DjTheme.app-bg;
+export global PlanningDialog {
     in property <string> anchor-label;
     in property <[string]> rows;
     in property <string> status;
@@ -33,6 +29,10 @@ export component SetPlanningWindow inherits Window {
     callback stop-bridge();
     callback invalidate-bridges();
     callback dismiss();
+}
+
+export component PlanningPanel inherits Rectangle {
+    background: DjTheme.app-bg;
     private property <bool> bridges;
     private property <int> variant-limit: 2;
     private property <string> variant-seed: "1";
@@ -40,13 +40,12 @@ export component SetPlanningWindow inherits Window {
     private property <string> max-bpm: "8";
     private property <bool> require-key: true;
     private property <int> max-semitones: 2;
-    private property <[string]> result-rows: root.bridges ? root.bridge-rows : root.rows;
-    changed bridges => { if !root.bridges { root.stop-bridge(); } }
-    changed require-bpm => { root.invalidate-bridges(); }
-    changed max-bpm => { root.invalidate-bridges(); }
-    changed require-key => { root.invalidate-bridges(); }
-    changed max-semitones => { root.invalidate-bridges(); }
-
+    private property <[string]> result-rows: root.bridges ? PlanningDialog.bridge-rows : PlanningDialog.rows;
+    changed bridges => { if !root.bridges { PlanningDialog.stop-bridge(); } }
+    changed require-bpm => { PlanningDialog.invalidate-bridges(); }
+    changed max-bpm => { PlanningDialog.invalidate-bridges(); }
+    changed require-key => { PlanningDialog.invalidate-bridges(); }
+    changed max-semitones => { PlanningDialog.invalidate-bridges(); }
     VerticalLayout {
         padding: 14px; spacing: 9px;
         HorizontalLayout {
@@ -54,39 +53,39 @@ export component SetPlanningWindow inherits Window {
             LibraryButton { text: @tr("Key variants"); active: !root.bridges; clicked => { root.bridges = false; } }
             LibraryButton { text: @tr("Bridge tracks"); active: root.bridges; clicked => { root.bridges = true; } }
             Rectangle { horizontal-stretch: 1; }
-            LibraryButton { text: @tr("Close"); accessible-label: @tr("Close set planning"); clicked => { root.dismiss(); } }
+            LibraryButton { text: @tr("Close"); accessible-label: @tr("Close set planning"); clicked => { PlanningDialog.dismiss(); } }
         }
         HorizontalLayout {
             spacing: 5px;
-            LibraryButton { text: @tr("Wordplay"); clicked => { root.open-hook-marks(); } }
-            LibraryButton { text: @tr("Portable sets"); clicked => { root.open-package(); } }
-            LibraryButton { text: @tr("Passages"); clicked => { root.open-passages(); } }
-            LibraryButton { text: @tr("Timeline"); clicked => { root.open-project(); } }
-            LibraryButton { text: @tr("MIDI scene editor"); clicked => { root.open-midi-scene(); } }
+            LibraryButton { text: @tr("Wordplay"); clicked => { PlanningDialog.open-hook-marks(); } }
+            LibraryButton { text: @tr("Portable sets"); clicked => { PlanningDialog.open-package(); } }
+            LibraryButton { text: @tr("Passages"); clicked => { PlanningDialog.open-passages(); } }
+            LibraryButton { text: @tr("Timeline"); clicked => { PlanningDialog.open-project(); } }
+            LibraryButton { text: @tr("MIDI scene editor"); clicked => { PlanningDialog.open-midi-scene(); } }
             Rectangle { horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 7px;
             Text { text: root.bridges ? @tr("Start A") : @tr("Anchor track"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Text {
-                text: root.anchor-label == "" ? @tr("Choose a track in the library") : root.anchor-label;
+                text: PlanningDialog.anchor-label == "" ? @tr("Choose a track in the library") : PlanningDialog.anchor-label;
                 color: DjTheme.text-primary; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
                 accessible-role: text; accessible-label: @tr("Anchor track"); accessible-description: self.text;
             }
             Button {
                 text: @tr("Use selected track"); accessible-label: @tr("Use selected library track as anchor");
-                clicked => { root.set-anchor(); }
+                clicked => { PlanningDialog.set-anchor(); }
             }
         }
         if root.bridges : HorizontalLayout {
             spacing: 7px;
             Text { text: @tr("Destination C"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Text {
-                text: root.destination-label == "" ? @tr("Choose another track in the library") : root.destination-label;
+                text: PlanningDialog.destination-label == "" ? @tr("Choose another track in the library") : PlanningDialog.destination-label;
                 color: DjTheme.text-primary; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
                 accessible-role: text; accessible-label: @tr("Destination track"); accessible-description: self.text;
             }
-            Button { text: @tr("Use selected track"); accessible-label: @tr("Use selected library track as destination"); clicked => { root.set-destination(); } }
+            Button { text: @tr("Use selected track"); accessible-label: @tr("Use selected library track as destination"); clicked => { PlanningDialog.set-destination(); } }
         }
         if !root.bridges : HorizontalLayout {
             spacing: 7px;
@@ -98,12 +97,12 @@ export component SetPlanningWindow inherits Window {
             Text { text: @tr("Seed"); color: DjTheme.text-primary; vertical-alignment: center; }
             seed := LineEdit {
                 text <=> root.variant-seed; width: 85px; accessible-label: @tr("Variant search seed");
-                accepted => { root.search-variants(limit.value, self.text); }
+                accepted => { PlanningDialog.search-variants(limit.value, self.text); }
             }
             Rectangle { horizontal-stretch: 1; }
             Button {
                 text: @tr("Find variants"); accessible-label: @tr("Find transposition variants");
-                clicked => { root.search-variants(limit.value, seed.text); }
+                clicked => { PlanningDialog.search-variants(limit.value, seed.text); }
             }
         }
         if root.bridges : HorizontalLayout {
@@ -113,12 +112,12 @@ export component SetPlanningWindow inherits Window {
             CheckBox { text: @tr("Max semitones"); checked <=> root.require-key; accessible-label: @tr("Require maximum transposition on both transitions"); }
             SpinBox { width: 66px; minimum: 0; maximum: 6; value <=> root.max-semitones; enabled: root.require-key; accessible-label: @tr("Maximum bridge transposition in semitones"); }
             Rectangle { horizontal-stretch: 1; }
-            Button { text: @tr("Find bridges"); clicked => { root.search-bridges(root.require-bpm, root.max-bpm, root.require-key, root.max-semitones); } }
+            Button { text: @tr("Find bridges"); clicked => { PlanningDialog.search-bridges(root.require-bpm, root.max-bpm, root.require-key, root.max-semitones); } }
         }
         results := ListView {
             vertical-stretch: 1; accessible-label: root.bridges ? @tr("Bridge candidates and both transition assessments") : @tr("Transposition variants");
             for row[i] in root.result-rows : Rectangle {
-                background: root.bridges && i == root.bridge-index ? DjTheme.selection-bg : (mod(i, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
+                background: root.bridges && i == PlanningDialog.bridge-index ? DjTheme.selection-bg : (mod(i, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
                 height: max(35px, content.preferred-height + 12px);
                 content := Text {
                     x: 7px; y: 6px; width: max(0px, parent.width - 14px);
@@ -127,29 +126,29 @@ export component SetPlanningWindow inherits Window {
                 }
                 if root.bridges : FocusScope {
                     accessible-role: button; accessible-label: row;
-                    accessible-action-default => { root.select-bridge(i); }
+                    accessible-action-default => { PlanningDialog.select-bridge(i); }
                     Rectangle {
                         width: parent.width; height: parent.height;
                         border-color: DjTheme.focus-border; border-width: parent.has-focus ? 1px : 0px;
                     }
                     key-pressed(event) => {
-                        if event.text == Key.Space || event.text == Key.Return { root.select-bridge(i); return accept; }
+                        if event.text == Key.Space || event.text == Key.Return { PlanningDialog.select-bridge(i); return accept; }
                         return reject;
                     }
-                    TouchArea { clicked => { parent.focus(); root.select-bridge(i); } }
+                    TouchArea { clicked => { parent.focus(); PlanningDialog.select-bridge(i); } }
                 }
             }
         }
         if root.bridges : HorizontalLayout {
             spacing: 5px;
-            Button { text: @tr("Hear A → B"); enabled: root.bridge-route && root.bridge-can-audition-ab; accessible-label: @tr("Audition start to bridge in headphones"); clicked => { root.audition-bridge(false); } }
-            Button { text: @tr("Hear B → C"); enabled: root.bridge-route && root.bridge-can-audition-bc; accessible-label: @tr("Audition bridge to destination in headphones"); clicked => { root.audition-bridge(true); } }
-            Button { text: @tr("Stop"); accessible-label: @tr("Stop bridge audition"); clicked => { root.stop-bridge(); } }
-            if !root.bridge-route : Text { text: @tr("PFL needs separate headphones"); color: DjTheme.text-secondary; vertical-alignment: center; }
+            Button { text: @tr("Hear A → B"); enabled: PlanningDialog.bridge-route && PlanningDialog.bridge-can-audition-ab; accessible-label: @tr("Audition start to bridge in headphones"); clicked => { PlanningDialog.audition-bridge(false); } }
+            Button { text: @tr("Hear B → C"); enabled: PlanningDialog.bridge-route && PlanningDialog.bridge-can-audition-bc; accessible-label: @tr("Audition bridge to destination in headphones"); clicked => { PlanningDialog.audition-bridge(true); } }
+            Button { text: @tr("Stop"); accessible-label: @tr("Stop bridge audition"); clicked => { PlanningDialog.stop-bridge(); } }
+            if !PlanningDialog.bridge-route : Text { text: @tr("PFL needs separate headphones"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
         }
         Text {
-            text: root.bridges ? MessageText.display(root.bridge-status) : MessageText.display(root.status); color: DjTheme.text-secondary; wrap: word-wrap;
+            text: root.bridges ? MessageText.display(PlanningDialog.bridge-status) : MessageText.display(PlanningDialog.status); color: DjTheme.text-secondary; wrap: word-wrap;
             accessible-role: text; accessible-label: @tr("Set planning status"); accessible-description: self.text;
         }
     }

@@ -286,14 +286,49 @@ fn preparation_tools_are_reachable_in_both_layouts() {
 }
 
 #[test]
+fn nested_dialog_escape_only_closes_the_top_editor() {
+    use slint::{platform::Key, Model};
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.show().unwrap();
+    let weak = ui.as_weak();
+    ui.planning_dialog()
+        .on_dismiss(move || weak.unwrap().close_dialog(DialogPage::Planning));
+    let weak = ui.as_weak();
+    ui.scene_dialog()
+        .on_dismiss(move || weak.unwrap().close_dialog(DialogPage::Scene));
+    ui.open_dialog(DialogPage::Planning);
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert_eq!(
+        ui.get_dialog_stack().row_count(),
+        0,
+        "Escape immediately after opening"
+    );
+    slint::platform::update_timers_and_animations();
+    ui.open_dialog(DialogPage::Planning);
+    slint::platform::update_timers_and_animations();
+    ui.open_dialog(DialogPage::Scene);
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert_eq!(
+        ui.get_dialog_stack().iter().collect::<Vec<_>>(),
+        [DialogPage::Planning]
+    );
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert_eq!(ui.get_dialog_stack().row_count(), 0);
+}
+
+#[test]
 fn planning_window_routes_each_action_to_its_editor() {
     i_slint_backend_testing::init_no_event_loop();
-    let ui = SetPlanningWindow::new().unwrap();
+    let ui = AppWindow::new().unwrap();
     let invoked = Rc::new(Cell::new(""));
     macro_rules! action {
         ($callback:ident, $label:literal) => {{
             let invoked = invoked.clone();
-            ui.$callback(move || invoked.set($label));
+            ui.planning_dialog().$callback(move || invoked.set($label));
         }};
     }
     action!(on_open_hook_marks, "Wordplay");
@@ -302,6 +337,8 @@ fn planning_window_routes_each_action_to_its_editor() {
     action!(on_open_project, "Timeline");
     action!(on_open_midi_scene, "MIDI scene editor");
     ui.show().unwrap();
+    ui.open_dialog(DialogPage::Planning);
+    slint::platform::update_timers_and_animations();
     for label in [
         "Wordplay",
         "Portable sets",

@@ -11,6 +11,7 @@ pub mod handbook;
 pub mod hid_finder;
 pub mod language;
 pub mod message_text;
+mod modal;
 pub mod remote_display;
 mod remote_input;
 pub mod usb_finder;

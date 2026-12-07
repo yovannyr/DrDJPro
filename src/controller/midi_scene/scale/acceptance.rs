@@ -31,26 +31,28 @@ fn r09_scene_callbacks_discard_apply_and_undo_restore_exact_events() {
     c.open_midi_scene().unwrap();
     let view = c.scene.borrow().view.as_ref().unwrap().clone_strong();
 
-    view.invoke_propose_scale(0, false, 0, true);
-    assert!(view.get_scale_active() && !view.get_scale_ready());
-    view.invoke_accept_scale();
-    assert!(view.get_scale_active() && !view.get_can_undo());
+    view.scene_dialog().invoke_propose_scale(0, false, 0, true);
+    assert!(view.scene_dialog().get_scale_active() && !view.scene_dialog().get_scale_ready());
+    view.scene_dialog().invoke_accept_scale();
+    assert!(view.scene_dialog().get_scale_active() && !view.scene_dialog().get_can_undo());
     assert!(c.scene.borrow().draft == original);
-    view.invoke_resolve_scale(0, 65);
-    assert!(view.get_scale_ready());
-    view.invoke_discard_scale();
-    assert!(!view.get_scale_active() && !view.get_can_undo());
+    view.scene_dialog().invoke_resolve_scale(0, 65);
+    assert!(view.scene_dialog().get_scale_ready());
+    view.scene_dialog().invoke_discard_scale();
+    assert!(!view.scene_dialog().get_scale_active() && !view.scene_dialog().get_can_undo());
     assert!(c.scene.borrow().draft == original);
 
     for (root, minor, key, pitches) in [
         (0, true, "C:min", [60, 63, 67, 65, 42]),
         (2, false, "D:maj", [62, 66, 69, 67, 42]),
     ] {
-        view.invoke_propose_scale(0, false, root, minor);
-        view.invoke_resolve_scale(0, i32::from(pitches[3]));
-        assert!(view.get_scale_ready() && !view.get_can_undo());
+        view.scene_dialog()
+            .invoke_propose_scale(0, false, root, minor);
+        view.scene_dialog()
+            .invoke_resolve_scale(0, i32::from(pitches[3]));
+        assert!(view.scene_dialog().get_scale_ready() && !view.scene_dialog().get_can_undo());
         assert!(c.scene.borrow().draft == original);
-        view.invoke_accept_scale();
+        view.scene_dialog().invoke_accept_scale();
         let mut expected = original.clone();
         expected.key = Some(key.into());
         for (event, pitch) in expected.events.iter_mut().zip(pitches) {
@@ -60,13 +62,13 @@ fn r09_scene_callbacks_discard_apply_and_undo_restore_exact_events() {
             c.scene.borrow().draft == expected,
             "incorrect scene after applying {key}"
         );
-        assert!(!view.get_scale_active() && view.get_can_undo());
-        view.invoke_undo_scene();
+        assert!(!view.scene_dialog().get_scale_active() && view.scene_dialog().get_can_undo());
+        view.scene_dialog().invoke_undo_scene();
         assert!(
             c.scene.borrow().draft == original,
             "undo changed the original scene after {key}"
         );
-        assert!(!view.get_can_undo());
+        assert!(!view.scene_dialog().get_can_undo());
     }
-    view.invoke_dismiss();
+    view.scene_dialog().invoke_dismiss();
 }
