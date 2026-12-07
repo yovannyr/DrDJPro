@@ -4,7 +4,7 @@
 
 **Zwei Decks für deine eigene Musiksammlung.** Finde einen Remix am Cover wieder, markiere seinen ersten Downbeat und höre auf Deck B vor, während Deck A läuft. Dr. DJ Pro verbindet die Vorbereitung deiner Library mit einem Mixer für Maus, Tastatur oder Denon DJ MC4000. Die Desktop-App ist in Rust und Slint gebaut.
 
-**[Vorschau herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/desktop-preview-0.1.0-rc.1)** · **[Dein erster Mix](docs/wiki/Erster-Mix.md)** · **[GitHub-Wiki](https://github.com/yovannyr/DrDJPro/wiki)** · [Handbuch im Repository](docs/wiki/Home.md) · **[Pressekit und Logo](docs/wiki/Pressekit.md)**
+**[Vorschau herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/desktop-preview-0.1.0-rc.1)** · **[Dein erster Mix](docs/handbuch/01-erster-mix.md)** · **[Illustriertes Praxis-Handbuch](docs/handbuch/README.md)** · [Handbuch als A5-PDF](docs/handbuch/Dr_DJ_Pro_Handbuch_A5.pdf) · **[Pressekit und Logo](docs/handbuch/11-projektvorstellung.md)**
 
 ## Welches Paket brauche ich?
 
@@ -15,7 +15,7 @@
 | Mac mit Apple Silicon, macOS ab 14 | [macOS Apple Silicon (.dmg)](https://github.com/yovannyr/DrDJPro/releases/download/desktop-preview-0.1.0-rc.1/Dr-DJ-Pro-0.1.0-macOS-Apple-Silicon.dmg) |
 | Ubuntu 24.04 auf Intel/AMD, 64 Bit | [Ubuntu-Paket (.deb)](https://github.com/yovannyr/DrDJPro/releases/download/desktop-preview-0.1.0-rc.1/Dr-DJ-Pro-0.1.0-Ubuntu-amd64.deb) |
 
-Der Installer braucht keine Rust-Entwicklungsumgebung. Die Windows-Vorschau ist ohne Herausgebersignatur, die Mac-Pakete sind ad hoc signiert und noch ohne Apple-Notarisierung. Die [Installationsanleitung](docs/wiki/Installation-und-Updates.md) erklärt Paketwahl, Prüfsummen und Updates.
+Der Installer braucht keine Rust-Entwicklungsumgebung. Die Windows-Vorschau ist ohne Herausgebersignatur, die Mac-Pakete sind ad hoc signiert und noch ohne Apple-Notarisierung. Die [Installationsanleitung](docs/handbuch/00-installation.md) erklärt Paketwahl, Prüfsummen und Updates.
 
 ## Vom ersten Import bis zum Übergang
 
@@ -35,15 +35,15 @@ Der Installer braucht keine Rust-Entwicklungsumgebung. Die Windows-Vorschau ist 
 
 ## Musikdateien und optionale Erweiterungen
 
-Unter **Einstellungen → Analyse-Einstellungen…** kannst du lokale Modelle, eigene API-Schlüssel und ein berechtigtes ChatGPT-Konto einrichten. Du wählst pro Funktion das Modell und entscheidest, ob Titel und Interpret deinen Computer verlassen dürfen. [KI-Anbieter einrichten](docs/wiki/KI-Anbieter.md)
+Unter **Einstellungen → Analyse-Einstellungen…** kannst du lokale Modelle, eigene API-Schlüssel und ein berechtigtes ChatGPT-Konto einrichten. Du wählst pro Funktion das Modell und entscheidest, ob Titel und Interpret deinen Computer verlassen dürfen. [KI-Anbieter einrichten](docs/handbuch/09-ki-anbieter.md)
 
-MP3, WAV, FLAC, AIFF/AIF, M4A mit AAC-LC oder ALAC sowie Ogg mit Vorbis oder Opus gehören zum lokalen Ladepfad. Bei Opus werden einzelne Mono- und Stereostreams unterstützt. Der enthaltene Codec entscheidet über die Wiedergabe. Cover im JPEG- oder PNG-Format werden bei Bedarf als Miniaturen im Arbeitsspeicher gehalten. [Library und Vorbereitung](docs/wiki/Library-und-Vorbereitung.md)
+MP3, WAV, FLAC, AIFF/AIF, M4A mit AAC-LC oder ALAC sowie Ogg mit Vorbis oder Opus gehören zum lokalen Ladepfad. Bei Opus werden einzelne Mono- und Stereostreams unterstützt. Der enthaltene Codec entscheidet über die Wiedergabe. Cover im JPEG- oder PNG-Format werden bei Bedarf als Miniaturen im Arbeitsspeicher gehalten. [Library und Vorbereitung](docs/handbuch/05-bibliothek.md)
 
-Für eigene Builds gibt es modellgestütztes Beat-/Downbeat-Tracking, vorberechnete Stems und eine optionale DVS-Anbindung. Ein separates lokales Hilfsprogramm kann ähnliche Tracks und Übergänge vorschlagen oder einem MCP-Client lesenden Zugriff auf die Library geben. Der eingebettete Windows-Browser dient zum Stöbern. [Analyse und Erweiterungen](docs/wiki/Analyse-und-Erweiterungen.md) · [Controller und Anschlüsse](docs/wiki/Controller-und-Anschluesse.md)
+Für eigene Builds gibt es modellgestütztes Beat-/Downbeat-Tracking, vorberechnete Stems und eine optionale DVS-Anbindung. Ein separates lokales Hilfsprogramm kann ähnliche Tracks und Übergänge vorschlagen oder einem MCP-Client lesenden Zugriff auf die Library geben. Der eingebettete Windows-Browser dient zum Stöbern. [Analyse und Erweiterungen](docs/handbuch/06-vorbereitung.md) · [Controller und Anschlüsse](docs/handbuch/08-audio-und-controller.md)
 
 ## Mitmachen
 
-Probier einen Übergang mit zwei Tracks aus, die du gut kennst. Funktioniert ein Ausgang, ein Controller oder ein Dateiformat anders als erwartet? Mit App-Version, Betriebssystem, Gerät und den Schritten bis zum Fehler lässt sich dein Bericht nachvollziehen. [Fehler oder Idee melden](https://github.com/yovannyr/DrDJPro/issues) · [Hilfe und Diagnose](docs/wiki/Hilfe-und-Diagnose.md)
+Probier einen Übergang mit zwei Tracks aus, die du gut kennst. Funktioniert ein Ausgang, ein Controller oder ein Dateiformat anders als erwartet? Mit App-Version, Betriebssystem, Gerät und den Schritten bis zum Fehler lässt sich dein Bericht nachvollziehen. [Fehler oder Idee melden](https://github.com/yovannyr/DrDJPro/issues) · [Hilfe und Diagnose](docs/handbuch/10-einstellungen-und-diagnose.md)
 
 Für Entwickler gibt es das [GUI-Inventar](docs/GUI_COMPONENTS.md) und das [Messprotokoll für große Bibliotheken](docs/LIBRARY_STORAGE.md#repeatable-native-library-performance-protocol-2026-10-30). Ein absoluter JSON-Zielpfad in `DRDJ_LIBRARY_PERF_PATH` aktiviert die Messung für einen nativen Lauf. Der Bericht entsteht beim regulären Beenden.
 
