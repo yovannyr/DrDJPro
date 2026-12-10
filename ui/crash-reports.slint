@@ -2,9 +2,7 @@ import { MessageText } from "message-text.slint";
 import { CheckBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 export struct CrashReportRow {time:string,version:string,state:string}
-export component CrashReportsWindow inherits Window {
-    title:@tr("Crash reports and sharing");
-    preferred-width:760px;preferred-height:720px;min-width:620px;min-height:580px;background:#151515;
+export global CrashReportsDialog {
     in property<[CrashReportRow]> rows;
     in-out property<int> selected-row:-1;
     in property<string> report-version;
@@ -12,9 +10,9 @@ export component CrashReportsWindow inherits Window {
     in property<string> report-stack;
     in property<bool> has-report;
     in property<bool> renew-consent;
-    out property<string> details: !root.has-report ? @tr("No report selected") :
-        (root.renew-consent ? @tr("Review the saved destination and choose SEND TEXT to authorize this report again.") + "\n\n" : "") +
-        @tr("Version") + ": " + root.report-version + "\n" + @tr("Operating system") + ": " + root.report-platform + "\n\n" + root.report-stack;
+    out property<string> details: !CrashReportsDialog.has-report ? @tr("No report selected") :
+        (CrashReportsDialog.renew-consent ? @tr("Review the saved destination and choose SEND TEXT to authorize this report again.") + "\n\n" : "") +
+        @tr("Version") + ": " + CrashReportsDialog.report-version + "\n" + @tr("Operating system") + ": " + CrashReportsDialog.report-platform + "\n\n" + CrashReportsDialog.report-stack;
     in property<string> status;
     in property<string> delivery-status;
     in property<string> capture-notice;
@@ -29,50 +27,61 @@ export component CrashReportsWindow inherits Window {
     in property<bool> post-crash:false;
     in-out property<string> endpoint;
     in-out property<bool> automatic:false;
-    callback selected();callback send-selected();callback keep-local();callback delete-selected();
-    callback retry();callback refresh();callback save-settings();callback dismiss();
+    callback selected();
+    callback send-selected();
+    callback keep-local();
+    callback delete-selected();
+    callback retry();
+    callback refresh();
+    callback save-settings();
+    callback dismiss();
+}
+
+export component CrashReportsPanel inherits Rectangle {
+
+    background:#151515;
     VerticalLayout {padding:12px;spacing:8px;
-        if root.post-crash:Text {text:@tr("Previous crash reports found. Would you like to send their text? Select a report and choose SEND TEXT or KEEP LOCAL. Closing leaves the decision pending.");color:#ffdd99;wrap:word-wrap;accessible-label:@tr("Post-crash consent request");}
-        if root.capture-notice!="":Text {text:MessageText.display(root.capture-notice);color:#ffcc88;wrap:word-wrap;accessible-label:@tr("Crash capture status");}
-        Text {text:MessageText.display(root.logging-status);color:#bbbbbb;wrap:word-wrap;accessible-label:@tr("Runtime crash log status");}
+        if CrashReportsDialog.post-crash:Text {text:@tr("Previous crash reports found. Would you like to send their text? Select a report and choose SEND TEXT or KEEP LOCAL. Closing leaves the decision pending.");color:#ffdd99;wrap:word-wrap;accessible-label:@tr("Post-crash consent request");}
+        if CrashReportsDialog.capture-notice!="":Text {text:MessageText.display(CrashReportsDialog.capture-notice);color:#ffcc88;wrap:word-wrap;accessible-label:@tr("Crash capture status");}
+        Text {text:MessageText.display(CrashReportsDialog.logging-status);color:#bbbbbb;wrap:word-wrap;accessible-label:@tr("Runtime crash log status");}
         Text {text:@tr("Only redacted text is sent. Binary minidumps stay on this computer.");color:#dddddd;wrap:word-wrap;}
-        ListView {min-height:130px;vertical-stretch:1;accessible-label:@tr("Saved crash reports");
-            for row[index] in root.rows:Rectangle {height:30px;background:root.selected-row==index ? #27556c : (mod(index,2)==0 ? #202020 : #181818);
+        ListView {vertical-stretch:1;accessible-label:@tr("Saved crash reports");
+            for row[index] in CrashReportsDialog.rows:Rectangle {height:30px;background:CrashReportsDialog.selected-row==index ? #27556c : (mod(index,2)==0 ? #202020 : #181818);
                 HorizontalLayout {padding:4px;spacing:8px;
                     Text {text:row.time;color:#eeeeee;horizontal-stretch:2;overflow:elide;}
                     Text {text:row.version;color:#cccccc;horizontal-stretch:1;overflow:elide;}
                     Text {text:MessageText.display(row.state);color:#dddddd;horizontal-stretch:1;overflow:elide;}
                 }
-                TouchArea {clicked=>{root.selected-row=index;root.selected();}}
+                TouchArea {clicked=>{CrashReportsDialog.selected-row=index;CrashReportsDialog.selected();}}
             }
         }
-        TextEdit {text:root.details;read-only:true;min-height:140px;vertical-stretch:1;accessible-label:@tr("Crash report details and redacted stack");}
+        TextEdit {text:CrashReportsDialog.details;read-only:true;vertical-stretch:1;accessible-label:@tr("Crash report details and redacted stack");}
         HorizontalLayout {
-            Button {text:@tr("SEND TEXT");accessible-label:@tr("Authorize and send selected crash text");enabled:root.available&&!root.busy&&!root.uploading&&root.endpoint-ready&&root.selected-row>=0&&!root.selected-submitted;clicked=>{root.send-selected();}}
-            Button {text:@tr("KEEP LOCAL");accessible-label:@tr("Decline sharing selected crash report");enabled:root.available&&!root.busy&&root.selected-row>=0&&!root.selected-submitted;clicked=>{root.keep-local();}}
-            Button {text:@tr("DELETE LOCAL");accessible-label:@tr("Delete selected local crash report and dump");enabled:root.available&&!root.busy&&root.selected-row>=0;clicked=>{root.delete-selected();}}
-            Button {text:@tr("REFRESH");enabled:!root.busy;clicked=>{root.refresh();}}
+            Button {text:@tr("SEND TEXT");accessible-label:@tr("Authorize and send selected crash text");enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy&&!CrashReportsDialog.uploading&&CrashReportsDialog.endpoint-ready&&CrashReportsDialog.selected-row>=0&&!CrashReportsDialog.selected-submitted;clicked=>{CrashReportsDialog.send-selected();}}
+            Button {text:@tr("KEEP LOCAL");accessible-label:@tr("Decline sharing selected crash report");enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy&&CrashReportsDialog.selected-row>=0&&!CrashReportsDialog.selected-submitted;clicked=>{CrashReportsDialog.keep-local();}}
+            Button {text:@tr("DELETE LOCAL");accessible-label:@tr("Delete selected local crash report and dump");enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy&&CrashReportsDialog.selected-row>=0;clicked=>{CrashReportsDialog.delete-selected();}}
+            Button {text:@tr("REFRESH");enabled:!CrashReportsDialog.busy;clicked=>{CrashReportsDialog.refresh();}}
         }
         Text {text:@tr("HTTPS destination (save before sending)");color:#cccccc;}
-        LineEdit {text <=> root.endpoint;enabled:root.available&&!root.busy;accessible-label:@tr("Crash report HTTPS destination");}
-        Text {text:@tr("Saved destination: ") + root.saved-destination;color:#aaaaaa;wrap:word-wrap;accessible-label:@tr("Saved crash upload destination");}
+        LineEdit {text <=> CrashReportsDialog.endpoint;enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy;accessible-label:@tr("Crash report HTTPS destination");}
+        Text {text:@tr("Saved destination: ") + CrashReportsDialog.saved-destination;color:#aaaaaa;wrap:word-wrap;accessible-label:@tr("Saved crash upload destination");}
         HorizontalLayout {spacing:8px;
-            auto-sharing := CheckBox {checked <=> root.automatic;enabled:root.available&&!root.busy;accessible-label:@tr("Opt in to automatic text crash sharing");width:28px;horizontal-stretch:0;}
+            auto-sharing := CheckBox {checked <=> CrashReportsDialog.automatic;enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy;accessible-label:@tr("Opt in to automatic text crash sharing");width:28px;horizontal-stretch:0;}
             Rectangle {
                 horizontal-stretch:1;
                 min-height:auto-label.preferred-height;
-                auto-label := Text {x:0px;y:0px;width:parent.width;height:parent.height;text:@tr("Automatically send pending and future text crash reports");color:root.available&&!root.busy ? #eeeeee : #bbbbbb;wrap:word-wrap;vertical-alignment:center;}
-                TouchArea {enabled:root.available&&!root.busy;clicked=>{auto-sharing.focus();root.automatic=!root.automatic;}}
+                auto-label := Text {x:0px;y:0px;width:parent.width;height:parent.height;text:@tr("Automatically send pending and future text crash reports");color:CrashReportsDialog.available&&!CrashReportsDialog.busy ? #eeeeee : #bbbbbb;wrap:word-wrap;vertical-alignment:center;}
+                TouchArea {enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy;clicked=>{auto-sharing.focus();CrashReportsDialog.automatic=!CrashReportsDialog.automatic;}}
             }
         }
         Text {text:@tr("Queued reports can retry at the same destination with auto-sharing off. After a destination change, choose SEND TEXT again. KEEP LOCAL stops future attempts.");color:#bbbbbb;wrap:word-wrap;}
-        if root.settings-notice!="":Text {text:MessageText.display(root.settings-notice);color:#ffcc88;wrap:word-wrap;accessible-label:@tr("Crash sharing settings notice");}
+        if CrashReportsDialog.settings-notice!="":Text {text:MessageText.display(CrashReportsDialog.settings-notice);color:#ffcc88;wrap:word-wrap;accessible-label:@tr("Crash sharing settings notice");}
         HorizontalLayout {
-            Button {text:@tr("SAVE SETTINGS");enabled:root.available&&!root.busy;clicked=>{root.save-settings();}}
-            Button {text:@tr("PROCESS QUEUE");accessible-label:@tr("Retry authorized crash reports");enabled:root.available&&!root.busy&&!root.uploading&&root.endpoint-ready;clicked=>{root.retry();}}
-            Button {text:@tr("CLOSE");accessible-label:@tr("Close crash reports without changing consent");clicked=>{root.dismiss();}}
+            Button {text:@tr("SAVE SETTINGS");enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy;clicked=>{CrashReportsDialog.save-settings();}}
+            Button {text:@tr("PROCESS QUEUE");accessible-label:@tr("Retry authorized crash reports");enabled:CrashReportsDialog.available&&!CrashReportsDialog.busy&&!CrashReportsDialog.uploading&&CrashReportsDialog.endpoint-ready;clicked=>{CrashReportsDialog.retry();}}
+            Button {text:@tr("CLOSE");accessible-label:@tr("Close crash reports without changing consent");clicked=>{CrashReportsDialog.dismiss();}}
         }
-        Text {text:MessageText.display(root.status);color:#eeeeee;wrap:word-wrap;accessible-label:@tr("Crash report action status");}
-        if root.delivery-status!="":Text {text:MessageText.display(root.delivery-status);color:#cccccc;wrap:word-wrap;accessible-label:@tr("Last crash upload result");}
+        Text {text:MessageText.display(CrashReportsDialog.status);color:#eeeeee;wrap:word-wrap;accessible-label:@tr("Crash report action status");}
+        if CrashReportsDialog.delivery-status!="":Text {text:MessageText.display(CrashReportsDialog.delivery-status);color:#cccccc;wrap:word-wrap;accessible-label:@tr("Last crash upload result");}
     }
 }

@@ -2,7 +2,7 @@
 use crate::{
     controller::{AudioController, DvsLease},
     playback::DeckId,
-    AppWindow, DvsLicenseWindow,
+    AppWindow,
 };
 use drdj_dvs::{InputCapture, InputDevice, InputInventory, InputSnapshot, InputState, Record};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -311,22 +311,18 @@ impl Drop for State {
 }
 pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
     ui.set_dvs_available(true);
-    let license = Rc::new(RefCell::new(None::<DvsLicenseWindow>));
     let weak = ui.as_weak();
     ui.on_dvs_license(move || {
-        let mut license = license.borrow_mut();
-        if license.is_none() {
-            match DvsLicenseWindow::new() {
-                Ok(dialog) => {
-                    dialog.set_license_text(format!("DVS decoder copyright (C) 2026 Mark Hills. GPL-3.0-only; no warranty.\nCombined DVS builds are distributed on GPLv3-compatible terms.\nSource and build instructions: https://github.com/yovannyr/DRDJPro-Rust\nPinned xwax source: be863572137929f70aa3ff0cef3b6b76f4973005\n\n{}\n\n{}",include_str!("../THIRD_PARTY_NOTICES.md"),include_str!("../crates/drdj-dvs/vendor/xwax/COPYING")).into());
-                    let weak = dialog.as_weak();
-                    dialog.on_dismiss(move || { if let Some(dialog)=weak.upgrade() {let _=dialog.hide();} });
-                    *license=Some(dialog);
-                }
-                Err(error) => {if let Some(ui)=weak.upgrade(){ui.set_dvs_status(format!("Cannot open license window: {error}").into());}return;}
-            }
+        if let Some(ui) = weak.upgrade() {
+            ui.dvs_license_dialog().set_license_text(format!("DVS decoder copyright (C) 2026 Mark Hills. GPL-3.0-only; no warranty.\nCombined DVS builds are distributed on GPLv3-compatible terms.\nSource and build instructions: https://github.com/yovannyr/DRDJPro-Rust\nPinned xwax source: be863572137929f70aa3ff0cef3b6b76f4973005\n\n{}\n\n{}",include_str!("../THIRD_PARTY_NOTICES.md"),include_str!("../crates/drdj-dvs/vendor/xwax/COPYING")).into());
+            ui.open_dialog(crate::DialogPage::DvsLicense);
         }
-        if let Some(dialog)=license.as_ref() {let _=dialog.show();}
+    });
+    let weak = ui.as_weak();
+    ui.dvs_license_dialog().on_dismiss(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.close_dialog(crate::DialogPage::DvsLicense);
+        }
     });
     let state = Rc::new(RefCell::new(State {
         controller,

@@ -137,7 +137,83 @@ fn native(_: &WebBrowserWindow, _: bool, _: SyncSender<Event>) -> Result<Box<dyn
     Err("Native web backend is currently available on Windows only".into())
 }
 
+#[cfg(target_os = "windows")]
+struct BrowserOwner {
+    parent: slint::Weak<AppWindow>,
+    count: Rc<Cell<usize>>,
+    attached: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl BrowserOwner {
+    fn attach(&mut self, view: &WebBrowserWindow) {
+        use slint::winit_030::{
+            winit::{
+                dpi::PhysicalPosition,
+                platform::windows::WindowExtWindows,
+                raw_window_handle::{HasWindowHandle, RawWindowHandle},
+            },
+            WinitWindowAccessor,
+        };
+        use windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_HWNDPARENT},
+        };
+        let Some(ui) = self.parent.upgrade() else {
+            return;
+        };
+        ui.window().with_winit_window(|owner| {
+            view.window().with_winit_window(|child| {
+                let (Ok(parent), Ok(dialog)) = (owner.window_handle(), child.window_handle())
+                else {
+                    return;
+                };
+                let (RawWindowHandle::Win32(parent), RawWindowHandle::Win32(dialog)) =
+                    (parent.as_raw(), dialog.as_raw())
+                else {
+                    return;
+                };
+                // Both HWNDs belong to live top-level Winit windows on this UI thread.
+                unsafe {
+                    SetWindowLongPtrW(HWND(dialog.hwnd.get()), GWLP_HWNDPARENT, parent.hwnd.get());
+                }
+                if let Ok(origin) = owner.inner_position() {
+                    let app = owner.inner_size();
+                    let card = child.outer_size();
+                    child.set_outer_position(PhysicalPosition::new(
+                        origin.x + (app.width as i32 - card.width as i32) / 2,
+                        origin.y + (app.height as i32 - card.height as i32) / 2,
+                    ));
+                }
+                owner.set_enable(false);
+                self.count.set(self.count.get() + 1);
+                self.attached = true;
+                child.focus_window();
+            });
+        });
+    }
+}
+#[cfg(target_os = "windows")]
+impl Drop for BrowserOwner {
+    fn drop(&mut self) {
+        use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
+        if self.attached {
+            self.count.set(self.count.get() - 1);
+            if self.count.get() == 0 {
+                if let Some(ui) = self.parent.upgrade() {
+                    ui.window().with_winit_window(|owner| {
+                        owner.set_enable(true);
+                        owner.focus_window();
+                    });
+                }
+            }
+        }
+    }
+}
+
 struct Session {
+    #[cfg(target_os = "windows")]
+    owner: BrowserOwner,
     backend: Option<Box<dyn Backend>>,
     pending: Option<(Instant, SyncSender<Event>)>,
     view: WebBrowserWindow,
@@ -252,7 +328,23 @@ type Factory =
     Rc<dyn Fn(&WebBrowserWindow, bool, SyncSender<Event>) -> Result<Box<dyn Backend>, String>>;
 /// Install explicit WEB/HELP actions; no runtime starts during app initialization.
 pub fn wire(ui: &AppWindow) -> Timer {
-    wire_with(ui, Rc::new(native), Rc::new(parent_ready)).0
+    if cfg!(target_os = "windows") {
+        wire_with(ui, Rc::new(native), Rc::new(parent_ready)).0
+    } else {
+        let weak = ui.as_weak();
+        ui.on_show_browser(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.open_dialog(crate::DialogPage::BrowserUnavailable);
+            }
+        });
+        let weak = ui.as_weak();
+        ui.on_close_web_browsers(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.close_dialog(crate::DialogPage::BrowserUnavailable);
+            }
+        });
+        Timer::default()
+    }
 }
 
 fn parent_ready(view: &WebBrowserWindow) -> bool {
@@ -289,6 +381,8 @@ fn wire_with(
     ready: Rc<dyn Fn(&WebBrowserWindow) -> bool>,
 ) -> (Timer, Sessions) {
     let sessions: Sessions = Rc::new(RefCell::new([None, None]));
+    #[cfg(target_os = "windows")]
+    let owner_count = Rc::new(Cell::new(0));
     let opening = Rc::clone(&sessions);
     let weak = ui.as_weak();
     ui.on_show_browser(move |help| {
@@ -342,6 +436,12 @@ fn wire_with(
             }
             view.show().map_err(|e| e.to_string())?;
             Ok(Session {
+                #[cfg(target_os = "windows")]
+                owner: BrowserOwner {
+                    parent: weak.clone(),
+                    count: Rc::clone(&owner_count),
+                    attached: false,
+                },
                 pending: Some((Instant::now(), tx)),
                 backend: None,
                 view,
@@ -411,6 +511,8 @@ fn tick_session(
             }
             return;
         }
+        #[cfg(target_os = "windows")]
+        s.owner.attach(&s.view);
         s.pending
             .take()
             .map(|(_, tx)| (s.view.clone_strong(), s.help, tx, s.closed.clone()))

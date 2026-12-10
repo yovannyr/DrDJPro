@@ -5,8 +5,7 @@ import { DjTheme } from "theme.slint";
 export struct TimelineRow { title:string, start:string, end:string, source:string, position:float, fraction:float, missing:bool }
 export struct TimelineRange { label:string, left:float, span:float, valid:bool }
 component Caption inherits Text {color:DjTheme.text-secondary;vertical-alignment:center;}
-export component TimelineWindow inherits Window {
-    title:@tr("Set timeline"); preferred-width: 890px;preferred-height: 690px;min-width:680px;min-height:570px;background:DjTheme.app-bg;
+export global TimelineDialog {
     in property <[TimelineRow]> clips;
     in property <int> selected:-1;
     in property <string> project-name;
@@ -24,14 +23,11 @@ export component TimelineWindow inherits Window {
     in-out property <string> mark-in;
     in-out property <string> mark-out;
     in property <int> project-end;
-    pure callback describe-range(string,string,int) -> TimelineRange;
-    private property <TimelineRange> interval: root.describe-range(root.mark-in,root.mark-out,root.project-end);
     in property <[string]> points;
     in property <int> curve-index;
     in property <int> point-index:-1;
     in-out property <string> point-at;
     in-out property <string> point-value;
-    private property <int> replace-action:-1;
     callback project-file(int);
     callback add-clip();
     callback select-clip(int);
@@ -48,83 +44,91 @@ export component TimelineWindow inherits Window {
     callback mark-overlap();
     callback render(int,bool);
     callback halt();
+    pure callback describe-range(string,string,int) -> TimelineRange;
     callback dismiss();
+}
+
+export component TimelinePanel inherits Rectangle {
+
+     background:DjTheme.app-bg;
+    private property <TimelineRange> interval: TimelineDialog.describe-range(TimelineDialog.mark-in,TimelineDialog.mark-out,TimelineDialog.project-end);
+    private property <int> replace-action:-1;
     VerticalLayout {
         padding:10px;spacing:6px;
         HorizontalLayout {
             spacing:5px;
-            Caption {text:(root.project-name == "" ? @tr("Untitled arrangement") : root.project-name)+(root.dirty ? " *" : "");horizontal-stretch:1;overflow:elide;}
-            Button {text:@tr("New");enabled:!root.busy;clicked=>{if root.dirty {root.replace-action=0;}else{root.project-file(0);}}}
-            Button {text:@tr("Open");enabled:!root.busy;clicked=>{if root.dirty {root.replace-action=1;}else{root.project-file(1);}}}
-            Button {text:@tr("Save");enabled:!root.busy;clicked=>{root.project-file(2);}}
-            Button {text:@tr("Save as");enabled:!root.busy;clicked=>{root.project-file(3);}}
-            Button {text:@tr("Close");clicked=>{root.dismiss();}}
+            Caption {text:(TimelineDialog.project-name == "" ? @tr("Untitled arrangement") : TimelineDialog.project-name)+(TimelineDialog.dirty ? " *" : "");horizontal-stretch:1;overflow:elide;}
+            Button {text:@tr("New");enabled:!TimelineDialog.busy;clicked=>{if TimelineDialog.dirty {root.replace-action=0;}else{TimelineDialog.project-file(0);}}}
+            Button {text:@tr("Open");enabled:!TimelineDialog.busy;clicked=>{if TimelineDialog.dirty {root.replace-action=1;}else{TimelineDialog.project-file(1);}}}
+            Button {text:@tr("Save");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.project-file(2);}}
+            Button {text:@tr("Save as");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.project-file(3);}}
+            Button {text:@tr("Close");clicked=>{TimelineDialog.dismiss();}}
         }
         if root.replace-action>=0 : HorizontalLayout {
             Caption {text:@tr("Replace this unsaved project?"); horizontal-stretch:1;}
             Button {text:@tr("Keep editing");clicked=>{root.replace-action=-1;}}
-            Button {text:@tr("Replace");enabled:!root.busy;clicked=>{root.project-file(root.replace-action);root.replace-action=-1;}}
+            Button {text:@tr("Replace");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.project-file(root.replace-action);root.replace-action=-1;}}
         }
         HorizontalLayout {
             spacing:5px;
             Caption {text:@tr("Project BPM");}
-            LineEdit {width:70px;text<=>root.tempo;accessible-label:@tr("Project tempo");}
-            Button {text:@tr("Set tempo");enabled:!root.busy;clicked=>{root.set-tempo();}}
+            LineEdit {width:70px;text<=>TimelineDialog.tempo;accessible-label:@tr("Project tempo");}
+            Button {text:@tr("Set tempo");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.set-tempo();}}
             Rectangle {horizontal-stretch:1;}
-            Button {text:@tr("Add library track");enabled:!root.busy;clicked=>{root.add-clip();}}
-            Button {text:@tr("Check sources");enabled:!root.busy;clicked=>{root.check-sources();}}
+            Button {text:@tr("Add library track");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.add-clip();}}
+            Button {text:@tr("Check sources");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.check-sources();}}
         }
         ListView {
-            for row[i] in root.clips : Rectangle {
+            for row[i] in TimelineDialog.clips : Rectangle {
                 property <string> clip-label: row.start + "–" + row.end + " s · " + row.title +
                     (row.missing ? @tr(" · SOURCE MISSING") : "") + @tr(" · source ") + row.source + " s";
-                height:29px;background:root.selected==i ? #284861 : #20252b;
+                height:29px;background:TimelineDialog.selected==i ? #284861 : #20252b;
                 Rectangle {x:row.position * parent.width; width:max(2px,row.fraction*parent.width);height:5px;y:parent.height - self.height;background:row.missing ? #ec8066 : #6fc4d5;}
                 Text { x:5px;width:parent.width - 10px;text:clip-label;color:row.missing ? #ffb09d : DjTheme.text-primary;vertical-alignment:center;overflow:elide;}
-                accessible-role:button;accessible-label:clip-label;accessible-action-default=>{if !root.busy {root.select-clip(i);}}
-                TouchArea {enabled:!root.busy;clicked=>{root.select-clip(i);}}
+                accessible-role:button;accessible-label:clip-label;accessible-action-default=>{if !TimelineDialog.busy {TimelineDialog.select-clip(i);}}
+                TouchArea {enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.select-clip(i);}}
             }
         }
-        if root.selected>=0 : VerticalLayout {
+        if TimelineDialog.selected>=0 : VerticalLayout {
             spacing:4px;
             HorizontalLayout {
                 spacing:4px;
                 Caption {text:@tr("Source file");}
-                LineEdit {text:root.source-path;read-only:true;accessible-label:@tr("Source recording path");}
+                LineEdit {text:TimelineDialog.source-path;read-only:true;accessible-label:@tr("Source recording path");}
             }
             HorizontalLayout {
                 spacing:4px;
-                Caption {text:@tr("At (s)");} LineEdit {text<=>root.clip-at;accessible-label:@tr("Project start seconds");}
-                Caption {text:@tr("Source (s)");} LineEdit {text<=>root.source-at;accessible-label:@tr("Source start seconds");}
-                Caption {text:@tr("Length (s)");} LineEdit {text<=>root.length;accessible-label:@tr("Output length seconds");}
-                Button {text:@tr("Update clip");enabled:!root.busy;clicked=>{root.edit-clip();}}
+                Caption {text:@tr("At (s)");} LineEdit {text<=>TimelineDialog.clip-at;accessible-label:@tr("Project start seconds");}
+                Caption {text:@tr("Source (s)");} LineEdit {text<=>TimelineDialog.source-at;accessible-label:@tr("Source start seconds");}
+                Caption {text:@tr("Length (s)");} LineEdit {text<=>TimelineDialog.length;accessible-label:@tr("Output length seconds");}
+                Button {text:@tr("Update clip");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.edit-clip();}}
             }
             HorizontalLayout {
                 spacing:4px;
-                Caption {text:@tr("Source BPM");} LineEdit {text<=>root.native-bpm;placeholder-text:@tr("Optional");accessible-label:@tr("Source tempo");}
-                Caption {text:@tr("First beat (s)");} LineEdit {text<=>root.first-beat;placeholder-text:@tr("Optional");accessible-label:@tr("First source beat seconds");}
-                Button {text:@tr("Relink source");enabled:!root.busy;clicked=>{root.relink();}}
-                Button {text:@tr("Remove clip");enabled:!root.busy;clicked=>{root.remove-clip();}}
+                Caption {text:@tr("Source BPM");} LineEdit {text<=>TimelineDialog.native-bpm;placeholder-text:@tr("Optional");accessible-label:@tr("Source tempo");}
+                Caption {text:@tr("First beat (s)");} LineEdit {text<=>TimelineDialog.first-beat;placeholder-text:@tr("Optional");accessible-label:@tr("First source beat seconds");}
+                Button {text:@tr("Relink source");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.relink();}}
+                Button {text:@tr("Remove clip");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.remove-clip();}}
             }
             HorizontalLayout {
                 spacing:4px;
-                curve:=ComboBox {model:[@tr("Level (dB)"),@tr("Low EQ (dB)"),@tr("Crossfader (0–1)")];current-index:root.curve-index;accessible-label:@tr("Automation curve");selected=>{root.select-curve(self.current-index);}}
-                ComboBox {model:root.points;current-index:root.point-index;accessible-label:@tr("Existing automation points");selected=>{root.select-point(self.current-index);}}
-                Button {text:@tr("Delete point");enabled:!root.busy && root.point-index>=0;clicked=>{root.remove-point();}}
+                curve:=ComboBox {model:[@tr("Level (dB)"),@tr("Low EQ (dB)"),@tr("Crossfader (0–1)")];current-index:TimelineDialog.curve-index;accessible-label:@tr("Automation curve");selected=>{TimelineDialog.select-curve(self.current-index);}}
+                ComboBox {model:TimelineDialog.points;current-index:TimelineDialog.point-index;accessible-label:@tr("Existing automation points");selected=>{TimelineDialog.select-point(self.current-index);}}
+                Button {text:@tr("Delete point");enabled:!TimelineDialog.busy && TimelineDialog.point-index>=0;clicked=>{TimelineDialog.remove-point();}}
             }
             HorizontalLayout {
                 spacing:4px;
-                Caption {text:@tr("Clip time (s)");} LineEdit {text<=>root.point-at;accessible-label:@tr("Point time relative to clip");}
-                Caption {text:@tr("Value");} LineEdit {text<=>root.point-value;accessible-label:@tr("Automation value");}
-                Button {text:@tr("Set point");enabled:!root.busy;clicked=>{root.write-point();}}
+                Caption {text:@tr("Clip time (s)");} LineEdit {text<=>TimelineDialog.point-at;accessible-label:@tr("Point time relative to clip");}
+                Caption {text:@tr("Value");} LineEdit {text<=>TimelineDialog.point-value;accessible-label:@tr("Automation value");}
+                Button {text:@tr("Set point");enabled:!TimelineDialog.busy;clicked=>{TimelineDialog.write-point();}}
             }
         }
         HorizontalLayout {
             spacing:4px;
-            Caption {text:@tr("Mix in (s)");} LineEdit {text<=>root.mark-in;placeholder-text:"0";accessible-label:@tr("Export interval start");}
-            Caption {text:@tr("Mix out (s)");} LineEdit {text<=>root.mark-out;placeholder-text:@tr("Project end");accessible-label:@tr("Export interval end");}
-            Button {text:@tr("Mark clip");enabled:!root.busy && root.selected>=0;clicked=>{root.mark-clip();}}
-            Button {text:@tr("Mark overlap");enabled:!root.busy && root.selected>=0;clicked=>{root.mark-overlap();}}
+            Caption {text:@tr("Mix in (s)");} LineEdit {text<=>TimelineDialog.mark-in;placeholder-text:"0";accessible-label:@tr("Export interval start");}
+            Caption {text:@tr("Mix out (s)");} LineEdit {text<=>TimelineDialog.mark-out;placeholder-text:@tr("Project end");accessible-label:@tr("Export interval end");}
+            Button {text:@tr("Mark clip");enabled:!TimelineDialog.busy && TimelineDialog.selected>=0;clicked=>{TimelineDialog.mark-clip();}}
+            Button {text:@tr("Mark overlap");enabled:!TimelineDialog.busy && TimelineDialog.selected>=0;clicked=>{TimelineDialog.mark-overlap();}}
         }
         HorizontalLayout {
             spacing:5px;
@@ -135,13 +139,13 @@ export component TimelineWindow inherits Window {
         }
         HorizontalLayout {
             spacing:5px;
-            Button {text:@tr("Hear first 16 s");enabled:!root.busy && root.has-route && root.interval.valid;clicked=>{root.render(0,false);}}
-            Button {text:@tr("Export WAV");enabled:!root.busy && root.interval.valid;clicked=>{root.render(1,false);}}
-            Button {text:@tr("Export video");enabled:!root.busy && root.interval.valid;clicked=>{root.render(2,motion.checked);}}
+            Button {text:@tr("Hear first 16 s");enabled:!TimelineDialog.busy && TimelineDialog.has-route && root.interval.valid;clicked=>{TimelineDialog.render(0,false);}}
+            Button {text:@tr("Export WAV");enabled:!TimelineDialog.busy && root.interval.valid;clicked=>{TimelineDialog.render(1,false);}}
+            Button {text:@tr("Export video");enabled:!TimelineDialog.busy && root.interval.valid;clicked=>{TimelineDialog.render(2,motion.checked);}}
             motion:=CheckBox {text:@tr("Beat animation");checked:true;}
-            Button {text:@tr("Stop / cancel");clicked=>{root.halt();}}
+            Button {text:@tr("Stop / cancel");clicked=>{TimelineDialog.halt();}}
         }
-        if !root.has-route : Caption {text:@tr("A separate headphone output is needed for audition.");}
-        Caption {text:MessageText.display(root.status);wrap:word-wrap;accessible-role:text;accessible-label:@tr("Timeline status");accessible-description:self.text;}
+        if !TimelineDialog.has-route : Caption {text:@tr("A separate headphone output is needed for audition.");}
+        Caption {text:MessageText.display(TimelineDialog.status);wrap:word-wrap;accessible-role:text;accessible-label:@tr("Timeline status");accessible-description:self.text;}
     }
 }

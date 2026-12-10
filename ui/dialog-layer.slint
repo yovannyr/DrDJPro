@@ -1,3 +1,15 @@
+import { DvsLicensePanel, DvsLicenseDialog } from "dvs-license.slint";
+import { CrashReportsPanel, CrashReportsDialog } from "crash-reports.slint";
+import { ItunesPanel, ItunesDialog } from "itunes.slint";
+import { SourceMonitorPanel, SourceMonitorDialog } from "source-monitor.slint";
+import { TimelinePanel, TimelineDialog } from "set-timeline.slint";
+import { SamplerToolsPanel, SamplerToolsDialog } from "sampler-tools.slint";
+import { PackagePanel, PackageDialog } from "portable-set.slint";
+import { PassagePanel, PassageDialog } from "passage-analysis.slint";
+import { PadPatternPanel, PadPatternDialog } from "pad-patterns.slint";
+import { HookPracticePanel, HookPracticeDialog } from "hook-practice.slint";
+import { HookPanel, HookDialog } from "hook-marks.slint";
+import { CrateOrderPanel, CrateOrderDialog } from "crate-order.slint";
 import { PlanningPanel, PlanningDialog } from "set-planning.slint";
 import { ScenePanel, SceneDialog } from "midi-scene.slint";
 import { DjButton as Button } from "dj-button.slint";
@@ -5,7 +17,7 @@ import { LibraryRow } from "theme.slint";
 import { ScrollView, LineEdit, ListView } from "std-widgets.slint";
 import { DjTheme } from "theme.slint";
 
-export enum DialogPage { planning, scene }
+export enum DialogPage { planning, scene, crate-order, hook, hook-practice, pad-pattern, passage, package, sampler-tools, timeline, source-monitor, itunes, crash-reports, dvs-license, browser-unavailable }
 
 export component DialogLayer inherits Rectangle {
     in property <[DialogPage]> stack;
@@ -14,16 +26,34 @@ export component DialogLayer inherits Rectangle {
     in-out property <string> query;
     in property <bool> can-previous;
     in property <bool> can-next;
+    callback close-browser();
     callback search();
     callback select-track(int);
     callback change-page(int);
+    pure function preferred-size(page: DialogPage) -> { w: length, h: length } {
+        if page == DialogPage.browser-unavailable { return { w: 480px, h: 150px }; }
+        if page == DialogPage.planning { return { w: 690px, h: 510px }; }
+        if page == DialogPage.scene { return { w: 850px, h: 570px }; }
+        if page == DialogPage.crate-order { return { w: 790px, h: 600px }; }
+        if page == DialogPage.hook { return { w: 730px, h: 530px }; }
+        if page == DialogPage.hook-practice { return { w: 740px, h: 510px }; }
+        if page == DialogPage.pad-pattern { return { w: 610px, h: 470px }; }
+        if page == DialogPage.passage { return { w: 690px, h: 490px }; }
+        if page == DialogPage.package { return { w: 740px, h: 520px }; }
+        if page == DialogPage.sampler-tools { return { w: 640px, h: 415px }; }
+        if page == DialogPage.timeline { return { w: 890px, h: 690px }; }
+        if page == DialogPage.source-monitor { return { w: 490px, h: 175px }; }
+        if page == DialogPage.itunes { return { w: 920px, h: 700px }; }
+        if page == DialogPage.crash-reports { return { w: 760px, h: 720px }; }
+        return { w: 680px, h: 520px };
+    }
     background: #0008;
     TouchArea {}
     for page[index] in root.stack : frame := FocusScope {
         private property <bool> choosing-track;
         visible: index == root.stack.length - 1;
-        width: min(root.width, page == DialogPage.planning ? 690px : 850px);
-        height: min(root.height, page == DialogPage.planning ? 510px : 570px);
+        width: min(root.width, root.preferred-size(page).w);
+        height: min(root.height, root.preferred-size(page).h);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         init => { if index > 0 && self.visible { self.focus(); } }
@@ -34,7 +64,20 @@ export component DialogLayer inherits Rectangle {
             if event.text == Key.Escape {
                 if self.choosing-track { self.choosing-track = false; return accept; }
                 if page == DialogPage.planning { PlanningDialog.dismiss(); }
-                else { SceneDialog.dismiss(); }
+                else if page == DialogPage.scene { SceneDialog.dismiss(); }
+                else if page == DialogPage.crate-order { CrateOrderDialog.dismiss(); }
+                else if page == DialogPage.hook { HookDialog.dismiss(); }
+                else if page == DialogPage.hook-practice { HookPracticeDialog.dismiss(); }
+                else if page == DialogPage.pad-pattern { PadPatternDialog.dismiss(); }
+                else if page == DialogPage.passage { PassageDialog.dismiss(); }
+                else if page == DialogPage.package { PackageDialog.dismiss(); }
+                else if page == DialogPage.sampler-tools { SamplerToolsDialog.dismiss(); }
+                else if page == DialogPage.timeline { TimelineDialog.dismiss(); }
+                else if page == DialogPage.source-monitor { SourceMonitorDialog.dismiss(); }
+                else if page == DialogPage.itunes { ItunesDialog.dismiss(); }
+                else if page == DialogPage.crash-reports { CrashReportsDialog.dismiss(); }
+                else if page == DialogPage.browser-unavailable { root.close-browser(); }
+                else if page == DialogPage.dvs-license { DvsLicenseDialog.dismiss(); }
                 return accept;
             }
             return reject;
@@ -45,11 +88,29 @@ export component DialogLayer inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 Rectangle { horizontal-stretch: 1; }
-                Button { text: @tr("Choose a track in the library"); clicked => { frame.choosing-track = true; track-search.focus(); } }
+                if page == DialogPage.planning || page == DialogPage.scene || page == DialogPage.package || page == DialogPage.timeline || page == DialogPage.hook || page == DialogPage.passage || page == DialogPage.hook-practice || page == DialogPage.crate-order : Button { text: @tr("Choose a track in the library"); clicked => { frame.choosing-track = true; track-search.focus(); } }
+                if page == DialogPage.package : Button { text: @tr("Close"); clicked => { PackageDialog.dismiss(); } }
             }
-            ScrollView {
-            if page == DialogPage.planning : PlanningPanel { min-width: 480px; min-height: 330px; }
-            if page == DialogPage.scene : ScenePanel { min-width: 665px; min-height: 430px; }
+            if page == DialogPage.browser-unavailable : VerticalLayout {
+                padding: 12px; spacing: 8px;
+                Text { text: @tr("Native web backend is currently available on Windows only"); color: DjTheme.text-primary; wrap: word-wrap; }
+                Button { text: @tr("Close"); clicked => { root.close-browser(); } }
+            }
+            if page != DialogPage.browser-unavailable : ScrollView {
+                if page == DialogPage.planning : PlanningPanel { min-width: 480px; min-height: 330px; }
+                if page == DialogPage.scene : ScenePanel { min-width: 665px; min-height: 430px; }
+                if page == DialogPage.crate-order : CrateOrderPanel { min-width: 540px; min-height: 420px; }
+                if page == DialogPage.hook : HookPanel { min-width: 585px; min-height: 425px; }
+                if page == DialogPage.hook-practice : HookPracticePanel { min-width: 600px; min-height: 450px; }
+                if page == DialogPage.pad-pattern : PadPatternPanel { min-width: 470px; min-height: 380px; }
+                if page == DialogPage.passage : PassagePanel { min-width: 535px; min-height: 410px; }
+                if page == DialogPage.package : PackagePanel { min-width: 550px; min-height: 390px; }
+                if page == DialogPage.sampler-tools : SamplerToolsPanel { min-width: 540px; min-height: 365px; }
+                if page == DialogPage.timeline : TimelinePanel { min-width: 680px; min-height: 570px; }
+                if page == DialogPage.source-monitor : SourceMonitorPanel { min-width: 340px; min-height: 145px; }
+                if page == DialogPage.itunes : ItunesPanel { min-width: 700px; min-height: 560px; }
+                if page == DialogPage.crash-reports : CrashReportsPanel { min-width: 620px; min-height: 580px; }
+                if page == DialogPage.dvs-license : DvsLicensePanel { min-width: 360px; min-height: 300px; }
             }
         }
         VerticalLayout {

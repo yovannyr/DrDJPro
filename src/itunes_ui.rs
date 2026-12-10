@@ -1,6 +1,6 @@
 //! Ordered source browsing and bounded shared-library application. Filesystem,
 //! XML, SQLite and native pickers run on workers, not the audio/UI callback.
-use crate::{controller::AudioController, AppWindow, ItunesRow, ItunesWindow};
+use crate::{controller::AudioController, AppWindow, ItunesRow};
 use drdj_itunes::apple::{AppleClient, Basis, Lookup, Metadata, Thumbnail};
 use drdj_itunes::{PreparedTrack, Snapshot, Source, Store, SyncReport};
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, Timer, TimerMode, VecModel};
@@ -113,12 +113,17 @@ enum Output {
         thumbnail: Option<Thumbnail>,
     },
 }
-fn run(work: Work, db: PathBuf, cancel: Arc<AtomicBool>) -> Result<Output, String> {
+fn run(
+    dialog: rfd::FileDialog,
+    work: Work,
+    db: PathBuf,
+    cancel: Arc<AtomicBool>,
+) -> Result<Output, String> {
     let cancelled = || cancel.load(Ordering::Acquire);
     match work {
         Work::ChooseXml => {
-            let mut dialog = rfd::FileDialog::new()
-                .add_filter(crate::message_text::native("iTunes/Music XML"), &["xml"]);
+            let mut dialog =
+                dialog.add_filter(crate::message_text::native("iTunes/Music XML"), &["xml"]);
             if let Some(home) = dirs::home_dir() {
                 for candidate in drdj_itunes::default_xml_paths(&home) {
                     if cancelled() {
@@ -142,7 +147,7 @@ fn run(work: Work, db: PathBuf, cancel: Arc<AtomicBool>) -> Result<Output, Strin
         }
         Work::ChooseRoot => {
             return Ok(Output::Chosen {
-                path: rfd::FileDialog::new().pick_folder(),
+                path: dialog.pick_folder(),
                 root: true,
             })
         }
@@ -308,15 +313,18 @@ fn enrich(
     })
 }
 type Executor = Rc<dyn Fn(Work, PathBuf, Arc<AtomicBool>) -> Receiver<Result<Output, String>>>;
-fn executor() -> Executor {
-    Rc::new(|work, db, cancel| {
+fn executor(ui: &AppWindow) -> Executor {
+    let owner = ui.as_weak();
+    Rc::new(move |work, db, cancel| {
         let (tx, rx) = mpsc::sync_channel(1);
+        let Some(ui) = owner.upgrade() else { return rx };
+        let dialog = ui.file_dialog();
         let fail = tx.clone();
         if let Err(e) = std::thread::Builder::new()
             .name("itunes-source".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    run(work, db, cancel)
+                    run(dialog, work, db, cancel)
                 }))
                 .unwrap_or_else(|_| Err("iTunes worker panicked".into()));
                 let _ = tx.send(result);
@@ -372,7 +380,7 @@ struct Applying {
     note: String,
 }
 struct Session {
-    view: ItunesWindow,
+    view: AppWindow,
     db: PathBuf,
     executor: Executor,
     bridge: Rc<dyn Bridge>,
@@ -396,38 +404,45 @@ impl Session {
             self.db.clone(),
             Arc::clone(&self.cancel),
         ));
-        self.view.set_busy(true);
+        self.view.itunes_dialog().set_busy(true);
         self.view
+            .itunes_dialog()
             .set_status("Reading iTunes source on a worker…".into());
     }
     fn selected(&self) -> Option<&PreparedTrack> {
         let data = self.data.as_ref()?;
-        let playlist = usize::try_from(self.view.get_playlist_index()).ok()?;
-        let row = usize::try_from(self.view.get_selected_row()).ok()?;
+        let playlist = usize::try_from(self.view.itunes_dialog().get_playlist_index()).ok()?;
+        let row = usize::try_from(self.view.itunes_dialog().get_selected_row()).ok()?;
         data.snapshot
             .tracks
             .get(*data.views.get(playlist)?.get(row)?)
     }
     fn playlist(&self) {
-        self.view.set_artwork(slint::Image::default());
+        self.view
+            .itunes_dialog()
+            .set_artwork(slint::Image::default());
         let Some(data) = &self.data else {
             return;
         };
-        let index = usize::try_from(self.view.get_playlist_index()).unwrap_or(0);
+        let index = usize::try_from(self.view.itunes_dialog().get_playlist_index()).unwrap_or(0);
         if let Some(order) = data.views.get(index) {
-            self.view.set_rows(ModelRc::new(Rows {
+            self.view.itunes_dialog().set_rows(ModelRc::new(Rows {
                 data: Arc::clone(data),
                 order: Arc::clone(order),
                 tracker: ModelNotify::default(),
             }));
-            self.view.set_selected_row(-1);
-            self.view.set_description(crate::message_text::detail(|tr| {
-                tr("Select a track to inspect its source metadata")
-            }));
+            self.view.itunes_dialog().set_selected_row(-1);
+            self.view
+                .itunes_dialog()
+                .set_description(crate::message_text::detail(|tr| {
+                    tr("Select a track to inspect its source metadata")
+                }));
         }
     }
     fn details(&self) {
-        self.view.set_artwork(slint::Image::default());
+        self.view
+            .itunes_dialog()
+            .set_artwork(slint::Image::default());
         if let Some(t) = self.selected() {
             let bpm = t
                 .track
@@ -454,49 +469,51 @@ impl Session {
                 .and_then(|u| u.to_file_path().ok())
                 .map(|p| p.to_string_lossy().into_owned());
             let apple = self.data.as_ref().and_then(|d| d.apple.get(&t.track.id));
-            self.view.set_description(crate::message_text::detail(|tr| {
-                let mut lines = Vec::new();
-                if let Some(m) = apple {
+            self.view
+                .itunes_dialog()
+                .set_description(crate::message_text::detail(|tr| {
+                    let mut lines = Vec::new();
+                    if let Some(m) = apple {
+                        lines.push(format!(
+                            "Apple: {} — {} | {}: {}",
+                            m.title,
+                            m.artist,
+                            tr("Album"),
+                            m.album
+                        ));
+                        lines.push(tr("XML source"));
+                    }
+                    lines.push(format!("{} — {}", t.track.title, t.track.artist));
                     lines.push(format!(
-                        "Apple: {} — {} | {}: {}",
-                        m.title,
-                        m.artist,
+                        "{}: {} | {}: {} | {}: {}",
                         tr("Album"),
-                        m.album
+                        t.track.album,
+                        tr("Album artist"),
+                        t.track.album_artist,
+                        tr("Genre"),
+                        t.track.genre
                     ));
-                    lines.push(tr("XML source"));
-                }
-                lines.push(format!("{} — {}", t.track.title, t.track.artist));
-                lines.push(format!(
-                    "{}: {} | {}: {} | {}: {}",
-                    tr("Album"),
-                    t.track.album,
-                    tr("Album artist"),
-                    t.track.album_artist,
-                    tr("Genre"),
-                    t.track.genre
-                ));
-                lines.push(format!(
-                    "{}: {bpm} | {}: {rating}/100 | {}: {plays}",
-                    tr("Source BPM"),
-                    tr("Rating"),
-                    tr("iTunes plays")
-                ));
-                lines.push(format!(
-                    "{}: {duration} | {}: {}",
-                    tr("Duration"),
-                    tr("Added"),
-                    t.track.date_added.as_deref().unwrap_or("—")
-                ));
-                lines.push(path.clone().unwrap_or_else(|| tr("Unavailable path")));
-                lines.push(format!(
-                    "{}: {size} {} | {}: {modified}",
-                    tr("Size"),
-                    tr("bytes"),
-                    tr("Modified")
-                ));
-                lines.join("\n")
-            }));
+                    lines.push(format!(
+                        "{}: {bpm} | {}: {rating}/100 | {}: {plays}",
+                        tr("Source BPM"),
+                        tr("Rating"),
+                        tr("iTunes plays")
+                    ));
+                    lines.push(format!(
+                        "{}: {duration} | {}: {}",
+                        tr("Duration"),
+                        tr("Added"),
+                        t.track.date_added.as_deref().unwrap_or("—")
+                    ));
+                    lines.push(path.clone().unwrap_or_else(|| tr("Unavailable path")));
+                    lines.push(format!(
+                        "{}: {size} {} | {}: {modified}",
+                        tr("Size"),
+                        tr("bytes"),
+                        tr("Modified")
+                    ));
+                    lines.join("\n")
+                }));
         }
     }
     fn install(
@@ -508,26 +525,28 @@ impl Session {
     ) {
         let source_id = data.snapshot.source.id;
         self.sources = sources;
-        self.view.set_sources(ModelRc::new(VecModel::from(
-            self.sources
-                .iter()
-                .map(|s| s.xml_url.as_str().into())
-                .collect::<Vec<_>>(),
-        )));
-        self.view.set_source_index(
+        self.view
+            .itunes_dialog()
+            .set_sources(ModelRc::new(VecModel::from(
+                self.sources
+                    .iter()
+                    .map(|s| s.xml_url.as_str().into())
+                    .collect::<Vec<_>>(),
+            )));
+        self.view.itunes_dialog().set_source_index(
             self.sources
                 .iter()
                 .position(|s| s.id == source_id)
                 .map_or(-1, |i| i as i32),
         );
-        self.view.set_xml_path(
+        self.view.itunes_dialog().set_xml_path(
             url::Url::parse(&data.snapshot.source.xml_url)
                 .ok()
                 .and_then(|u| u.to_file_path().ok())
                 .map_or(String::new(), |p| p.to_string_lossy().into_owned())
                 .into(),
         );
-        self.view.set_media_root(
+        self.view.itunes_dialog().set_media_root(
             data.snapshot
                 .source
                 .media_root_url
@@ -545,8 +564,10 @@ impl Session {
                     .map(|p| p.name.as_str().into()),
             )
             .collect::<Vec<_>>();
-        self.view.set_playlists(ModelRc::new(VecModel::from(names)));
-        self.view.set_playlist_index(0);
+        self.view
+            .itunes_dialog()
+            .set_playlists(ModelRc::new(VecModel::from(names)));
+        self.view.itunes_dialog().set_playlist_index(0);
         self.data = Some(Arc::clone(&data));
         self.playlist();
         self.applying = Some(Applying {
@@ -571,8 +592,8 @@ impl Session {
             if let Some(result) = result {
                 self.job = None;
                 if self.cancel.load(Ordering::Acquire) {
-                    self.view.set_busy(false);
-                    self.view.set_status("Cancelled. Reopen this window to reload any already committed source data.".into());
+                    self.view.itunes_dialog().set_busy(false);
+                    self.view.itunes_dialog().set_status("Cancelled. Reopen this window to reload any already committed source data.".into());
                     return;
                 }
                 match result {
@@ -581,7 +602,7 @@ impl Session {
                         basis,
                         thumbnail,
                     }) => {
-                        self.view.set_busy(false);
+                        self.view.itunes_dialog().set_busy(false);
                         if self
                             .data
                             .as_ref()
@@ -593,10 +614,14 @@ impl Session {
                                     slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                                         &t.rgba, t.width, t.height,
                                     );
-                                self.view.set_artwork(slint::Image::from_rgba8(pixels));
+                                self.view
+                                    .itunes_dialog()
+                                    .set_artwork(slint::Image::from_rgba8(pixels));
                             }
                         }
-                        self.view.set_status("Cached artwork inspected".into());
+                        self.view
+                            .itunes_dialog()
+                            .set_status("Cached artwork inspected".into());
                     }
                     Ok(Output::Enriched {
                         data,
@@ -604,8 +629,8 @@ impl Session {
                         note,
                     }) => {
                         if changed.is_empty() {
-                            self.view.set_busy(false);
-                            self.view.set_status(note.into());
+                            self.view.itunes_dialog().set_busy(false);
+                            self.view.itunes_dialog().set_status(note.into());
                         } else {
                             self.install(self.sources.clone(), data, None, note);
                             if let Some(a) = self.applying.as_mut() {
@@ -617,31 +642,36 @@ impl Session {
                         if let Some(path) = path {
                             if root {
                                 self.view
+                                    .itunes_dialog()
                                     .set_media_root(path.to_string_lossy().into_owned().into());
                                 self.root_choice = Some(path);
                             } else {
                                 self.view
+                                    .itunes_dialog()
                                     .set_xml_path(path.to_string_lossy().into_owned().into());
                                 self.xml_choice = Some(path);
                             }
                         }
-                        self.view.set_busy(false);
+                        self.view.itunes_dialog().set_busy(false);
                         self.view
+                            .itunes_dialog()
                             .set_status("Selection ready; choose IMPORT / SYNC".into());
                     }
                     Ok(Output::Sources(sources)) => {
                         self.sources = sources;
-                        self.view.set_sources(ModelRc::new(VecModel::from(
-                            self.sources
-                                .iter()
-                                .map(|s| s.xml_url.as_str().into())
-                                .collect::<Vec<_>>(),
-                        )));
-                        self.view.set_busy(false);
+                        self.view
+                            .itunes_dialog()
+                            .set_sources(ModelRc::new(VecModel::from(
+                                self.sources
+                                    .iter()
+                                    .map(|s| s.xml_url.as_str().into())
+                                    .collect::<Vec<_>>(),
+                            )));
+                        self.view.itunes_dialog().set_busy(false);
                         if let Some(id) = self.sources.last().map(|s| s.id) {
                             self.start(Work::Read(id));
                         } else {
-                            self.view.set_status(
+                            self.view.itunes_dialog().set_status(
                                 "Choose an exported XML file; no source has been imported yet"
                                     .into(),
                             );
@@ -654,8 +684,8 @@ impl Session {
                         note,
                     }) => self.install(sources, data, report, note),
                     Err(e) => {
-                        self.view.set_busy(false);
-                        self.view.set_status(e.into());
+                        self.view.itunes_dialog().set_busy(false);
+                        self.view.itunes_dialog().set_status(e.into());
                     }
                 }
             }
@@ -663,8 +693,8 @@ impl Session {
         if self.cancel.load(Ordering::Acquire) {
             if let Some(applying) = self.applying.take() {
                 self.bridge.publish();
-                self.view.set_status(format!("Stopped after {} shared tracks changed; cached source can be reopened to reconcile",applying.modified).into());
-                self.view.set_busy(false);
+                self.view.itunes_dialog().set_status(format!("Stopped after {} shared tracks changed; cached source can be reopened to reconcile",applying.modified).into());
+                self.view.itunes_dialog().set_busy(false);
             }
             return;
         }
@@ -673,6 +703,7 @@ impl Session {
         };
         if !self.bridge.ready() {
             self.view
+                .itunes_dialog()
                 .set_status("Source cached; waiting for the shared library to be ready".into());
             return;
         }
@@ -717,8 +748,8 @@ impl Session {
         if let Some(e) = error {
             let modified = applying.modified;
             self.applying = None;
-            self.view.set_busy(false);
-            self.view.set_status(
+            self.view.itunes_dialog().set_busy(false);
+            self.view.itunes_dialog().set_status(
                 format!(
                     "Shared import stopped after {modified} changes: {e}. Source remains cached."
                 )
@@ -732,10 +763,10 @@ impl Session {
                 applying.note, applying.modified
             );
             self.applying = None;
-            self.view.set_busy(false);
-            self.view.set_status(note.into());
+            self.view.itunes_dialog().set_busy(false);
+            self.view.itunes_dialog().set_status(note.into());
         } else {
-            self.view.set_status(
+            self.view.itunes_dialog().set_status(
                 format!(
                     "Applying shared library: {}/{}",
                     applying.index,
@@ -749,7 +780,7 @@ impl Session {
 type State = Rc<RefCell<Option<Session>>>;
 /// Compose lazy source browsing with the existing audio/library controller.
 pub fn wire(ui: &AppWindow, controller: Rc<AudioController>, db: PathBuf) -> Timer {
-    wire_with(ui, controller, db, executor()).0
+    wire_with(ui, controller, db, executor(ui)).0
 }
 fn wire_with(
     ui: &AppWindow,
@@ -758,16 +789,19 @@ fn wire_with(
     executor: Executor,
 ) -> (Timer, State) {
     let state: State = Rc::new(RefCell::new(None));
-    let opening = Rc::clone(&state);
+    let opening = Rc::downgrade(&state);
     let weak = ui.as_weak();
     ui.on_show_itunes(move || {
+        let Some(opening) = opening.upgrade() else {
+            return;
+        };
         if let Some(s) = opening.borrow().as_ref() {
-            let _ = s.view.show();
+            s.view.open_dialog(crate::DialogPage::Itunes);
             return;
         }
         let result = (|| -> Result<Session, String> {
-            let view = ItunesWindow::new().map_err(|e| e.to_string())?;
-            drdjpro_ui_spike::message_text::wire(&view);
+            let view = weak.upgrade().ok_or("Main window closed.")?;
+
             let callback = |f: fn(&mut Session)| {
                 let state = Rc::downgrade(&opening);
                 move || {
@@ -778,17 +812,19 @@ fn wire_with(
                     }
                 }
             };
-            view.on_choose_xml(callback(|s| s.start(Work::ChooseXml)));
-            view.on_choose_root(callback(|s| s.start(Work::ChooseRoot)));
-            view.on_import_source(callback(|s| {
-                let xml = s.view.get_xml_path().to_string();
+            view.itunes_dialog()
+                .on_choose_xml(callback(|s| s.start(Work::ChooseXml)));
+            view.itunes_dialog()
+                .on_choose_root(callback(|s| s.start(Work::ChooseRoot)));
+            view.itunes_dialog().on_import_source(callback(|s| {
+                let xml = s.view.itunes_dialog().get_xml_path().to_string();
                 let path = s
                     .xml_choice
                     .as_ref()
                     .filter(|p| p.to_string_lossy() == xml)
                     .cloned()
                     .unwrap_or_else(|| PathBuf::from(xml));
-                let root = s.view.get_media_root().to_string();
+                let root = s.view.itunes_dialog().get_media_root().to_string();
                 let root = if root.trim().is_empty() {
                     None
                 } else {
@@ -802,8 +838,8 @@ fn wire_with(
                 };
                 s.start(Work::Import(path, root));
             }));
-            view.on_source_selected(callback(|s| {
-                if let Some(id) = usize::try_from(s.view.get_source_index())
+            view.itunes_dialog().on_source_selected(callback(|s| {
+                if let Some(id) = usize::try_from(s.view.itunes_dialog().get_source_index())
                     .ok()
                     .and_then(|i| s.sources.get(i))
                     .map(|v| v.id)
@@ -811,8 +847,9 @@ fn wire_with(
                     s.start(Work::Read(id));
                 }
             }));
-            view.on_playlist_selected(callback(|s| s.playlist()));
-            view.on_row_selected(callback(|s| {
+            view.itunes_dialog()
+                .on_playlist_selected(callback(|s| s.playlist()));
+            view.itunes_dialog().on_row_selected(callback(|s| {
                 s.details();
                 if let (Some(data), Some(row)) = (&s.data, s.selected()) {
                     if data.apple.contains_key(&row.track.id) {
@@ -821,31 +858,31 @@ fn wire_with(
                 }
             }));
             let loading = Rc::downgrade(&opening);
-            view.on_load_track(move |deck| {
+            view.itunes_dialog().on_load_track(move |deck| {
                 if let Some(state) = loading.upgrade() {
                     if let Some(s) = state.borrow().as_ref() {
-                        if !s.view.get_busy() {
+                        if !s.view.itunes_dialog().get_busy() {
                             if let Some(row) = s.selected() {
                                 let result = row
                                     .file
                                     .path()
                                     .and_then(|p| s.bridge.load(deck as usize, p));
                                 if let Err(e) = result {
-                                    s.view.set_status(e.into());
+                                    s.view.itunes_dialog().set_status(e.into());
                                 }
                             }
                         }
                     }
                 }
             });
-            view.on_enrich(callback(|s| {
+            view.itunes_dialog().on_enrich(callback(|s| {
                 if let (Some(data), Some(row)) = (&s.data, s.selected()) {
                     s.start(Work::Enrich(Arc::clone(data), vec![row.track.id]));
                 }
             }));
-            view.on_enrich_playlist(callback(|s| {
+            view.itunes_dialog().on_enrich_playlist(callback(|s| {
                 if let Some(data) = &s.data {
-                    let ids = usize::try_from(s.view.get_playlist_index())
+                    let ids = usize::try_from(s.view.itunes_dialog().get_playlist_index())
                         .ok()
                         .and_then(|i| data.views.get(i))
                         .map(|v| {
@@ -860,7 +897,7 @@ fn wire_with(
                         })
                         .unwrap_or_default();
                     if ids.is_empty() || ids.len() > 50 {
-                        s.view.set_status(
+                        s.view.itunes_dialog().set_status(
                             "Choose a source playlist with1–50 unique tracks for an Apple batch"
                                 .into(),
                         );
@@ -869,24 +906,14 @@ fn wire_with(
                     }
                 }
             }));
-            view.on_cancel(callback(|s| {
+            view.itunes_dialog().on_cancel(callback(|s| {
                 s.cancel.store(true, Ordering::Release);
             }));
-            view.on_dismiss(callback(|s| {
+            view.itunes_dialog().on_dismiss(callback(|s| {
                 s.cancel.store(true, Ordering::Release);
                 s.closed = true;
             }));
-            let closing = Rc::downgrade(&opening);
-            view.window().on_close_requested(move || {
-                if let Some(state) = closing.upgrade() {
-                    if let Some(s) = state.borrow_mut().as_mut() {
-                        s.cancel.store(true, Ordering::Release);
-                        s.closed = true;
-                    }
-                }
-                slint::CloseRequestResponse::HideWindow
-            });
-            view.show().map_err(|e| e.to_string())?;
+            view.open_dialog(crate::DialogPage::Itunes);
             let mut s = Session {
                 view,
                 db: db.clone(),
@@ -913,12 +940,15 @@ fn wire_with(
             }
         }
     });
-    let closing = Rc::clone(&state);
+    let closing = Rc::downgrade(&state);
     ui.on_close_itunes(move || {
+        let Some(closing) = closing.upgrade() else {
+            return;
+        };
         if let Some(s) = closing.borrow_mut().take() {
             s.cancel.store(true, Ordering::Release);
-            let _ = s.view.hide();
-        }
+            s.view.close_dialog(crate::DialogPage::Itunes);
+        };
     });
     let ticking = Rc::clone(&state);
     let weak = ui.as_weak();
@@ -928,14 +958,16 @@ fn wire_with(
         if slot.as_ref().is_some_and(|s| s.closed) {
             if let Some(s) = slot.take() {
                 s.cancel.store(true, Ordering::Release);
-                let _ = s.view.hide();
+                s.view.close_dialog(crate::DialogPage::Itunes);
             }
             return;
         }
         if let Some(s) = slot.as_mut() {
             s.poll();
             if let Some(ui) = weak.upgrade() {
-                s.view.set_shared_storage(ui.get_library_storage());
+                s.view
+                    .itunes_dialog()
+                    .set_shared_storage(ui.get_library_storage());
             }
         }
     });
@@ -1013,31 +1045,44 @@ mod tests {
             &ui,
             bridge.clone(),
             dir.path().join("source.sqlite"),
-            executor(),
+            executor(&ui),
         );
         assert!(state.borrow().is_none());
         ui.invoke_show_itunes();
         let view = state.borrow().as_ref().unwrap().view.clone_strong();
-        pump(|| !view.get_busy());
-        view.set_xml_path(xml.to_string_lossy().into_owned().into());
-        view.invoke_import_source();
-        pump(|| !view.get_busy());
-        assert_eq!(view.get_rows().row_count(), 2);
+        pump(|| !view.itunes_dialog().get_busy());
+        view.itunes_dialog()
+            .set_xml_path(xml.to_string_lossy().into_owned().into());
+        view.itunes_dialog().invoke_import_source();
+        pump(|| !view.itunes_dialog().get_busy());
+        assert_eq!(view.itunes_dialog().get_rows().row_count(), 2);
         assert_eq!(bridge.records.borrow().len(), 2);
-        view.set_playlist_index(1);
-        view.invoke_playlist_selected();
-        assert_eq!(view.get_rows().row_count(), 3);
-        assert_eq!(view.get_rows().row_data(0).unwrap().title, "Second");
-        assert_eq!(view.get_rows().row_data(1).unwrap().title, "First");
-        assert_eq!(view.get_rows().row_data(2).unwrap().title, "Second");
-        view.set_selected_row(0);
-        view.invoke_row_selected();
-        assert!(view.get_details().contains("Rating: 80/100"));
-        assert!(!view.get_details().contains("Some("));
-        view.invoke_load_track(0);
+        view.itunes_dialog().set_playlist_index(1);
+        view.itunes_dialog().invoke_playlist_selected();
+        assert_eq!(view.itunes_dialog().get_rows().row_count(), 3);
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(0).unwrap().title,
+            "Second"
+        );
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(1).unwrap().title,
+            "First"
+        );
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(2).unwrap().title,
+            "Second"
+        );
+        view.itunes_dialog().set_selected_row(0);
+        view.itunes_dialog().invoke_row_selected();
+        assert!(view
+            .itunes_dialog()
+            .get_details()
+            .contains("Rating: 80/100"));
+        assert!(!view.itunes_dialog().get_details().contains("Some("));
+        view.itunes_dialog().invoke_load_track(0);
         assert!(bridge.loads.borrow().is_empty());
-        view.set_selected_row(1);
-        view.invoke_load_track(0);
+        view.itunes_dialog().set_selected_row(1);
+        view.itunes_dialog().invoke_load_track(0);
         assert_eq!(bridge.loads.borrow().len(), 1);
         ui.invoke_close_itunes();
         assert!(state.borrow().is_none());
@@ -1045,9 +1090,15 @@ mod tests {
         std::fs::write(missing, b"now present").unwrap();
         ui.invoke_show_itunes();
         let view = state.borrow().as_ref().unwrap().view.clone_strong();
-        pump(|| !view.get_busy());
-        assert_eq!(view.get_rows().row_data(0).unwrap().state, "Missing");
-        assert_eq!(view.get_rows().row_data(1).unwrap().state, "Available");
+        pump(|| !view.itunes_dialog().get_busy());
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(0).unwrap().state,
+            "Missing"
+        );
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(1).unwrap().state,
+            "Available"
+        );
         assert!(ui.get_left_playing());
         assert_eq!(ui.get_left_position(), 42.);
         ui.invoke_close_itunes();
@@ -1073,7 +1124,7 @@ mod tests {
             wire_with(&ui, bridge.clone(), dir.path().join("source.sqlite"), fake);
         ui.invoke_show_itunes();
         let view = state.borrow().as_ref().unwrap().view.clone_strong();
-        view.invoke_cancel();
+        view.itunes_dialog().invoke_cancel();
         assert!(sender
             .borrow_mut()
             .take()
@@ -1084,11 +1135,11 @@ mod tests {
                 media_root_url: None
             }])))
             .is_ok());
-        pump(|| !view.get_busy());
+        pump(|| !view.itunes_dialog().get_busy());
         assert_eq!(calls.get(), 1);
         assert!(bridge.records.borrow().is_empty());
         assert!(state.borrow().as_ref().unwrap().applying.is_none());
-        assert!(view.get_status().contains("Cancelled"));
+        assert!(view.itunes_dialog().get_status().contains("Cancelled"));
         ui.invoke_close_itunes();
     }
     #[test]
@@ -1097,6 +1148,7 @@ mod tests {
         let (xml, _, _) = fixture(dir.path());
         let db = dir.path().join("source.sqlite");
         let output = run(
+            rfd::FileDialog::new(),
             Work::Import(xml.clone(), None),
             db.clone(),
             Arc::new(AtomicBool::new(false)),
@@ -1107,6 +1159,7 @@ mod tests {
         };
         let id = data.snapshot.source.id;
         assert!(run(
+            rfd::FileDialog::new(),
             Work::Import(xml, Some(dir.path().join("not-a-folder"))),
             db.clone(),
             Arc::new(AtomicBool::new(false))
@@ -1123,6 +1176,7 @@ mod tests {
         let (xml, _, _) = fixture(dir.path());
         let db = dir.path().join("source.sqlite");
         let Output::Loaded { data, .. } = run(
+            rfd::FileDialog::new(),
             Work::Import(xml, None),
             db.clone(),
             Arc::new(AtomicBool::new(false)),
@@ -1191,9 +1245,12 @@ mod tests {
         let (_timer, state) = wire_with(&ui, bridge.clone(), db.clone(), fake);
         ui.invoke_show_itunes();
         let view = state.borrow().as_ref().unwrap().view.clone_strong();
-        pump(|| !view.get_busy());
+        pump(|| !view.itunes_dialog().get_busy());
         assert_eq!(*bridge.titles.borrow(), ["APPLE First"]);
-        assert_eq!(view.get_rows().row_data(1).unwrap().title, "Second");
+        assert_eq!(
+            view.itunes_dialog().get_rows().row_data(1).unwrap().title,
+            "Second"
+        );
         ui.invoke_close_itunes();
         drop(store);
         let store = Store::open(&db).unwrap();
@@ -1221,6 +1278,7 @@ mod tests {
         let (xml, _, _) = fixture(dir.path());
         let db = dir.path().join("source.sqlite");
         let Output::Loaded { data, .. } = run(
+            rfd::FileDialog::new(),
             Work::Import(xml, None),
             db.clone(),
             Arc::new(AtomicBool::new(false)),

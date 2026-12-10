@@ -5,7 +5,7 @@ use super::{
     manager::{Action, Event, Request, Snapshot, Worker},
     spawn_upload_queue, CrashSettings, CrashStartup, CrashStore, ReportStatus, UploadTask,
 };
-use crate::{AppWindow, CrashReportRow, CrashReportsWindow};
+use crate::{AppWindow, CrashReportRow};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{cell::RefCell, io, rc::Rc, sync::mpsc::TryRecvError, time::Duration};
 
@@ -21,7 +21,7 @@ enum SelectionAction {
 struct State {
     log_status: runtime_log::Status,
     app: slint::Weak<AppWindow>,
-    view: Option<CrashReportsWindow>,
+    view: Option<AppWindow>,
     store: Option<CrashStore>,
     worker: Option<Worker>,
     data: Option<Snapshot>,
@@ -94,7 +94,8 @@ impl State {
                     .and_then(|id| data.reports.iter().position(|r| r.id == id))
                     .or_else(|| data.consent_row())
                     .or_else(|| (!data.reports.is_empty()).then_some(0));
-                view.set_selected_row(index.map_or(-1, |index| index as i32));
+                view.crash_reports_dialog()
+                    .set_selected_row(index.map_or(-1, |index| index as i32));
             }
             self.data = Some(data);
         }
@@ -156,7 +157,13 @@ impl State {
     }
 
     fn selected_id(&self) -> Option<String> {
-        let index = usize::try_from(self.view.as_ref()?.get_selected_row()).ok()?;
+        let index = usize::try_from(
+            self.view
+                .as_ref()?
+                .crash_reports_dialog()
+                .get_selected_row(),
+        )
+        .ok()?;
         Some(self.data.as_ref()?.reports.get(index)?.id.clone())
     }
 
@@ -215,21 +222,28 @@ impl State {
         let Some(view) = &self.view else {
             return;
         };
-        view.set_busy(self.pending.is_some());
-        view.set_available(
+        view.crash_reports_dialog().set_busy(self.pending.is_some());
+        view.crash_reports_dialog().set_available(
             self.data.is_some() && !self.store_error && self.worker.is_some() && !self.closing,
         );
-        view.set_uploading(self.active.is_some());
-        view.set_status(self.message.clone().into());
-        view.set_delivery_status(self.delivery_status.clone().into());
-        view.set_capture_notice(self.capture_notice.clone().into());
-        view.set_logging_status(runtime_log::status().text().into());
-        view.set_post_crash(self.prompt);
+        view.crash_reports_dialog()
+            .set_uploading(self.active.is_some());
+        view.crash_reports_dialog()
+            .set_status(self.message.clone().into());
+        view.crash_reports_dialog()
+            .set_delivery_status(self.delivery_status.clone().into());
+        view.crash_reports_dialog()
+            .set_capture_notice(self.capture_notice.clone().into());
+        view.crash_reports_dialog()
+            .set_logging_status(runtime_log::status().text().into());
+        view.crash_reports_dialog().set_post_crash(self.prompt);
         if let Some(data) = &self.data {
             let endpoint_ready = data.destination_id.is_some();
-            view.set_endpoint_ready(endpoint_ready);
-            view.set_settings_notice(data.settings_issue.clone().into());
-            view.set_saved_destination(
+            view.crash_reports_dialog()
+                .set_endpoint_ready(endpoint_ready);
+            view.crash_reports_dialog()
+                .set_settings_notice(data.settings_issue.clone().into());
+            view.crash_reports_dialog().set_saved_destination(
                 if endpoint_ready {
                     data.settings.server_url.clone()
                 } else {
@@ -238,8 +252,10 @@ impl State {
                 .into(),
             );
             if settings_changed {
-                view.set_endpoint(data.settings.server_url.clone().into());
-                view.set_automatic(data.settings.auto_submit);
+                view.crash_reports_dialog()
+                    .set_endpoint(data.settings.server_url.clone().into());
+                view.crash_reports_dialog()
+                    .set_automatic(data.settings.auto_submit);
             }
             self.render_details();
         }
@@ -268,7 +284,8 @@ impl State {
                     .into(),
                 })
                 .collect();
-            view.set_rows(ModelRc::new(VecModel::from(rows)));
+            view.crash_reports_dialog()
+                .set_rows(ModelRc::new(VecModel::from(rows)));
         }
     }
 
@@ -276,18 +293,22 @@ impl State {
         let Some(view) = &self.view else {
             return;
         };
-        let report = usize::try_from(view.get_selected_row())
+        let report = usize::try_from(view.crash_reports_dialog().get_selected_row())
             .ok()
             .and_then(|i| self.data.as_ref()?.reports.get(i));
-        view.set_selected_submitted(report.is_some_and(|r| r.status == ReportStatus::Submitted));
-        view.set_has_report(report.is_some());
-        view.set_renew_consent(report.is_some_and(|r| r.status == ReportStatus::NeedsConsent));
+        view.crash_reports_dialog()
+            .set_selected_submitted(report.is_some_and(|r| r.status == ReportStatus::Submitted));
+        view.crash_reports_dialog().set_has_report(report.is_some());
+        view.crash_reports_dialog()
+            .set_renew_consent(report.is_some_and(|r| r.status == ReportStatus::NeedsConsent));
         if let Some(r) = report {
-            view.set_report_version(bounded(&r.version, 80).into());
-            view.set_report_platform(
+            view.crash_reports_dialog()
+                .set_report_version(bounded(&r.version, 80).into());
+            view.crash_reports_dialog().set_report_platform(
                 format!("{} / {}", bounded(&r.os, 80), bounded(&r.arch, 80)).into(),
             );
-            view.set_report_stack(bounded(&r.stack, 48_000).into());
+            view.crash_reports_dialog()
+                .set_report_stack(bounded(&r.stack, 48_000).into());
         }
     }
 
@@ -297,7 +318,7 @@ impl State {
         self.active.take(); // Cancel immediately, independently of filesystem work.
         self.worker.take();
         if let Some(view) = &self.view {
-            let _ = view.hide();
+            view.close_dialog(crate::DialogPage::CrashReports);
         }
     }
 }
@@ -420,7 +441,8 @@ fn tick(state: &Rc<RefCell<State>>) {
         let mut state = state.borrow_mut();
         state.log_status = logging;
         if let Some(view) = &state.view {
-            view.set_logging_status(logging.text().into());
+            view.crash_reports_dialog()
+                .set_logging_status(logging.text().into());
         }
     }
     for _ in 0..8 {
@@ -456,14 +478,10 @@ fn show(state: &Rc<RefCell<State>>, user: bool) {
         return;
     }
     if state.borrow().view.is_none() {
-        let view = match CrashReportsWindow::new() {
-            Ok(view) => view,
-            Err(_) => {
-                state.borrow_mut().message = "Crash report window unavailable".into();
-                return;
-            }
+        let Some(view) = state.borrow().app.upgrade() else {
+            return;
         };
-        crate::message_text::wire(&view);
+
         for action in [
             SelectionAction::Send,
             SelectionAction::KeepLocal,
@@ -476,25 +494,25 @@ fn show(state: &Rc<RefCell<State>>, user: bool) {
                 }
             };
             match action {
-                SelectionAction::Send => view.on_send_selected(callback),
-                SelectionAction::KeepLocal => view.on_keep_local(callback),
-                SelectionAction::Delete => view.on_delete_selected(callback),
+                SelectionAction::Send => view.crash_reports_dialog().on_send_selected(callback),
+                SelectionAction::KeepLocal => view.crash_reports_dialog().on_keep_local(callback),
+                SelectionAction::Delete => view.crash_reports_dialog().on_delete_selected(callback),
             }
         }
         let weak = Rc::downgrade(state);
-        view.on_selected(move || {
+        view.crash_reports_dialog().on_selected(move || {
             if let Some(state) = weak.upgrade() {
                 state.borrow().render_details();
             }
         });
         let weak = Rc::downgrade(state);
-        view.on_refresh(move || {
+        view.crash_reports_dialog().on_refresh(move || {
             if let Some(state) = weak.upgrade() {
                 state.borrow_mut().dispatch(Action::Refresh(None));
             }
         });
         let weak = Rc::downgrade(state);
-        view.on_retry(move || {
+        view.crash_reports_dialog().on_retry(move || {
             if let Some(state) = weak.upgrade() {
                 let mut state = state.borrow_mut();
                 if state.active.is_none() {
@@ -503,11 +521,11 @@ fn show(state: &Rc<RefCell<State>>, user: bool) {
             }
         });
         let weak = Rc::downgrade(state);
-        view.on_save_settings(move || {
+        view.crash_reports_dialog().on_save_settings(move || {
             if let Some(state) = weak.upgrade() {
                 let settings = state.borrow().view.as_ref().map(|v| CrashSettings {
-                    auto_submit: v.get_automatic(),
-                    server_url: v.get_endpoint().to_string(),
+                    auto_submit: v.crash_reports_dialog().get_automatic(),
+                    server_url: v.crash_reports_dialog().get_endpoint().to_string(),
                 });
                 if let Some(settings) = settings {
                     state.borrow_mut().dispatch(Action::Save(settings));
@@ -515,17 +533,10 @@ fn show(state: &Rc<RefCell<State>>, user: bool) {
             }
         });
         let weak = Rc::downgrade(state);
-        view.on_dismiss(move || {
+        view.crash_reports_dialog().on_dismiss(move || {
             if let Some(state) = weak.upgrade() {
                 dismiss(&state);
             }
-        });
-        let weak = Rc::downgrade(state);
-        view.window().on_close_requested(move || {
-            if let Some(state) = weak.upgrade() {
-                dismiss(&state);
-            }
-            slint::CloseRequestResponse::HideWindow
         });
         state.borrow_mut().view = Some(view);
         if let Some(data) = &state.borrow().data {
@@ -537,13 +548,14 @@ fn show(state: &Rc<RefCell<State>>, user: bool) {
                 .view
                 .as_ref()
                 .unwrap()
+                .crash_reports_dialog()
                 .set_selected_row(index.map_or(-1, |i| i as i32));
         }
         state.borrow().render_rows();
         state.borrow().render(true);
     }
     if let Some(view) = &state.borrow().view {
-        let _ = view.show();
+        view.open_dialog(crate::DialogPage::CrashReports);
     }
     if user {
         state.borrow_mut().dispatch(Action::Refresh(None));
@@ -554,7 +566,7 @@ fn dismiss(state: &Rc<RefCell<State>>) {
     let mut state = state.borrow_mut();
     state.dismissed = true;
     if let Some(view) = &state.view {
-        let _ = view.hide();
+        view.close_dialog(crate::DialogPage::CrashReports);
     }
 }
 

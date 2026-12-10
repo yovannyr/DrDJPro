@@ -1,8 +1,8 @@
-fn wait_for_vocal_result(c: &AudioController, view: &PassageWindow, message: &str) {
+fn wait_for_vocal_result(c: &AudioController, view: &AppWindow, message: &str) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         c.poll_passages();
-        let status = view.get_vocal_status();
+        let status = view.passage_dialog().get_vocal_status();
         if status.contains(message) {
             return;
         }
@@ -14,11 +14,11 @@ fn wait_for_vocal_result(c: &AudioController, view: &PassageWindow, message: &st
     }
 }
 
-fn scan_vocal_selection(c: &AudioController, view: &PassageWindow, message: &str) {
+fn scan_vocal_selection(c: &AudioController, view: &AppWindow, message: &str) {
     // Slint delivers the timing fields' changed callbacks on the UI tick between
     // editing the field and clicking Scan. These callbacks invalidate any older result.
     slint::platform::update_timers_and_animations();
-    view.invoke_scan_vocals();
+    view.passage_dialog().invoke_scan_vocals();
     wait_for_vocal_result(c, view, message);
 }
 
@@ -106,13 +106,13 @@ fn r08_real_stem_overlap_and_headphone_route() {
         let id = controller.library.borrow().track_id_for_path(path).unwrap();
         controller.library.borrow_mut().select(id);
         ui.set_selected_track(id);
-        view.invoke_pin(side == 1);
+        view.passage_dialog().invoke_pin(side == 1);
     }
-    view.set_length("10".into());
+    view.passage_dialog().set_length("10".into());
     scan_vocal_selection(&controller, &view, "Vocal overlaps on");
-    assert_eq!(view.get_overlaps().row_count(), 1);
+    assert_eq!(view.passage_dialog().get_overlaps().row_count(), 1);
     assert_eq!(
-        view.get_overlaps().row_data(0).unwrap().as_str(),
+        view.passage_dialog().get_overlaps().row_data(0).unwrap().as_str(),
         "6.000 – 8.000 s"
     );
 
@@ -135,15 +135,15 @@ fn r08_real_stem_overlap_and_headphone_route() {
     };
     controller.poll_passages();
     assert_eq!(
-        view.get_overlap_index(),
+        view.passage_dialog().get_overlap_index(),
         0,
         "the scan must select the first overlap"
     );
     assert!(
-        view.get_vocal_route(),
+        view.passage_dialog().get_vocal_route(),
         "the separate headphone pair must be available"
     );
-    view.invoke_hear_overlap();
+    view.passage_dialog().invoke_hear_overlap();
     assert!(
         controller.passages.borrow().vocals.owner.is_some(),
         "the selected range must reserve the preview"
@@ -169,19 +169,19 @@ fn r08_real_stem_overlap_and_headphone_route() {
     assert!(master_peak > 0.01);
     assert!(peaks.iter().all(|&peak| peak > 0.02));
     assert!(engine.snapshot(DeckId::A).playing);
-    view.invoke_stop_overlap();
-    view.set_offset_b("4".into());
+    view.passage_dialog().invoke_stop_overlap();
+    view.passage_dialog().set_offset_b("4".into());
     scan_vocal_selection(&controller, &view, "No overlapping vocals");
-    assert_eq!(view.get_overlaps().row_count(), 0);
+    assert_eq!(view.passage_dialog().get_overlaps().row_count(), 0);
 
     write(key_a, 0, 0);
     write(key_b, 0, 0);
-    view.set_offset_b("0".into());
+    view.passage_dialog().set_offset_b("0".into());
     scan_vocal_selection(&controller, &view, "No overlapping vocals");
-    assert_eq!(view.get_overlaps().row_count(), 0);
+    assert_eq!(view.passage_dialog().get_overlaps().row_count(), 0);
     std::fs::remove_file(dir.join(format!("spleeter-v1-{}.stems", key_b[0] % 2))).unwrap();
     scan_vocal_selection(&controller, &view, "prepared stem unavailable");
-    assert_eq!(view.get_overlaps().row_count(), 0);
+    assert_eq!(view.passage_dialog().get_overlaps().row_count(), 0);
     eprintln!("R08 stereo: 6.000–8.000 s, PFL peaks {peaks:?}, master unchanged for 9600 frames; +4 s, instrumental pair and missing B distinguished");
     controller.close_passages();
 }

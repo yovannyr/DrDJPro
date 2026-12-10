@@ -4,7 +4,6 @@ import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-wid
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 import { LibraryButton } from "controls.slint";
-import { ImportReviewRow, ImportReviewPanel } from "import-review.slint";
 import { MetadataDiagnosisView, MetadataDiagnosisPanel } from "metadata-diagnosis.slint";
 import { GigRuleView, GigPlanningPanel } from "gig-planning.slint";
 import { ChordPairPanel, ChordPairSettings, ChordPairRow } from "chord-pair.slint";
@@ -21,16 +20,9 @@ export component CratePanel inherits Rectangle {
     in property <bool> busy;
     in property <bool> has-track;
     in property <bool> selected-smart;
-    in property <bool> editor-open;
-    in property <bool> delete-pending;
-    in property <string> dialog-title;
-    in property <bool> editor-smart;
-    in-out property <string> edit-name;
-    in-out property <string> edit-smart-query;
     in-out property <int> target-index;
     callback select-crate(int); callback target-changed(int);
     callback new-crate(); callback new-smart-crate(); callback new-subcrate(); callback rename-crate(); callback delete-crate();
-    callback save-name(); callback cancel-dialog(); callback confirm-delete();
     callback add-track(); callback remove-track();
     callback open-crate-order();
     background: #111111; border-color: #333333; border-width: 1px;
@@ -73,19 +65,7 @@ export component CratePanel inherits Rectangle {
             LibraryButton { text: @tr("Remove"); accessible-label: @tr("Remove selected track from crate"); enabled: !busy && has-track && selection > 0 && !selected-smart; clicked => { root.remove-track(); } }
         }
     }
-    if editor-open || delete-pending : Rectangle {
-        background: #202020;
-        VerticalLayout { padding: 8px; spacing: 6px;
-            Text { text: MessageText.display(root.dialog-title); font-size: 11px; color: #eeeeee; wrap: word-wrap; }
-            if root.editor-open : LineEdit { height: 24px; text <=> root.edit-name; accessible-label: @tr("Crate name"); enabled: !root.busy; accepted => { root.save-name(); } }
-            if root.editor-open && root.editor-smart : LineEdit { height: 24px; text <=> root.edit-smart-query; accessible-label: @tr("Smart crate query"); placeholder-text: @tr("Match title, artist, album or path"); enabled: !root.busy; accepted => { root.save-name(); } }
-            if root.delete-pending : Text { text: @tr("This crate's memberships are removed. Direct subcrates move up one level; tracks stay in the library."); font-size: 11px; color: #bbbbbb; wrap: word-wrap; }
-            if root.editor-open : LibraryButton { text: @tr("Save"); accessible-label: @tr("Save crate name"); enabled: !root.busy; clicked => { root.save-name(); } }
-            if root.delete-pending : LibraryButton { text: @tr("Confirm delete"); accessible-label: @tr("Confirm crate deletion"); enabled: !root.busy; clicked => { root.confirm-delete(); } }
-            LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel crate dialog"); clicked => { root.cancel-dialog(); } }
-            Rectangle { vertical-stretch: 1; }
-        }
-    }
+
 }
 
 component CoverBadge inherits Rectangle {
@@ -205,14 +185,6 @@ component TempoComparisonPanel inherits VerticalLayout {
 
 export component TrackLibrary inherits Rectangle {
     in property <bool> import-review-open;
-    in property <bool> import-review-checking;
-    in property <[ImportReviewRow]> import-review-rows;
-    in property <string> import-review-status;
-    out property <bool> import-text-focused: review.text-focused;
-    callback toggle-import-review(int);
-    callback apply-import-review();
-    callback cancel-import-review();
-    callback rescan-import-review();
     in property <int> prep-queue-count;
     callback prep-action(int);
     out property <bool> search-focused: search-input.has-focus;
@@ -230,13 +202,10 @@ export component TrackLibrary inherits Rectangle {
         }
     }
     in property <[TableColumn]> columns;
-    in property <[TableColumn]> all-columns;
     in property <float> table-width;
     in property <int> sort-field;
     in property <bool> sort-descending;
-    in property <bool> columns-enabled;
     in property <bool> cover-overlay-enabled;
-    callback toggle-cover-overlay();
     in-out property <CoverLabelEditor> cover-label-editor;
     callback open-cover-labels();
     callback save-cover-labels(int, string, string);
@@ -248,8 +217,7 @@ export component TrackLibrary inherits Rectangle {
     callback stop-reference();
     callback reset-confirmed-key(int);
     in-out property <length> table-scroll-x;
-    property <bool> columns-open;
-    callback change-column(int, int);
+    callback open-columns();
     callback analyze();
     callback reanalyze();
     callback add-phrase-cues();
@@ -765,7 +733,7 @@ export component TrackLibrary inherits Rectangle {
             accessible-description: self.text; color: #ffd379; font-size: 12px; height: 17px; overflow: elide;
         }
         HorizontalLayout {
-            LibraryButton { text: @tr("Columns"); accessible-label: @tr("Configure track columns"); clicked => { root.columns-open = !root.columns-open; } }
+            LibraryButton { text: @tr("Columns"); accessible-label: @tr("Configure track columns"); clicked => { root.open-columns(); } }
             LibraryButton { text: "◀"; accessible-label: @tr("Scroll track columns left"); enabled: root.table-scroll-x < 0px; clicked => { root.table-scroll-x = min(0px, root.table-scroll-x + 240px); } }
             LibraryButton { text: "▶"; accessible-label: @tr("Scroll track columns right"); enabled: root.table-scroll-x > min(0px, table-scroll.width - root.table-width * 1px); clicked => { root.table-scroll-x = max(min(0px, table-scroll.width - root.table-width * 1px), root.table-scroll-x - 240px); } }
             Text { text: MessageText.display(count-text); color: #9faec2; font-size: 11px; vertical-alignment: center; }
@@ -777,39 +745,5 @@ export component TrackLibrary inherits Rectangle {
             if root.job-active : LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel background load or import"); clicked => { root.cancel-job(); } }
             if save-failed : LibraryButton { text: @tr("Retry save"); accessible-label: @tr("Retry library save"); clicked => { root.retry-save(); } }
         }
-    }
-        if root.columns-open && !root.import-review-open : Rectangle {
-            x: 8px; y: 30px; width: min(420px, parent.width - 16px); height: min(280px, parent.height - 36px);
-            background: #222222; border-width: 1px; border-color: #aaaaaa;
-            VerticalLayout {
-                padding: 6px; spacing: 3px;
-                HorizontalLayout {
-                    Text { text: @tr("Columns · visibility and order"); color: #eeeeee; font-size: 11px; }
-                    LibraryButton { text: @tr("Close"); accessible-label: @tr("Close track columns"); clicked => { root.columns-open = false; } }
-                }
-                CheckBox {
-                    text: @tr("Show key and energy on covers"); accessible-label: @tr("Show key and energy on covers");
-                    checked: root.cover-overlay-enabled; enabled: root.columns-enabled;
-                    toggled => { root.toggle-cover-overlay(); }
-                }
-                ListView {
-                    accessible-label: @tr("Track column preferences");
-                    for column[index] in root.all-columns : HorizontalLayout {
-                        height: 24px;
-                        CheckBox { text: MessageText.display(column.title); checked: column.visible; enabled: root.columns-enabled; accessible-label: @tr("Show column ") + column.sort-label; toggled => { root.change-column(column.id, 0); } }
-                        LibraryButton { text: "←"; accessible-label: @tr("Move column ") + column.sort-label + @tr(" left"); enabled: root.columns-enabled && index > 0; clicked => { root.change-column(column.id, -1); } }
-                        LibraryButton { text: "→"; accessible-label: @tr("Move column ") + column.sort-label + @tr(" right"); enabled: root.columns-enabled && index < root.all-columns.length - 1; clicked => { root.change-column(column.id, 1); } }
-                }
-            }
-        }
-    }
-    review := ImportReviewPanel {
-        width: parent.width; height: parent.height;
-        active: root.import-review-open; checking: root.import-review-checking;
-        rows: root.import-review-rows; status: root.import-review-status;
-        toggle-file(index) => { root.toggle-import-review(index); }
-        apply-review => { root.apply-import-review(); }
-        cancel-review => { root.cancel-import-review(); }
-        rescan => { root.rescan-import-review(); }
     }
 }

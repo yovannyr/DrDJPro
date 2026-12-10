@@ -13,19 +13,19 @@ import { DjTheme, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoC
 export { LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow, DeckSlotData } from "theme.slint";
 export { RemoteDisplayWindow } from "remote-display.slint";
 export { WebBrowserWindow } from "web_view.slint";
-export { ItunesWindow,ItunesRow } from "itunes.slint";
+export { ItunesDialog,ItunesRow } from "itunes.slint";
 export { PlanningDialog } from "set-planning.slint";
-export { TimelineWindow, TimelineRow, TimelineRange } from "set-timeline.slint";
-export { PadPatternWindow } from "pad-patterns.slint";
-export { SourceMonitorWindow } from "source-monitor.slint";
-export { SamplerToolsWindow } from "sampler-tools.slint";
-export { PackageWindow } from "portable-set.slint";
-export { HookWindow } from "hook-marks.slint";
-export { HookPracticeWindow } from "hook-practice.slint";
-export { PassageWindow } from "passage-analysis.slint";
+export { TimelineDialog, TimelineRow, TimelineRange } from "set-timeline.slint";
+export { PadPatternDialog } from "pad-patterns.slint";
+export { SourceMonitorDialog } from "source-monitor.slint";
+export { SamplerToolsDialog } from "sampler-tools.slint";
+export { PackageDialog } from "portable-set.slint";
+export { HookDialog } from "hook-marks.slint";
+export { HookPracticeDialog } from "hook-practice.slint";
+export { PassageDialog } from "passage-analysis.slint";
 export { SceneDialog, SceneEventRow } from "midi-scene.slint";
-export { CrateOrderWindow, OrderAnchorRow } from "crate-order.slint";
-export { CrashReportsWindow,CrashReportRow } from "crash-reports.slint";
+export { CrateOrderDialog, OrderAnchorRow } from "crate-order.slint";
+export { CrashReportsDialog,CrashReportRow } from "crash-reports.slint";
 import { SettingsFrame, SettingsTab, QuantizeGridRow } from "settings.slint";
 import { AppMenuBar, MenuAction, ShortcutLabels } from "app-menu.slint";
 export { MenuAction } from "app-menu.slint";
@@ -38,7 +38,7 @@ import { VirtualPlatter, ChannelMeter, HotCuePad, NudgeHold, LibraryButton, DjAc
 import { WaveformStrip, DetailWaveform } from "waveform.slint";
 import { CompactDeck, DeckPlaceholder } from "deck.slint";
 import { CratePanel, TrackLibrary } from "library.slint";
-import { ImportReviewRow } from "import-review.slint";
+import { ImportReviewRow, ImportReviewPanel } from "import-review.slint";
 export { ImportReviewRow } from "import-review.slint";
 import { MetadataDiagnosisView } from "metadata-diagnosis.slint";
 export { MetadataDiagnosisView } from "metadata-diagnosis.slint";
@@ -85,17 +85,7 @@ import { DjButton as Button } from "dj-button.slint";
 
 
 
-export component DvsLicenseWindow inherits Window {
-    title:@tr("DVS decoder license and source");
-    width:680px; height:520px;
-    in property <string> license-text;
-    callback dismiss();
-    VerticalLayout {
-        padding:12px; spacing:8px;
-        TextEdit {accessible-label:@tr("DVS decoder license and source text");read-only:true;text:root.license-text;}
-        Button {text:@tr("CLOSE");accessible-label:@tr("Close DVS license");clicked=>{root.dismiss();}}
-    }
-}
+export { DvsLicenseDialog } from "dvs-license.slint";
 export component AppWindow inherits Window {
     in-out property <[DialogPage]> dialog-stack;
     private property <bool> dialog-open: root.dialog-stack.length > 0;
@@ -108,6 +98,7 @@ export component AppWindow inherits Window {
         x: 0px; y: 0px; width: root.width; height: root.height;
         close-policy: no-auto-close;
         DialogLayer {
+            close-browser => { root.close-web-browsers(); }
             focus-request: root.dialog-focus-request;
             stack: root.dialog-stack; tracks: root.library-rows; query <=> root.library-query;
             can-previous: root.library-can-previous-page; can-next: root.library-can-next-page;
@@ -134,15 +125,25 @@ export component AppWindow inherits Window {
         && !root.library-can-relocate-selected;
     private property <bool> can-load-selected-a: root.selected-playable && !root.left-busy && !root.left-playing;
     private property <bool> can-load-selected-b: root.selected-playable && !root.right-busy && !root.right-playing;
-    private property <bool> shortcuts-blocked: root.dialog-open || root.settings-open || root.menu-info-open
+    private property <bool> columns-open;
+    private property <bool> panel-open: root.columns-open || root.import-review-open || root.crate-editor-open || root.crate-delete-pending || root.settings-open || root.menu-info-open || root.audio-device-open
+        || root.usb-finder-open || root.monitor-open || root.sampler-open || root.fx-open;
+    changed panel-open => {
+        root.release-active-hot-cue-key();
+        if root.panel-open {
+            if !root.settings-open && !root.menu-info-open { keyboard-scope.focus(); }
+        } else {
+            menu-bar.focus-back();
+        }
+    }
+    private property <bool> shortcuts-blocked: root.dialog-open || root.panel-open
         || root.controller-editor-open || root.controller-search-focused || root.crate-delete-pending
         || root.import-review-open || root.tempo-comparison.open || root.metadata-diagnosis.open
         || root.gig-planning-open || root.clip-check-open || root.local-keys-open || root.chord-pair-open
-        || root.samp-preview-open || root.sampler-open || root.fx-open || root.monitor-open
-        || root.audio-device-open || root.usb-finder-open;
+        || root.samp-preview-open;
 
     pure function menu-available(action: MenuAction) -> bool {
-        if root.settings-open || root.menu-info-open { return false; }
+        if root.panel-open || root.dialog-open { return false; }
         if action == MenuAction.new-crate || action == MenuAction.smart-crate {
             return root.library-ready && !root.crate-editor-open && !root.crate-delete-pending && !root.import-review-open;
         }
@@ -432,7 +433,7 @@ export component AppWindow inherits Window {
     callback controller-cancel-load-gesture();
     in-out property <bool> controller-browser-crates;
     out property <bool> controller-editor-open: root.crate-editor-open || root.cover-label-editor.open || root.left-grid-editing || root.right-grid-editing || root.left-cue-editing || root.right-cue-editing || left-deck.loop-name-focused || right-deck.loop-name-focused;
-    out property <bool> controller-search-focused: track-library.search-focused || track-library.import-text-focused || track-library.diagnosis-text-focused || track-library.gig-text-focused || track-library.local-key-text-focused || track-library.chord-pair-text-focused || root.cue-trim-visible;
+    out property <bool> controller-search-focused: track-library.search-focused || review.text-focused || track-library.diagnosis-text-focused || track-library.gig-text-focused || track-library.local-key-text-focused || track-library.chord-pair-text-focused || root.cue-trim-visible;
     callback focus-library-tracks();
     focus-library-tracks => { track-library.focus-tracks(); }
     callback reveal-library-row(int);
@@ -1121,6 +1122,19 @@ export component AppWindow inherits Window {
                 return reject;
             }
             if event.text == Key.Escape && root.samp-preview-open { root.close-sample-browser(); return accept; }
+            if root.panel-open {
+                if event.text != Key.Escape { return reject; }
+                if root.import-review-open { root.cancel-import-review(); }
+                else if root.crate-editor-open || root.crate-delete-pending { root.cancel-crate-dialog(); }
+                else if root.columns-open { root.columns-open = false; }
+                else if root.settings-open { root.close-settings(); }
+                else if root.fx-open { root.fx-tap-cancel(0); root.fx-tap-cancel(1); root.fx-open = false; }
+                else if root.sampler-open { root.sampler-open = false; }
+                else if root.monitor-open { root.monitor-open = false; }
+                else if root.audio-device-open { root.audio-device-open = false; }
+                else if root.usb-finder-open { root.usb-finder-open = false; }
+                return accept;
+            }
             if event.text == Key.Escape && root.cue-trim-visible { root.close-cue-trim(); root.focus-library-tracks(); return accept; }
             if event.text == Key.Escape && root.chord-pair-open { root.close-chord-pair(); root.focus-library-tracks(); return accept; }
             if event.text == Key.Escape && root.local-keys-open { root.close-local-keys(); root.focus-library-tracks(); return accept; }
@@ -1137,12 +1151,8 @@ export component AppWindow inherits Window {
         }
         focus-lost(reason) => { root.release-active-hot-cue-key(); }
         key-pressed(event) => {
-            if root.dialog-open || root.menu-info-open { return reject; }
-            if root.settings-open {
-                if event.text == Key.Escape { root.close-settings(); return accept; }
-                return reject;
-            }
-            if root.cover-label-editor.open || track-library.import-text-focused || track-library.diagnosis-text-focused || track-library.gig-text-focused || track-library.local-key-text-focused || track-library.chord-pair-text-focused || root.cue-trim-visible { return reject; }
+            if root.dialog-open || root.panel-open { return reject; }
+            if root.cover-label-editor.open || review.text-focused || track-library.diagnosis-text-focused || track-library.gig-text-focused || track-library.local-key-text-focused || track-library.chord-pair-text-focused || root.cue-trim-visible { return reject; }
             if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
                 return reject;
             }
@@ -1173,7 +1183,7 @@ export component AppWindow inherits Window {
             return accept;
         }
     VerticalLayout {
-        visible: !root.settings-open && !root.menu-info-open;
+        visible: !root.panel-open;
         padding: 8px; spacing: 4px;
         HorizontalLayout {
             height: 32px; spacing: 14px;
@@ -1595,12 +1605,8 @@ Rectangle {
                     selected-smart: root.selected-crate-smart;
                     open-crate-order => { root.open-crate-order(); }
                     target-index <=> root.target-crate-index;
-                    editor-open: root.crate-editor-open; delete-pending: root.crate-delete-pending;
-                    dialog-title: root.crate-dialog-title; editor-smart: root.crate-editor-smart;
-                    edit-name <=> root.crate-edit-name; edit-smart-query <=> root.crate-edit-smart-query;
                     select-crate(id) => { root.select-crate(id); } target-changed(index) => { root.target-crate(index); }
                     new-crate => { root.new-crate(); } new-smart-crate => { root.new-smart-crate(); } new-subcrate => { root.new-subcrate(); } rename-crate => { root.rename-crate(); } delete-crate => { root.delete-crate(); }
-                    save-name => { root.save-crate-name(); } cancel-dialog => { root.cancel-crate-dialog(); } confirm-delete => { root.confirm-delete-crate(); }
                     add-track => { root.add-to-crate(); } remove-track => { root.remove-from-crate(); }
                 }
         track-library := TrackLibrary {
@@ -1612,16 +1618,9 @@ Rectangle {
             drop-on-deck(deck, data) => { root.drop-track(deck, data); }
             import-itunes => { root.show-itunes(); }
             import-review-open: root.import-review-open;
-            import-review-checking: root.import-review-checking;
-            import-review-rows: root.import-review-rows;
-            import-review-status: root.import-review-status;
-            toggle-import-review(index) => { root.toggle-import-review(index); }
-            apply-import-review => { root.apply-import-review(); }
-            rescan-import-review => { root.rescan-import-review(); }
-            cancel-import-review => { root.cancel-import-review(); }
-            columns: root.table-columns; all-columns: root.all-table-columns; table-width: root.table-width;
+            columns: root.table-columns; table-width: root.table-width;
             cover-overlay-enabled: root.cover-overlay-enabled;
-            toggle-cover-overlay => { root.toggle-cover-overlay(); }
+            open-columns => { root.columns-open = true; }
             cover-label-editor <=> root.cover-label-editor;
             open-cover-labels => { root.open-cover-labels(); }
             save-cover-labels(id, key, energy) => { root.save-cover-labels(id, key, energy); }
@@ -1633,8 +1632,7 @@ Rectangle {
             stop-reference => { root.stop-reference(); }
             reset-confirmed-key(id) => { root.reset-confirmed-key(id); }
             table-scroll-x <=> root.table-scroll-x;
-            sort-field: root.table-sort-field; sort-descending: root.table-sort-descending; columns-enabled: root.table-columns-enabled;
-            change-column(id, action) => { root.change-table-column(id, action); }
+            sort-field: root.table-sort-field; sort-descending: root.table-sort-descending;
             analysis-title: root.analysis-title; analysis-summary: root.analysis-summary; analysis-waveform: root.analysis-waveform;
             layer-percussion: root.layer-percussion; layer-tonal: root.layer-tonal;
             layer-status: root.layer-status; split-waveform <=> root.split-waveform;
@@ -1746,7 +1744,7 @@ Rectangle {
         y: modern-view.absolute-position.y - root.absolute-position.y;
         width: modern-view.width;
         height: modern-view.height;
-        enabled: !root.settings-open && !root.menu-info-open && root.view-mode != LayoutMode.Classic;
+        enabled: !root.panel-open && root.view-mode != LayoutMode.Classic;
         pure function deck-at(position: Point) -> int {
             return root.external-drop-target((self.absolute-position.x + position.x) / 1px,
                 (self.absolute-position.y + position.y) / 1px);
@@ -1761,8 +1759,10 @@ Rectangle {
             return deck >= 0 && root.drop-track(deck, event.data) ? DragAction.copy : DragAction.none;
         }
     }
+    if root.panel-open : Rectangle { background: DjTheme.app-bg; TouchArea {} }
     settings-frame := SettingsFrame {
-        width: parent.width; height: parent.height; visible: root.settings-open;
+        width: min(parent.width, 1040px); height: min(parent.height, 700px);
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; visible: root.settings-open;
         tab: root.settings-tab;
         language-index: root.language-index;
         choose-language(index) => { root.choose-language(index); }
@@ -1846,7 +1846,8 @@ Rectangle {
         }
     }
     if root.audio-device-open && !root.usb-finder-open : Rectangle {
-        x:16px;y:root.settings-open ? 160px : 60px;width:parent.width - 32px;height:250px;background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
+        width: min(parent.width, settings-frame.width - 32px); height: min(parent.height, 250px);
+        x: (parent.width - self.width)/2; y: root.settings-open ? settings-frame.y + 160px : (parent.height - self.height)/2;background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
         accessible-role:groupbox;accessible-label:@tr("Audio device settings panel");
         VerticalLayout {
             padding:10px;spacing:8px;
@@ -1864,7 +1865,8 @@ Rectangle {
         }
     }
     if root.usb-finder-open : Rectangle {
-        x:16px; y:root.settings-open ? 160px : 60px; width:parent.width - 32px; height:min(360px, parent.height - 90px);
+        width: min(parent.width, settings-frame.width - 32px); height: min(parent.height, 360px);
+        x: (parent.width - self.width)/2; y: root.settings-open ? settings-frame.y + 160px : (parent.height - self.height)/2;
         background:DjTheme.panel-dark; border-width:1px; border-color:#53657d;
         accessible-role:groupbox; accessible-label:@tr("USB device finder panel");
         TouchArea { }
@@ -1929,7 +1931,8 @@ Rectangle {
         }
     }
     if root.monitor-open : Rectangle {
-        x:16px;y:root.settings-open ? 160px : 60px;width:parent.width - 32px;height:270px;
+        width: min(parent.width, settings-frame.width - 32px); height: min(parent.height, 270px);
+        x: (parent.width - self.width)/2; y: root.settings-open ? settings-frame.y + 160px : (parent.height - self.height)/2;
         background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
         accessible-role:groupbox;accessible-label:@tr("Headphone monitor panel");
         VerticalLayout {
@@ -1953,7 +1956,7 @@ Rectangle {
         }
     }
     if root.sampler-open : Rectangle {
-        x:16px;y:60px;width:parent.width - 32px;height:340px;
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: min(1040px, parent.width); height: min(340px, parent.height);
         background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
         accessible-role:groupbox;accessible-label:@tr("Four-slot sampler");
         if root.samp-preview-open : SampleBrowserPanel {
@@ -1985,7 +1988,7 @@ Rectangle {
         }
     }
     if root.fx-open : Rectangle {
-        x:16px;y:60px;width:parent.width - 32px;height:480px;
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: min(1040px, parent.width); height: min(480px, parent.height);
         background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
         accessible-role:groupbox;accessible-label:@tr("Delay effects panel");
         VerticalLayout {
@@ -1998,7 +2001,59 @@ Rectangle {
             }
         }
         }
+    if root.crate-editor-open || root.crate-delete-pending : Rectangle {
+        width: min(460px, parent.width); height: min(230px, parent.height);
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        background: #202020;
+        VerticalLayout { padding: 8px; spacing: 6px;
+            Text { text: MessageText.display(root.crate-dialog-title); font-size: 11px; color: #eeeeee; wrap: word-wrap; }
+            if root.crate-editor-open : LineEdit { height: 24px; text <=> root.crate-edit-name; accessible-label: @tr("Crate name"); enabled: !root.loading && !root.library-busy && root.audio-enabled; accepted => { root.save-crate-name(); } }
+            if root.crate-editor-open && root.crate-editor-smart : LineEdit { height: 24px; text <=> root.crate-edit-smart-query; accessible-label: @tr("Smart crate query"); placeholder-text: @tr("Match title, artist, album or path"); enabled: !root.loading && !root.library-busy && root.audio-enabled; accepted => { root.save-crate-name(); } }
+            if root.crate-delete-pending : Text { text: @tr("This crate's memberships are removed. Direct subcrates move up one level; tracks stay in the library."); font-size: 11px; color: #bbbbbb; wrap: word-wrap; }
+            if root.crate-editor-open : Button { text: @tr("Save"); accessible-label: @tr("Save crate name"); enabled: !root.loading && !root.library-busy && root.audio-enabled; clicked => { root.save-crate-name(); } }
+            if root.crate-delete-pending : Button { text: @tr("Confirm delete"); accessible-label: @tr("Confirm crate deletion"); enabled: !root.loading && !root.library-busy && root.audio-enabled; clicked => { root.confirm-delete-crate(); } }
+            Button { text: @tr("Cancel"); accessible-label: @tr("Cancel crate dialog"); clicked => { root.cancel-crate-dialog(); } }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+        if root.columns-open && !root.import-review-open : Rectangle {
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: min(460px, parent.width); height: min(340px, parent.height);
+            background: #222222; border-width: 1px; border-color: #aaaaaa;
+            VerticalLayout {
+                padding: 6px; spacing: 3px;
+                HorizontalLayout {
+                    Text { text: @tr("Columns · visibility and order"); color: #eeeeee; font-size: 11px; }
+                    Button { text: @tr("Close"); accessible-label: @tr("Close track columns"); clicked => { root.columns-open = false; } }
+                }
+                CheckBox {
+                    text: @tr("Show key and energy on covers"); accessible-label: @tr("Show key and energy on covers");
+                    checked: root.cover-overlay-enabled; enabled: root.table-columns-enabled;
+                    toggled => { root.toggle-cover-overlay(); }
+                }
+                ListView {
+                    accessible-label: @tr("Track column preferences");
+                    for column[index] in root.all-table-columns : HorizontalLayout {
+                        height: 24px;
+                        CheckBox { text: MessageText.display(column.title); checked: column.visible; enabled: root.table-columns-enabled; accessible-label: @tr("Show column ") + column.sort-label; toggled => { root.change-table-column(column.id, 0); } }
+                        Button { text: "←"; accessible-label: @tr("Move column ") + column.sort-label + @tr(" left"); enabled: root.table-columns-enabled && index > 0; clicked => { root.change-table-column(column.id, -1); } }
+                        Button { text: "→"; accessible-label: @tr("Move column ") + column.sort-label + @tr(" right"); enabled: root.table-columns-enabled && index < root.all-table-columns.length - 1; clicked => { root.change-table-column(column.id, 1); } }
+                }
+            }
+        }
+    }
+    review := ImportReviewPanel {
+        width: min(parent.width, 860px); height: min(parent.height, 580px);
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        active: root.import-review-open; checking: root.import-review-checking;
+        rows: root.import-review-rows; status: root.import-review-status;
+        toggle-file(index) => { root.toggle-import-review(index); }
+        apply-review => { root.apply-import-review(); }
+        cancel-review => { root.cancel-import-review(); }
+        rescan => { root.rescan-import-review(); }
+    }
     info-view := Rectangle {
+        width: min(parent.width, 900px); height: min(parent.height, root.menu-info == MenuAction.about ? 200px : (root.menu-info == MenuAction.shortcuts ? 1360px : 600px));
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
         visible: root.menu-info-open;
         background: DjTheme.panel-dark;
         accessible-role: groupbox;

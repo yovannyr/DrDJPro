@@ -55,18 +55,26 @@ fn auto_sharing_label_click_and_space_only_change_the_unsaved_draft() {
 
     i_slint_backend_testing::init_no_event_loop();
     let ui = AppWindow::new().unwrap();
+    ui.show().unwrap();
     let (session, requests, events) = setup(&ui);
     events.send(event(0, vec![], true)).unwrap();
     tick(&session.state);
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    let label = ElementHandle::find_by_element_id(&view, "CrashReportsWindow::auto-label")
+    slint::platform::update_timers_and_animations();
+    let label = ElementHandle::find_by_element_id(&view, "CrashReportsPanel::auto-label")
         .next()
         .unwrap();
     let click_label = || {
         let origin = label.absolute_position();
         let size = label.size();
         assert!(
-            origin.x < 70.,
+            origin.x
+                - ElementHandle::find_by_element_id(&view, "CrashReportsPanel::auto-sharing")
+                    .next()
+                    .unwrap()
+                    .absolute_position()
+                    .x
+                < 70.,
             "Label must stay next to the checkbox: {origin:?}"
         );
         assert!(size.width > 100. && size.height > 0.);
@@ -81,21 +89,21 @@ fn auto_sharing_label_click_and_space_only_change_the_unsaved_draft() {
             button: PointerEventButton::Left,
         });
     };
-    assert!(!view.get_automatic());
+    assert!(!view.crash_reports_dialog().get_automatic());
     click_label();
-    assert!(view.get_automatic());
+    assert!(view.crash_reports_dialog().get_automatic());
     view.window()
         .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
     view.window()
         .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
-    assert!(!view.get_automatic());
-    view.set_busy(true);
+    assert!(!view.crash_reports_dialog().get_automatic());
+    view.crash_reports_dialog().set_busy(true);
     click_label();
-    assert!(!view.get_automatic());
-    view.set_busy(false);
-    view.set_available(false);
+    assert!(!view.crash_reports_dialog().get_automatic());
+    view.crash_reports_dialog().set_busy(false);
+    view.crash_reports_dialog().set_available(false);
     click_label();
-    assert!(!view.get_automatic());
+    assert!(!view.crash_reports_dialog().get_automatic());
     assert!(requests.try_recv().is_err());
 }
 
@@ -118,13 +126,22 @@ fn pending_post_crash_prompt_close_and_selected_consent_are_explicit() {
         .unwrap();
     tick(&session.state);
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    assert!(view.window().is_visible());
-    assert!(view.get_post_crash());
-    assert_eq!(view.get_rows().row_count(), 2);
-    assert!(view.get_details().contains("frame.rs:42"));
+    assert!(view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
+    assert!(view.crash_reports_dialog().get_post_crash());
+    assert_eq!(view.crash_reports_dialog().get_rows().row_count(), 2);
+    assert!(view
+        .crash_reports_dialog()
+        .get_details()
+        .contains("frame.rs:42"));
     assert!(requests.try_recv().is_err());
-    view.invoke_dismiss();
-    assert!(!view.window().is_visible());
+    view.crash_reports_dialog().invoke_dismiss();
+    assert!(!view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
     assert!(requests.try_recv().is_err()); // Closing is neither opt-in nor decline.
     ui.invoke_show_crash_reports();
     let refresh = requests.try_recv().unwrap();
@@ -139,12 +156,12 @@ fn pending_post_crash_prompt_close_and_selected_consent_are_explicit() {
         ))
         .unwrap();
     tick(&session.state);
-    view.set_selected_row(1);
-    view.invoke_selected();
-    view.invoke_keep_local();
+    view.crash_reports_dialog().set_selected_row(1);
+    view.crash_reports_dialog().invoke_selected();
+    view.crash_reports_dialog().invoke_keep_local();
     let keep = requests.try_recv().unwrap();
     assert!(matches!(keep.action, Action::KeepLocal(ref id) if id == "second"));
-    view.invoke_send_selected();
+    view.crash_reports_dialog().invoke_send_selected();
     assert!(requests.try_recv().is_err()); // Pending filesystem command blocks reentry.
     events
         .send(event(
@@ -157,11 +174,12 @@ fn pending_post_crash_prompt_close_and_selected_consent_are_explicit() {
         ))
         .unwrap();
     tick(&session.state);
-    view.set_endpoint("https://unsaved.invalid/reports".into());
-    view.invoke_send_selected();
+    view.crash_reports_dialog()
+        .set_endpoint("https://unsaved.invalid/reports".into());
+    view.crash_reports_dialog().invoke_send_selected();
     let send = requests.try_recv().unwrap();
     assert_eq!(
-        view.get_saved_destination(),
+        view.crash_reports_dialog().get_saved_destination(),
         "https://example.invalid/reports"
     );
     assert!(
@@ -170,10 +188,16 @@ fn pending_post_crash_prompt_close_and_selected_consent_are_explicit() {
     assert!(ui.get_left_playing());
     assert_eq!(ui.get_left_position(), 42.);
     session.shutdown();
-    assert!(!view.window().is_visible());
+    assert!(!view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
     assert!(session.state.borrow().worker.is_none());
     ui.invoke_show_crash_reports();
-    assert!(!view.window().is_visible());
+    assert!(!view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
 }
 
 #[test]
@@ -193,20 +217,21 @@ fn settings_are_explicit_selection_uses_ids_and_stale_replies_do_not_unlock() {
         .unwrap();
     tick(&session.state);
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    view.set_selected_row(1);
-    view.invoke_selected();
-    view.set_endpoint("https://saved.invalid/new".into());
-    view.set_automatic(true);
+    view.crash_reports_dialog().set_selected_row(1);
+    view.crash_reports_dialog().invoke_selected();
+    view.crash_reports_dialog()
+        .set_endpoint("https://saved.invalid/new".into());
+    view.crash_reports_dialog().set_automatic(true);
     assert!(requests.try_recv().is_err());
-    view.invoke_save_settings();
+    view.crash_reports_dialog().invoke_save_settings();
     let save = requests.try_recv().unwrap();
     assert!(
         matches!(save.action, Action::Save(ref s) if s.auto_submit && s.server_url == "https://saved.invalid/new")
     );
     events.send(event(99, vec![], false)).unwrap();
     tick(&session.state);
-    assert!(view.get_busy());
-    assert_eq!(view.get_rows().row_count(), 2);
+    assert!(view.crash_reports_dialog().get_busy());
+    assert_eq!(view.crash_reports_dialog().get_rows().row_count(), 2);
     let mut reply = event(
         save.id,
         vec![
@@ -219,13 +244,13 @@ fn settings_are_explicit_selection_uses_ids_and_stale_replies_do_not_unlock() {
     reply.snapshot.as_mut().unwrap().settings.auto_submit = true;
     events.send(reply).unwrap();
     tick(&session.state);
-    assert!(!view.get_busy());
-    assert_eq!(view.get_selected_row(), 0);
-    assert!(view.get_selected_submitted());
-    view.invoke_send_selected();
-    view.invoke_keep_local();
+    assert!(!view.crash_reports_dialog().get_busy());
+    assert_eq!(view.crash_reports_dialog().get_selected_row(), 0);
+    assert!(view.crash_reports_dialog().get_selected_submitted());
+    view.crash_reports_dialog().invoke_send_selected();
+    view.crash_reports_dialog().invoke_keep_local();
     assert!(requests.try_recv().is_err());
-    view.invoke_delete_selected();
+    view.crash_reports_dialog().invoke_delete_selected();
     assert!(matches!(requests.try_recv().unwrap().action, Action::Delete(ref id) if id == "b"));
 }
 
@@ -246,14 +271,25 @@ fn changed_destination_prompts_for_consent_with_auto_sharing_enabled() {
     events.send(startup).unwrap();
     tick(&session.state);
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    assert!(view.window().is_visible());
-    assert!(view.get_post_crash());
-    assert_eq!(view.get_selected_row(), 1);
+    assert!(view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
+    assert!(view.crash_reports_dialog().get_post_crash());
+    assert_eq!(view.crash_reports_dialog().get_selected_row(), 1);
     assert_eq!(
-        view.get_rows().row_data(1).unwrap().state.as_str(),
+        view.crash_reports_dialog()
+            .get_rows()
+            .row_data(1)
+            .unwrap()
+            .state
+            .as_str(),
         "Renew consent"
     );
-    assert!(view.get_details().contains("saved destination"));
+    assert!(view
+        .crash_reports_dialog()
+        .get_details()
+        .contains("saved destination"));
     assert!(requests.try_recv().is_err());
 }
 
@@ -281,12 +317,18 @@ fn store_refresh_failure_preserves_known_delivery_and_disables_mutations() {
         .unwrap();
     tick(&session.state);
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    assert!(view.get_delivery_status().contains("Server-confirmed: 1"));
-    assert!(!view.get_status().contains("no data was sent"));
-    assert!(!view.get_available());
-    view.invoke_delete_selected();
+    assert!(view
+        .crash_reports_dialog()
+        .get_delivery_status()
+        .contains("Server-confirmed: 1"));
+    assert!(!view
+        .crash_reports_dialog()
+        .get_status()
+        .contains("no data was sent"));
+    assert!(!view.crash_reports_dialog().get_available());
+    view.crash_reports_dialog().invoke_delete_selected();
     assert!(requests.try_recv().is_err());
-    view.invoke_refresh();
+    view.crash_reports_dialog().invoke_refresh();
     assert!(matches!(
         requests.try_recv().unwrap().action,
         Action::Refresh(_)
@@ -306,12 +348,18 @@ fn unavailable_startup_keeps_manager_accessible_without_sharing() {
     );
     ui.invoke_show_crash_reports();
     let view = session.state.borrow().view.as_ref().unwrap().clone_strong();
-    assert!(!view.get_available());
-    assert!(!view.get_busy());
-    assert!(view.get_capture_notice().contains("unavailable"));
-    view.invoke_send_selected();
-    view.invoke_save_settings();
-    view.invoke_retry();
+    assert!(!view.crash_reports_dialog().get_available());
+    assert!(!view.crash_reports_dialog().get_busy());
+    assert!(view
+        .crash_reports_dialog()
+        .get_capture_notice()
+        .contains("unavailable"));
+    view.crash_reports_dialog().invoke_send_selected();
+    view.crash_reports_dialog().invoke_save_settings();
+    view.crash_reports_dialog().invoke_retry();
     ui.invoke_close_crash_reports();
-    assert!(!view.window().is_visible());
+    assert!(!view
+        .get_dialog_stack()
+        .iter()
+        .any(|page| page == crate::DialogPage::CrashReports));
 }

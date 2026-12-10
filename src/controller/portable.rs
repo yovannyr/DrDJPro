@@ -3,7 +3,6 @@ use crate::{
     cancellation::Cancellation,
     library_store::portable::Sets,
     portable_set::{self, Preview, Source},
-    PackageWindow,
 };
 use std::collections::HashSet;
 
@@ -41,7 +40,7 @@ enum ResultView {
 }
 #[derive(Default)]
 pub(super) struct State {
-    window: Option<PackageWindow>,
+    window: Option<AppWindow>,
     sources: Vec<Source>,
     preview: Option<Preview>,
     task: Lane<ResultView>,
@@ -77,33 +76,35 @@ impl State {
         let Some(v) = &self.window else {
             return;
         };
-        v.set_busy(self.busy);
-        v.set_imported(self.preview.is_some());
+        v.package_dialog().set_busy(self.busy);
+        v.package_dialog().set_imported(self.preview.is_some());
         if let Some(p) = &self.preview {
-            v.set_rows(items(p.set.manifest.entries.iter().zip(&p.issues).map(
-                |(e, status)| {
-                    format!(
-                        "{}   {} · {} cues · {}–{} s · {status}",
-                        e.entry,
-                        e.title,
-                        e.cues.len(),
-                        seconds(e.in_ns),
-                        e.out_ns.map(seconds).unwrap_or_else(|| "end".into())
-                    )
-                },
-            )));
+            v.package_dialog()
+                .set_rows(items(p.set.manifest.entries.iter().zip(&p.issues).map(
+                    |(e, status)| {
+                        format!(
+                            "{}   {} · {} cues · {}–{} s · {status}",
+                            e.entry,
+                            e.title,
+                            e.cues.len(),
+                            seconds(e.in_ns),
+                            e.out_ns.map(seconds).unwrap_or_else(|| "end".into())
+                        )
+                    },
+                )));
         } else {
-            v.set_rows(items(self.sources.iter().enumerate().map(|(i, s)| {
-                format!(
-                    "{}   {} · {} cues · {}–{} s{}",
-                    i + 1,
-                    s.title,
-                    s.cues.len(),
-                    seconds(s.in_ns),
-                    s.out_ns.map(seconds).unwrap_or_else(|| "end".into()),
-                    if s.attach { " · include clip" } else { "" }
-                )
-            })));
+            v.package_dialog()
+                .set_rows(items(self.sources.iter().enumerate().map(|(i, s)| {
+                    format!(
+                        "{}   {} · {} cues · {}–{} s{}",
+                        i + 1,
+                        s.title,
+                        s.cues.len(),
+                        seconds(s.in_ns),
+                        s.out_ns.map(seconds).unwrap_or_else(|| "end".into()),
+                        if s.attach { " · include clip" } else { "" }
+                    )
+                })));
         }
     }
     fn submit(
@@ -113,8 +114,8 @@ impl State {
         self.busy = true;
         self.task.submit(Box::new(work));
         if let Some(v) = &self.window {
-            v.set_busy(true);
-            v.set_status("Working…".into());
+            v.package_dialog().set_busy(true);
+            v.package_dialog().set_status("Working…".into());
         }
     }
 }
@@ -123,37 +124,39 @@ impl AudioController {
         let mut state = self.package.replace(State::default());
         state.task.cancel();
         if let Some(window) = state.window.take() {
-            let _ = window.hide();
+            window.close_dialog(crate::DialogPage::Package);
         }
     }
     pub(super) fn open_package(self: &Rc<Self>) -> Result<(), String> {
         if let Some(v) = &self.package.borrow().window {
-            return v.show().map_err(|e| e.to_string());
+            v.open_dialog(crate::DialogPage::Package);
+            return Ok(());
         }
-        let v = PackageWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&v);
+        let v = self.ui.upgrade().ok_or("Main window closed.")?;
+
         let weak = Rc::downgrade(self);
-        v.on_action(move |n| {
+        v.package_dialog().on_action(move |n| {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.package_action(n) {
                     if let Some(v) = &c.package.borrow().window {
-                        v.set_status(e.into());
+                        v.package_dialog().set_status(e.into());
                     }
                 }
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_select_entry(move |i| {
+        v.package_dialog().on_select_entry(move |i| {
             if let Some(c) = weak.upgrade() {
                 let p = c.package.borrow();
                 if let (Some(v), Some(s)) = (&p.window, p.sources.get(i as usize)) {
-                    v.set_entry_start(seconds(s.in_ns).into());
-                    v.set_entry_end(s.out_ns.map(seconds).unwrap_or_default().into());
+                    v.package_dialog().set_entry_start(seconds(s.in_ns).into());
+                    v.package_dialog()
+                        .set_entry_end(s.out_ns.map(seconds).unwrap_or_default().into());
                 }
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_recalled(move |name| {
+        v.package_dialog().on_recalled(move |name| {
             if let Some(c) = weak.upgrade() {
                 let store = c.package_store();
                 let mut p = c.package.borrow_mut();
@@ -182,13 +185,12 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        v.window().on_close_requested(move || {
+        v.package_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
-                *c.package.borrow_mut() = State::default();
+                c.close_package();
             }
-            slint::CloseRequestResponse::HideWindow
         });
-        v.show().map_err(|e| e.to_string())?;
+        v.open_dialog(crate::DialogPage::Package);
         let mut state = self.package.borrow_mut();
         state.window = Some(v);
         state.generation = self.library_generation.get();
@@ -215,21 +217,22 @@ impl AudioController {
         if n == 13 {
             state.task.cancel();
             state.busy = false;
-            v.set_busy(false);
-            v.set_status("Cancellation requested.".into());
+            v.package_dialog().set_busy(false);
+            v.package_dialog()
+                .set_status("Cancellation requested.".into());
             return Ok(());
         }
         if state.busy {
             return Ok(());
         }
-        let index = usize::try_from(v.get_selected()).ok();
-        let name = v.get_set_name().to_string();
+        let index = usize::try_from(v.package_dialog().get_selected()).ok();
+        let name = v.package_dialog().get_set_name().to_string();
         match n {
             0 => {
                 state.sources.clear();
                 state.preview = None;
-                v.set_selected(-1);
-                v.set_status(
+                v.package_dialog().set_selected(-1);
+                v.package_dialog().set_status(
                     "Choose tracks in the library. Repeated entries retain their positions.".into(),
                 );
             }
@@ -252,7 +255,7 @@ impl AudioController {
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 state.sources.extend(sources);
-                v.set_status("Set draft updated.".into());
+                v.package_dialog().set_status("Set draft updated.".into());
             }
             17 => {
                 let lib = self.library.borrow();
@@ -296,7 +299,7 @@ impl AudioController {
                 match n {
                     3 => {
                         state.sources.remove(i);
-                        v.set_selected(-1);
+                        v.package_dialog().set_selected(-1);
                     }
                     4 => {
                         let s = &mut state.sources[i];
@@ -310,11 +313,11 @@ impl AudioController {
                             }
                             Ok((v * 1e9).round() as u64)
                         };
-                        let start = read(&v.get_entry_start())?;
-                        let end = if v.get_entry_end().trim().is_empty() {
+                        let start = read(&v.package_dialog().get_entry_start())?;
+                        let end = if v.package_dialog().get_entry_end().trim().is_empty() {
                             None
                         } else {
-                            Some(read(&v.get_entry_end())?)
+                            Some(read(&v.package_dialog().get_entry_end())?)
                         };
                         if end.is_some_and(|end| end <= start) {
                             return Err("End must follow start.".into());
@@ -326,10 +329,11 @@ impl AudioController {
             }
             6 | 7 => {
                 let sources = state.sources.clone();
-                let all = v.get_playable();
+                let all = v.package_dialog().get_playable();
                 if sources.is_empty() {
                     return Err("Add at least one track.".into());
                 }
+                let dialog = v.file_dialog();
                 state.submit(move |cancel| {
                     if n == 6 {
                         let (mut total, mut seen) = (0u64, HashSet::new());
@@ -347,7 +351,7 @@ impl AudioController {
                             total as f64 / 1048576.
                         )));
                     }
-                    let target = rfd::FileDialog::new()
+                    let target = dialog
                         .set_title(crate::message_text::native("Name a new package folder"))
                         .set_file_name("DJ Set.drdjpackage")
                         .save_file()
@@ -361,8 +365,9 @@ impl AudioController {
             }
             8 => {
                 let store = self.package_store()?;
-                state.inspect_manifest(store, || {
-                    rfd::FileDialog::new()
+                let dialog = v.file_dialog();
+                state.inspect_manifest(store, move || {
+                    dialog
                         .set_title(crate::message_text::native("Open set manifest"))
                         .add_filter(crate::message_text::native("Set manifest"), &["json"])
                         .pick_file()
@@ -371,6 +376,7 @@ impl AudioController {
             9..=12 | 14 => {
                 let p = state.preview.as_ref().ok_or("Open a set first.")?.clone();
                 let store = self.package_store()?;
+                let dialog = v.file_dialog();
                 state.submit(move |c| {
                     let mut p = p;
                     if n == 10 {
@@ -387,7 +393,7 @@ impl AudioController {
                         .filter(|i| *i < p.set.manifest.entries.len())
                         .ok_or("Choose an entry.")?;
                     if n == 9 {
-                        let path = rfd::FileDialog::new()
+                        let path = dialog
                             .set_title(crate::message_text::native(
                                 "Choose matching local recording",
                             ))
@@ -439,8 +445,9 @@ impl AudioController {
             p.sources.clear();
             p.preview = None;
             p.generation = self.library_generation.get();
-            v.set_saved(ModelRc::default());
-            v.set_status("Library changed. Reopen the package.".into());
+            v.package_dialog().set_saved(ModelRc::default());
+            v.package_dialog()
+                .set_status("Library changed. Reopen the package.".into());
             p.refresh();
         }
         let Some(result) = p.task.poll() else {
@@ -448,18 +455,21 @@ impl AudioController {
         };
         p.busy = false;
         match result {
-            Err(e) => v.set_status(e.into()),
-            Ok(ResultView::Message(s)) => v.set_status(s.into()),
+            Err(e) => v.package_dialog().set_status(e.into()),
+            Ok(ResultView::Message(s)) => v.package_dialog().set_status(s.into()),
             Ok(ResultView::Crate(entries)) => {
                 p.sources.extend(entries);
-                v.set_status("Crate added in set order.".into());
+                v.package_dialog()
+                    .set_status("Crate added in set order.".into());
             }
-            Ok(ResultView::Names(names)) => v.set_saved(items(names.into_iter())),
+            Ok(ResultView::Names(names)) => v.package_dialog().set_saved(items(names.into_iter())),
             Ok(ResultView::Preview(preview)) => {
-                v.set_set_name(preview.set.manifest.name.clone().into());
-                v.set_selected(-1);
+                v.package_dialog()
+                    .set_set_name(preview.set.manifest.name.clone().into());
+                v.package_dialog().set_selected(-1);
                 p.preview = Some(preview);
-                v.set_status("Review each mapping before saving to the catalog.".into());
+                v.package_dialog()
+                    .set_status("Review each mapping before saving to the catalog.".into());
             }
             Ok(ResultView::Load(path, cues, range, deck, replace)) => {
                 p.refresh();
@@ -469,7 +479,7 @@ impl AudioController {
                         || self.pending_import.borrow().is_some()
                         || self.engine.borrow().snapshot(deck).playing
                     {
-                        v.set_status(
+                        v.package_dialog().set_status(
                             "Wait for the current load and pause the destination deck.".into(),
                         );
                         return;
@@ -497,7 +507,7 @@ impl AudioController {
                         continue;
                     }
                     if let Err(e) = lib.set_hot_cue(&path, slot, Some(value)) {
-                        v.set_status(e.into());
+                        v.package_dialog().set_status(e.into());
                         return;
                     }
                     changed = true;
@@ -516,7 +526,7 @@ impl AudioController {
                         Some(range),
                     );
                 }
-                v.set_status(if conflicts{"Existing cue slots kept. Use Apply cue slots to explicitly replace conflicts."}else{"Entry prepared."}.into());
+                v.package_dialog().set_status(if conflicts{"Existing cue slots kept. Use Apply cue slots to explicitly replace conflicts."}else{"Entry prepared."}.into());
                 return;
             }
         }

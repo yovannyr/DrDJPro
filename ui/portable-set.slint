@@ -2,66 +2,78 @@ import { MessageText } from "message-text.slint";
 import { CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
-export component PackageWindow inherits Window {
-    title:@tr("Portable sets"); preferred-width:740px; preferred-height:520px; min-width:550px; min-height:390px;
+export global PackageDialog {
+    in-out property <string> set-name:@tr("My set");
+    in-out property <int> selected:-1;
+    in property <[string]> rows;
+    in property <[string]> saved;
+    in property <string> status;
+    in property <bool> imported;
+    in property <bool> busy;
+    in-out property <bool> playable:true;
+    in-out property <string> entry-start:"0";
+    in-out property <string> entry-end:"";
+    callback action(int);
+    callback recalled(string);
+    callback select-entry(int);
+    callback dismiss();
+}
+
+export component PackagePanel inherits Rectangle {
+
     background:DjTheme.app-bg;
-    in-out property <string> set-name:@tr("My set"); in-out property <int> selected:-1;
-    in property <[string]> rows; in property <[string]> saved; in property <string> status;
-    in property <bool> imported; in property <bool> busy; in-out property <bool> playable:true;
-    in-out property <string> entry-start:"0"; in-out property <string> entry-end:"";
-    callback action(int); callback recalled(string); callback select-entry(int);
     VerticalLayout { padding:12px; spacing:6px;
         HorizontalLayout {
             spacing:6px; Text {text:@tr("Set name"); color:DjTheme.text-primary;vertical-alignment:center;}
-            LineEdit { text <=> root.set-name; horizontal-stretch:1; accessible-label:@tr("Set name in catalog"); }
-            Button {text:@tr("New");enabled:!root.busy;clicked=>{root.action(0);}}
-            Button {text:@tr("Open package…");enabled:!root.busy;clicked=>{root.action(8);}}
+            LineEdit { text <=> PackageDialog.set-name; horizontal-stretch:1; accessible-label:@tr("Set name in catalog"); }
+            Button {text:@tr("New");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(0);}}
+            Button {text:@tr("Open package…");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(8);}}
         }
         HorizontalLayout {
-            spacing:6px; stored := ComboBox {model:root.saved; horizontal-stretch:1; accessible-label:@tr("Catalog sets");}
-            Button {text:@tr("Open saved set");enabled:root.saved.length>0 && !root.busy;clicked=>{root.recalled(stored.current-value);}}
-            Button {text:@tr("Refresh saved sets");enabled:!root.busy;clicked=>{root.action(15);}}
+            spacing:6px; stored := ComboBox {model:PackageDialog.saved; horizontal-stretch:1; accessible-label:@tr("Catalog sets");}
+            Button {text:@tr("Open saved set");enabled:PackageDialog.saved.length>0 && !PackageDialog.busy;clicked=>{PackageDialog.recalled(stored.current-value);}}
+            Button {text:@tr("Refresh saved sets");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(15);}}
         }
-        if !root.imported : HorizontalLayout {
-            spacing:5px; Button {text:@tr("Add selected track");enabled:!root.busy;clicked=>{root.action(1);}}
-            Button {text:@tr("Add prep queue");enabled:!root.busy;clicked=>{root.action(2);}}
-            Button {text:@tr("Add crate");enabled:!root.busy;clicked=>{root.action(17);}}
-            Button {text:@tr("Remove");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(3);}}
-            CheckBox {text:@tr("Playable set (all media)");checked <=> root.playable;}
+        if !PackageDialog.imported : HorizontalLayout {
+            spacing:5px; Button {text:@tr("Add selected track");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(1);}}
+            Button {text:@tr("Add prep queue");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(2);}}
+            Button {text:@tr("Add crate");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(17);}}
+            Button {text:@tr("Remove");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(3);}}
+            CheckBox {text:@tr("Playable set (all media)");checked <=> PackageDialog.playable;}
         }
         ListView {vertical-stretch:1;
-            for r[i] in root.rows: Rectangle {
-                height:33px; background:i==root.selected ? DjTheme.selection-bg : DjTheme.panel-bg;
+            for r[i] in PackageDialog.rows: Rectangle {
+                height:33px; background:i==PackageDialog.selected ? DjTheme.selection-bg : DjTheme.panel-bg;
                 Text {text:r;color:DjTheme.text-primary;vertical-alignment:center;overflow:elide;}
                 FocusScope {
-                    enabled:!root.busy; accessible-role:button; accessible-label:r;
-                    accessible-action-default => {root.selected=i;root.select-entry(i);}
+                    enabled:!PackageDialog.busy; accessible-role:button; accessible-label:r;
+                    accessible-action-default => {PackageDialog.selected=i;PackageDialog.select-entry(i);}
                     key-pressed(event) => {
-                        if event.text==Key.Return || event.text==Key.Space {root.selected=i;root.select-entry(i);return accept;}
+                        if event.text==Key.Return || event.text==Key.Space {PackageDialog.selected=i;PackageDialog.select-entry(i);return accept;}
                         return reject;
                     }
-                    TouchArea {clicked=>{parent.focus();root.selected=i;root.select-entry(i);}}
+                    TouchArea {clicked=>{parent.focus();PackageDialog.selected=i;PackageDialog.select-entry(i);}}
                 }
             }
         }
-        if !root.imported : HorizontalLayout {
-            spacing:4px; Button {text:@tr("Include / exclude clip");enabled:!root.playable && root.selected>=0 && !root.busy;clicked=>{root.action(4);}}
+        if !PackageDialog.imported : HorizontalLayout {
+            spacing:4px; Button {text:@tr("Include / exclude clip");enabled:!PackageDialog.playable && PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(4);}}
             Text { text:@tr("In (s)");color:DjTheme.text-secondary;vertical-alignment:center;}
-            LineEdit {text <=> root.entry-start; width:64px;accessible-label:@tr("Transition start seconds");}
+            LineEdit {text <=> PackageDialog.entry-start; width:64px;accessible-label:@tr("Transition start seconds");}
             Text { text:@tr("Out (s)");color:DjTheme.text-secondary;vertical-alignment:center;}
-            LineEdit {text <=> root.entry-end; width:64px;accessible-label:@tr("Transition end seconds");}
-            Button {text:@tr("Set marks");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(5);}}
+            LineEdit {text <=> PackageDialog.entry-end; width:64px;accessible-label:@tr("Transition end seconds");}
+            Button {text:@tr("Set marks");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(5);}}
         }
         HorizontalLayout {spacing:5px;
-            if !root.imported : Button {text:@tr("Measure size");enabled:!root.busy;clicked=>{root.action(6);}}
-            if !root.imported : Button {text:@tr("Export package…");enabled:!root.busy;clicked=>{root.action(7);}}
-            if root.imported : Button {text:@tr("Match file…");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(9);}}
-            if root.imported : Button {text:@tr("Save to catalog");enabled:!root.busy;clicked=>{root.action(10);}}
-            if root.imported : Button {text:@tr("Load A");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(11);}}
-            if root.imported : Button {text:@tr("Load B");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(12);}}
-            Button {text:@tr("Cancel operation");enabled:root.busy;clicked=>{root.action(13);}}
+            if !PackageDialog.imported : Button {text:@tr("Measure size");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(6);}}
+            if !PackageDialog.imported : Button {text:@tr("Export package…");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(7);}}
+            if PackageDialog.imported : Button {text:@tr("Match file…");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(9);}}
+            if PackageDialog.imported : Button {text:@tr("Save to catalog");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(10);}}
+            if PackageDialog.imported : Button {text:@tr("Load A");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(11);}}
+            if PackageDialog.imported : Button {text:@tr("Load B");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(12);}}
+            Button {text:@tr("Cancel operation");enabled:PackageDialog.busy;clicked=>{PackageDialog.action(13);}}
         }
-        if root.imported:Button {text:@tr("Apply this entry’s cue slots to the library track");enabled:root.selected>=0 && !root.busy;clicked=>{root.action(14);}}
-        Text {text:MessageText.display(root.status); color:DjTheme.text-primary; wrap:word-wrap;min-height:34px;}
+        if PackageDialog.imported:Button {text:@tr("Apply this entry’s cue slots to the library track");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(14);}}
+        Text {text:MessageText.display(PackageDialog.status); color:DjTheme.text-primary; wrap:word-wrap;}
     }
 }

@@ -108,7 +108,11 @@ fn m06_preview_and_explicit_save_use_independent_sqlite_catalogs() {
         finish_package(&c);
         let state = c.package.borrow();
         let view = state.window.as_ref().unwrap();
-        assert!(view.get_imported(), "{}", view.get_status());
+        assert!(
+            view.package_dialog().get_imported(),
+            "{}",
+            view.package_dialog().get_status()
+        );
         let preview = state.preview.as_ref().unwrap();
         assert_eq!(preview.set.paths, expected);
         assert!(preview.issues[2].contains("missing"));
@@ -123,14 +127,17 @@ fn m06_preview_and_explicit_save_use_independent_sqlite_catalogs() {
     assert!(sets.names().unwrap().is_empty());
     let first = review();
     assert!(sets.names().unwrap().is_empty());
-    first.set_set_name("Dismissed".into());
+    first.package_dialog().set_set_name("Dismissed".into());
     c.close_package();
     assert!(sets.names().unwrap().is_empty());
 
     let second = review();
-    second.invoke_action(10);
+    second.package_dialog().invoke_action(10);
     finish_package(&c);
-    assert_eq!(second.get_status(), "Set saved to this library.");
+    assert_eq!(
+        second.package_dialog().get_status(),
+        "Set saved to this library."
+    );
     assert_eq!(sets.names().unwrap(), ["Gig"]);
     c.close_package();
     c.open_package().unwrap();
@@ -145,12 +152,12 @@ fn m06_preview_and_explicit_save_use_independent_sqlite_catalogs() {
             Some(manifest)
         });
     c.poll_package();
-    repeated.invoke_action(13);
+    repeated.package_dialog().invoke_action(13);
     release.send(()).unwrap();
     // Refresh queues behind the cancelled reader and waits for its result to be discarded.
-    repeated.invoke_action(15);
+    repeated.package_dialog().invoke_action(15);
     finish_package(&c);
-    assert!(!repeated.get_imported());
+    assert!(!repeated.package_dialog().get_imported());
     assert_eq!(sets.names().unwrap(), ["Gig"]);
     drop(sets);
     c.close_library().unwrap();

@@ -4,7 +4,7 @@ use crate::{
     chord_timing::PairTiming,
     crate_order::{self, OrderTrack},
     playback::PreviewClip,
-    CrateOrderWindow, OrderAnchorRow,
+    OrderAnchorRow,
 };
 use std::collections::HashMap;
 
@@ -49,17 +49,18 @@ impl Source {
     fn track(&self, id: i32) -> &OrderTrack {
         &self.tracks[self.positions[&id]]
     }
-    fn show_anchors(&self, v: &CrateOrderWindow) {
-        v.set_anchors(ModelRc::new(VecModel::from(
-            self.tracks
-                .iter()
-                .enumerate()
-                .map(|(i, t)| OrderAnchorRow {
-                    title: format!("{}. {}", i + 1, t.name).into(),
-                    fixed: self.fixed[i],
-                })
-                .collect::<Vec<_>>(),
-        )));
+    fn show_anchors(&self, v: &AppWindow) {
+        v.crate_order_dialog()
+            .set_anchors(ModelRc::new(VecModel::from(
+                self.tracks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| OrderAnchorRow {
+                        title: format!("{}. {}", i + 1, t.name).into(),
+                        fixed: self.fixed[i],
+                    })
+                    .collect::<Vec<_>>(),
+            )));
     }
 }
 fn same_members(lib: &crate::library::Library, id: i32, ids: &[i32]) -> bool {
@@ -77,7 +78,7 @@ enum Work {
     Variants(Vec<Vec<i32>>),
 }
 struct Session {
-    view: CrateOrderWindow,
+    view: AppWindow,
     generation: u64,
     crate_id: i32,
     revision: u64,
@@ -93,20 +94,27 @@ impl Session {
         self.variant = None;
         self.hard.clear();
         self.transition = None;
-        self.view.set_variants(Default::default());
-        self.view.set_preview(Default::default());
-        self.view.set_transitions(Default::default());
-        self.view.set_variant_index(-1);
-        self.view.set_transition_index(-1);
-        self.view.set_can_audition(false);
+        self.view
+            .crate_order_dialog()
+            .set_variants(Default::default());
+        self.view
+            .crate_order_dialog()
+            .set_preview(Default::default());
+        self.view
+            .crate_order_dialog()
+            .set_transitions(Default::default());
+        self.view.crate_order_dialog().set_variant_index(-1);
+        self.view.crate_order_dialog().set_transition_index(-1);
+        self.view.crate_order_dialog().set_can_audition(false);
     }
     fn choose(&mut self, i: usize) {
         let (Some(s), Some(order)) = (&self.source, self.variants.get(i)) else {
             return;
         };
         self.variant = Some(i);
-        self.view.set_variant_index(i as i32);
+        self.view.crate_order_dialog().set_variant_index(i as i32);
         self.view
+            .crate_order_dialog()
             .set_preview(strings(order.iter().enumerate().map(|(index, &id)| {
                 format!(
                     "{}. {}{}",
@@ -136,15 +144,19 @@ impl Session {
             .collect();
         self.hard = difficult.iter().map(|(index, _)| *index).collect();
         self.view
+            .crate_order_dialog()
             .set_transitions(strings(difficult.into_iter().map(|(_, text)| text)));
         self.transition = (!self.hard.is_empty()).then_some(0);
         self.view
+            .crate_order_dialog()
             .set_transition_index(self.transition.map_or(-1, |i| i as i32));
-        self.view.set_status(if self.hard.is_empty() {
-            "No difficult transitions identified.".into()
-        } else {
-            format!("{} difficult transitions.", self.hard.len()).into()
-        });
+        self.view
+            .crate_order_dialog()
+            .set_status(if self.hard.is_empty() {
+                "No difficult transitions identified.".into()
+            } else {
+                format!("{} difficult transitions.", self.hard.len()).into()
+            });
     }
     fn pair(&self) -> Option<[i32; 2]> {
         let i = *self.hard.get(self.transition?)?;
@@ -181,7 +193,7 @@ impl State {
         self.work.cancel();
         self.stop();
         if let Some(s) = self.session.take() {
-            let _ = s.view.hide();
+            s.view.close_dialog(crate::DialogPage::CrateOrder);
         }
     }
 }
@@ -201,17 +213,20 @@ impl AudioController {
     }
     fn open_crate_arrangement(self: &Rc<Self>) -> Result<(), String> {
         if let Some(s) = &self.arrangement.borrow().session {
-            return s.view.show().map_err(|e| e.to_string());
+            s.view.open_dialog(crate::DialogPage::CrateOrder);
+            return Ok(());
         }
-        let v = CrateOrderWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&v);
+        let v = self.ui.upgrade().ok_or("Main window closed.")?;
+        v.crate_order_dialog().set_saving(false);
+        v.crate_order_dialog().set_crate_label(Default::default());
+
         macro_rules! wire {
             ($callback:ident, $method:ident $(, $arg:ident)*) => {{
                 let weak = Rc::downgrade(self);
-                v.$callback(move |$($arg),*| {
+                v.crate_order_dialog().$callback(move |$($arg),*| {
                     if let Some(c) = weak.upgrade() {
                         if let Err(e) = c.$method($($arg),*) {
-                            if let Some(s) = &c.arrangement.borrow().session { s.view.set_status(e.into()); }
+                            if let Some(s) = &c.arrangement.borrow().session { s.view.crate_order_dialog().set_status(e.into()); }
                         }
                     }
                 });
@@ -225,26 +240,18 @@ impl AudioController {
         wire!(on_audition, audition_order);
         wire!(on_apply_order, apply_order);
         let weak = Rc::downgrade(self);
-        v.on_stop_audition(move || {
+        v.crate_order_dialog().on_stop_audition(move || {
             if let Some(c) = weak.upgrade() {
                 c.arrangement.borrow_mut().stop();
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_dismiss(move || {
+        v.crate_order_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.dismiss_order();
             }
         });
-        let weak = Rc::downgrade(self);
-        v.window().on_close_requested(move || {
-            if weak.upgrade().is_some_and(|c| !c.dismiss_order()) {
-                slint::CloseRequestResponse::KeepWindowShown
-            } else {
-                slint::CloseRequestResponse::HideWindow
-            }
-        });
-        v.show().map_err(|e| e.to_string())?;
+        v.open_dialog(crate::DialogPage::CrateOrder);
         self.arrangement.borrow_mut().session = Some(Session {
             view: v,
             generation: self.library_generation.get(),
@@ -258,7 +265,7 @@ impl AudioController {
         });
         if let Err(error) = self.reload_order() {
             if let Some(s) = &self.arrangement.borrow().session {
-                s.view.set_status(error.into());
+                s.view.crate_order_dialog().set_status(error.into());
             }
         }
         Ok(())
@@ -288,8 +295,8 @@ impl AudioController {
         let s = st.session.as_mut().ok_or("Setlist window closed.")?;
         s.clear_variants();
         s.source = None;
-        s.view.set_anchors(Default::default());
-        s.view.set_busy(false);
+        s.view.crate_order_dialog().set_anchors(Default::default());
+        s.view.crate_order_dialog().set_busy(false);
         let lib = self.library.borrow();
         let id = lib.active_crate();
         s.crate_id = id;
@@ -300,7 +307,9 @@ impl AudioController {
             .iter()
             .find(|c| c.id == id && c.smart_query.is_none())
             .ok_or("Select an ordinary crate in the library, then reload.")?;
-        s.view.set_crate_label(c.name.clone().into());
+        s.view
+            .crate_order_dialog()
+            .set_crate_label(c.name.clone().into());
         if c.tracks.len() > crate_order::MAX_ENTRIES {
             return Err(format!(
                 "Choose a crate with at most {} entries.",
@@ -318,8 +327,10 @@ impl AudioController {
             .as_ref()
             .ok_or("Library storage unavailable.")?
             .crate_orders();
-        s.view.set_busy(true);
-        s.view.set_status("Reading crate order…".into());
+        s.view.crate_order_dialog().set_busy(true);
+        s.view
+            .crate_order_dialog()
+            .set_status("Reading crate order…".into());
         st.work.submit(Box::new(move |c| {
             c.check()?;
             handle.crate_order(id).map(Work::Loaded)
@@ -342,8 +353,9 @@ impl AudioController {
         *fixed = !*fixed;
         source.show_anchors(&s.view);
         s.clear_variants();
-        s.view.set_busy(false);
+        s.view.crate_order_dialog().set_busy(false);
         s.view
+            .crate_order_dialog()
             .set_status("Anchor positions changed. Generate new variants.".into());
         Ok(())
     }
@@ -356,7 +368,7 @@ impl AudioController {
         st.work.cancel();
         let s = st.session.as_mut().ok_or("Setlist window closed.")?;
         s.clear_variants();
-        s.view.set_busy(false);
+        s.view.crate_order_dialog().set_busy(false);
         let seed = seed
             .trim()
             .parse::<u64>()
@@ -367,8 +379,10 @@ impl AudioController {
         }
         let tracks = Arc::clone(&source.tracks);
         let fixed = source.fixed.clone();
-        s.view.set_busy(true);
-        s.view.set_status("Generating order variants…".into());
+        s.view.crate_order_dialog().set_busy(true);
+        s.view
+            .crate_order_dialog()
+            .set_status("Generating order variants…".into());
         st.work.submit(Box::new(move |c| {
             c.check()?;
             crate_order::variants(&tracks, &fixed, seed).map(Work::Variants)
@@ -395,6 +409,7 @@ impl AudioController {
         if let Some(s) = &mut st.session {
             s.transition = (i >= 0 && (i as usize) < s.hard.len()).then_some(i as usize);
             s.view
+                .crate_order_dialog()
                 .set_transition_index(s.transition.map_or(-1, |i| i as i32));
         }
         Ok(())
@@ -430,9 +445,11 @@ impl AudioController {
             .ok_or("Library storage unavailable.")?
             .crate_orders();
         let rx = handle.begin_replace_crate_order(s.crate_id, &source.ids, selected)?;
-        s.view.set_busy(true);
-        s.view.set_saving(true);
-        s.view.set_status("Saving the chosen order…".into());
+        s.view.crate_order_dialog().set_busy(true);
+        s.view.crate_order_dialog().set_saving(true);
+        s.view
+            .crate_order_dialog()
+            .set_status("Saving the chosen order…".into());
         st.saving = Some(Save {
             rx,
             selected: selected.clone(),
@@ -485,7 +502,7 @@ impl AudioController {
         if !engine.preview_route_available() || self.pending_device_switch.borrow().is_some() {
             return Err("Select a separate headphone output first.".into());
         }
-        s.view.set_status(
+        s.view.crate_order_dialog().set_status(
             format!(
                 "Preparing {} at {:.1}s → {} at {:.1}s.",
                 outgoing.name,
@@ -602,17 +619,17 @@ impl AudioController {
                 }
                 Err(e) => {
                     if let Some(s) = &mut st.session {
-                        s.view.set_busy(false);
-                        s.view.set_saving(false);
+                        s.view.crate_order_dialog().set_busy(false);
+                        s.view.crate_order_dialog().set_saving(false);
                         s.clear_variants();
-                        s.view.set_status(
+                        s.view.crate_order_dialog().set_status(
                             format!(
                                 "Could not apply the order: {e} Reload before generating again."
                             )
                             .into(),
                         );
                         s.source = None;
-                        s.view.set_anchors(Default::default());
+                        s.view.crate_order_dialog().set_anchors(Default::default());
                     }
                 }
             }
@@ -639,10 +656,10 @@ impl AudioController {
                 s.revision = revision;
                 s.source = None;
                 s.clear_variants();
-                s.view.set_busy(false);
-                s.view.set_anchors(Default::default());
-                s.view.set_crate_label("".into());
-                s.view.set_status(
+                s.view.crate_order_dialog().set_busy(false);
+                s.view.crate_order_dialog().set_anchors(Default::default());
+                s.view.crate_order_dialog().set_crate_label("".into());
+                s.view.crate_order_dialog().set_status(
                     "The selected crate or its tracks changed. Reload to continue.".into(),
                 );
             }
@@ -653,26 +670,26 @@ impl AudioController {
         }
         if let Some(result) = st.work.poll() {
             let s = st.session.as_mut().expect("open window");
-            s.view.set_busy(false);
+            s.view.crate_order_dialog().set_busy(false);
             let result=result.and_then(|r|{
                 match r{
                     Work::Loaded(ids)=>{
                         let source=Source::from_library(&lib,s.crate_id,ids)?;
                         source.show_anchors(&s.view);
-                        s.view.set_status("Check positions to keep, then generate variants.".into());
+                        s.view.crate_order_dialog().set_status("Check positions to keep, then generate variants.".into());
                         s.source=Some(source);
                     }
                     Work::Variants(orders)=>{
                         s.variants=orders;
-                        s.view.set_variants(strings((1..=s.variants.len()).map(|i|format!("Variant {i}"))));
-                        if s.variants.is_empty() {s.view.set_status("No alternative order. Leave at least two distinct entries movable.".into());}
+                        s.view.crate_order_dialog().set_variants(strings((1..=s.variants.len()).map(|i|format!("Variant {i}"))));
+                        if s.variants.is_empty() {s.view.crate_order_dialog().set_status("No alternative order. Leave at least two distinct entries movable.".into());}
                         else{s.choose(0);}
                     }
                 }
                 Ok(())
             });
             if let Err(e) = result {
-                s.view.set_status(e.into());
+                s.view.crate_order_dialog().set_status(e.into());
             }
         }
         let engine = self.engine.borrow();
@@ -686,7 +703,9 @@ impl AudioController {
         }) {
             st.stop();
             if let Some(s) = &st.session {
-                s.view.set_status("Headphone preview interrupted.".into());
+                s.view
+                    .crate_order_dialog()
+                    .set_status("Headphone preview interrupted.".into());
             }
         }
         let audio = st.audio.poll();
@@ -697,7 +716,7 @@ impl AudioController {
                     Ok(()) => {
                         st.owner = Some((Rc::downgrade(&engine), engine.preview_epoch()));
                         if let Some(s) = &st.session {
-                            s.view.set_status(
+                            s.view.crate_order_dialog().set_status(
                                 "Playing the selected transition in headphones.".into(),
                             );
                         }
@@ -705,15 +724,15 @@ impl AudioController {
                     Err(e) => {
                         st.owner = None;
                         if let Some(s) = &st.session {
-                            s.view.set_status(e.into());
+                            s.view.crate_order_dialog().set_status(e.into());
                         }
                     }
                 }
             }
         }
         if let Some(s) = &st.session {
-            s.view.set_has_route(route);
-            s.view.set_can_audition(
+            s.view.crate_order_dialog().set_has_route(route);
+            s.view.crate_order_dialog().set_can_audition(
                 route
                     && s.pair().is_some_and(|ids| {
                         ids.iter()

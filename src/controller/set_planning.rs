@@ -1,4 +1,4 @@
-//! Modeless set preparation. The current library selection can move independently of the pins.
+//! Modal set preparation. The current library selection can move independently of the pins.
 use super::*;
 use crate::cancellation::Cancellation;
 use crate::set_planner::{PlanningTrack, Variant};

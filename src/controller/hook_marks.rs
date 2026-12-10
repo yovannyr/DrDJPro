@@ -4,12 +4,11 @@ use crate::{
     cancellation::Cancellation,
     library_store::hooks::{Mark, Op, Outcome},
     playback::PreviewClip,
-    HookWindow,
 };
 
 #[derive(Default)]
 pub(super) struct State {
-    view: Option<HookWindow>,
+    view: Option<AppWindow>,
     pin: Option<(i32, PathBuf)>,
     cues: Vec<Duration>,
     results: Vec<Mark>,
@@ -39,14 +38,14 @@ impl State {
         self.stop();
         self.selected = None;
         if let Some(v) = &self.view {
-            v.set_selection(-1);
+            v.hook_dialog().set_selection(-1);
         }
     }
     fn queue(&mut self, req: Op) {
         if !self.busy() {
             self.pending = Some(req);
             if let Some(v) = &self.view {
-                v.set_busy(true);
+                v.hook_dialog().set_busy(true);
             }
         }
     }
@@ -78,28 +77,29 @@ fn clip(mark: &Mark, c: &Cancellation) -> Result<PreviewClip, String> {
 impl AudioController {
     pub(super) fn open_hook_marks(self: &Rc<Self>) -> Result<(), String> {
         if let Some(view) = &self.hooks.borrow().view {
-            return view.show().map_err(|e| e.to_string());
+            view.open_dialog(crate::DialogPage::Hook);
+            return Ok(());
         }
-        let view = HookWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&view);
+        let view = self.ui.upgrade().ok_or("Main window closed.")?;
+
         let weak = Rc::downgrade(self);
-        view.on_open_practice(move || {
+        view.hook_dialog().on_open_practice(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.open_hook_practice() {
                     if let Some(v) = &c.hooks.borrow().view {
-                        v.set_status(e.into());
+                        v.hook_dialog().set_status(e.into());
                     }
                 }
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_use_library(move || {
+        view.hook_dialog().on_use_library(move || {
             if let Some(c) = weak.upgrade() {
                 c.use_hook_track();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_use_cue(move |i| {
+        view.hook_dialog().on_use_cue(move |i| {
             if let Some(c) = weak.upgrade() {
                 let s = c.hooks.borrow();
                 if let Some((v, p)) = s
@@ -107,12 +107,12 @@ impl AudioController {
                     .as_ref()
                     .zip(usize::try_from(i).ok().and_then(|i| s.cues.get(i)))
                 {
-                    v.set_position(secs(*p).into());
+                    v.hook_dialog().set_position(secs(*p).into());
                 }
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_search(move |q| {
+        view.hook_dialog().on_search(move |q| {
             if let Some(c) = weak.upgrade() {
                 let mut s = c.hooks.borrow_mut();
                 if !s.busy() {
@@ -126,7 +126,7 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_next_page(move || {
+        view.hook_dialog().on_next_page(move || {
             if let Some(c) = weak.upgrade() {
                 let mut s = c.hooks.borrow_mut();
                 if !s.busy() {
@@ -138,49 +138,42 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_choose(move |i| {
+        view.hook_dialog().on_choose(move |i| {
             if let Some(c) = weak.upgrade() {
                 c.choose_hook(i);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_save(move || {
+        view.hook_dialog().on_save(move || {
             if let Some(c) = weak.upgrade() {
                 c.store_hook(false);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_remove(move || {
+        view.hook_dialog().on_remove(move || {
             if let Some(c) = weak.upgrade() {
                 c.store_hook(true);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_listen(move || {
+        view.hook_dialog().on_listen(move || {
             if let Some(c) = weak.upgrade() {
                 c.audition_hook();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_stop(move || {
+        view.hook_dialog().on_stop(move || {
             if let Some(c) = weak.upgrade() {
                 c.hooks.borrow_mut().stop();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_dismiss(move || {
+        view.hook_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_hook_marks();
             }
         });
-        let weak = Rc::downgrade(self);
-        view.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_hook_marks();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        view.show().map_err(|e| e.to_string())?;
+        view.open_dialog(crate::DialogPage::Hook);
         self.hooks.borrow_mut().view = Some(view);
         self.use_hook_track();
         self.hooks.borrow_mut().queue(Op::Search {
@@ -200,7 +193,7 @@ impl AudioController {
         s.selected = None;
         s.query.clear();
         if let Some(v) = s.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::Hook);
         }
     }
     fn hook_pin(&self, s: &mut State, id: i32) -> bool {
@@ -212,16 +205,17 @@ impl AudioController {
             return false;
         };
         s.pin = Some((id, t.path.clone()));
-        v.set_title_label(if t.metadata.title.is_empty() {
-            t.path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-                .into()
-        } else {
-            t.metadata.title.clone().into()
-        });
+        v.hook_dialog()
+            .set_title_label(if t.metadata.title.is_empty() {
+                t.path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+                    .into()
+            } else {
+                t.metadata.title.clone().into()
+            });
         let cues = t
             .hot_cues
             .slots()
@@ -230,7 +224,7 @@ impl AudioController {
             .filter_map(|(i, c)| c.as_ref().map(|c| (i, c)))
             .collect::<Vec<_>>();
         s.cues = cues.iter().map(|(_, c)| c.position()).collect();
-        v.set_cues(model(
+        v.hook_dialog().set_cues(model(
             cues.iter()
                 .map(|(i, c)| format!("Cue {} · {}", i + 1, c.name())),
         ));
@@ -247,15 +241,16 @@ impl AudioController {
             s.pin = None;
             s.cues.clear();
             if let Some(v) = &s.view {
-                v.set_cues(Default::default());
-                v.set_title_label(Default::default());
+                v.hook_dialog().set_cues(Default::default());
+                v.hook_dialog().set_title_label(Default::default());
             }
             return;
         }
         if let Some(v) = &s.view {
-            v.set_term(Default::default());
-            v.set_position("0".into());
-            v.set_status("Enter a position or choose a saved cue.".into());
+            v.hook_dialog().set_term(Default::default());
+            v.hook_dialog().set_position("0".into());
+            v.hook_dialog()
+                .set_status("Enter a position or choose a saved cue.".into());
         }
     }
     fn choose_hook(&self, raw: i32) {
@@ -272,15 +267,16 @@ impl AudioController {
         s.clear_selection();
         if !self.hook_pin(&mut s, m.track) || s.pin.as_ref().is_none_or(|(_, p)| *p != m.path) {
             if let Some(v) = &s.view {
-                v.set_status("The catalog entry changed. Search again.".into());
+                v.hook_dialog()
+                    .set_status("The catalog entry changed. Search again.".into());
             }
             return;
         }
         s.selected = Some(index);
         if let Some(v) = &s.view {
-            v.set_selection(index as i32);
-            v.set_position(secs(m.at).into());
-            v.set_term(m.term.into());
+            v.hook_dialog().set_selection(index as i32);
+            v.hook_dialog().set_position(secs(m.at).into());
+            v.hook_dialog().set_term(m.term.into());
         }
     }
     fn store_hook(&self, remove: bool) {
@@ -298,17 +294,19 @@ impl AudioController {
             Op::Delete(old.clone())
         } else {
             let Some((track, path)) = &s.pin else {
-                v.set_status("Choose a track first.".into());
+                v.hook_dialog().set_status("Choose a track first.".into());
                 return;
             };
             let Some(at) = v
+                .hook_dialog()
                 .get_position()
                 .trim()
                 .parse::<f64>()
                 .ok()
                 .and_then(|s| Duration::try_from_secs_f64(s).ok())
             else {
-                v.set_status("Enter non-negative seconds.".into());
+                v.hook_dialog()
+                    .set_status("Enter non-negative seconds.".into());
                 return;
             };
             Op::Save {
@@ -316,7 +314,7 @@ impl AudioController {
                 track: *track,
                 path: path.clone(),
                 at,
-                term: v.get_term().to_string(),
+                term: v.hook_dialog().get_term().to_string(),
             }
         };
         s.stop();
@@ -348,7 +346,7 @@ impl AudioController {
         let engine = self.engine.borrow();
         let route =
             engine.preview_route_available() && self.pending_device_switch.borrow().is_none();
-        view.set_route(route);
+        view.hook_dialog().set_route(route);
         if s.owner.as_ref().is_some_and(|(weak, epoch)| {
             !route
                 || weak
@@ -361,11 +359,12 @@ impl AudioController {
             match audio.and_then(|p| engine.play_sample_preview(&p)) {
                 Ok(()) => {
                     *epoch = engine.preview_epoch();
-                    view.set_status("Playing from the saved mark in headphones.".into());
+                    view.hook_dialog()
+                        .set_status("Playing from the saved mark in headphones.".into());
                 }
                 Err(e) => {
                     s.owner = None;
-                    view.set_status(e.into());
+                    view.hook_dialog().set_status(e.into());
                 }
             }
         }
@@ -381,13 +380,14 @@ impl AudioController {
                 match result {
                     Ok(Outcome::Page(rows, more)) => {
                         s.results = rows;
-                        view.set_rows(model(
+                        view.hook_dialog().set_rows(model(
                             s.results
                                 .iter()
                                 .map(|m| format!("{} · {} · {} s", m.title, m.term, secs(m.at))),
                         ));
-                        view.set_more(more);
-                        view.set_status(format!("{} marks on this page.", s.results.len()).into());
+                        view.hook_dialog().set_more(more);
+                        view.hook_dialog()
+                            .set_status(format!("{} marks on this page.", s.results.len()).into());
                     }
                     Ok(Outcome::Changed) => {
                         s.clear_selection();
@@ -396,16 +396,17 @@ impl AudioController {
                             query: q,
                             after: None,
                         });
-                        view.set_status("Saved.".into());
+                        view.hook_dialog().set_status("Saved.".into());
                     }
-                    Err(e) => view.set_status(e.into()),
+                    Err(e) => view.hook_dialog().set_status(e.into()),
                 }
             }
         }
         if s.pending.is_some() {
             if !self.storage_ready.get() || self.save_failed.get() {
                 s.pending = None;
-                view.set_status("Library storage is unavailable.".into());
+                view.hook_dialog()
+                    .set_status("Library storage is unavailable.".into());
             } else if self.saving.get() || self.dirty.get() {
                 drop(s);
                 self.save_library();
@@ -419,11 +420,11 @@ impl AudioController {
                     .and_then(|w| w.hook_request(op))
                 {
                     Ok(rx) => s.rx = Some(rx),
-                    Err(e) => view.set_status(e.into()),
+                    Err(e) => view.hook_dialog().set_status(e.into()),
                 }
             }
         }
-        view.set_busy(s.busy());
+        view.hook_dialog().set_busy(s.busy());
     }
 }
 

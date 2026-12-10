@@ -620,7 +620,7 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
 }
 
 #[test]
-fn import_review_pages_large_batches_and_keeps_transport_available() {
+fn import_review_pages_large_batches_and_restores_transport_after_close() {
     #[derive(Default)]
     struct ImportRows {
         reads: Cell<usize>,
@@ -757,16 +757,19 @@ fn import_review_pages_large_batches_and_keeps_transport_available() {
         } else {
             "PAUSE"
         };
-        let transport = control(transport_label);
-        let pane = control("Review library import");
         assert!(
-            transport.absolute_position().y + transport.size().height <= pane.absolute_position().y
+            ElementHandle::find_by_accessible_label(&ui, transport_label)
+                .next()
+                .is_none()
         );
+        assert!(ui.get_left_playing());
+        let pane = control("Review library import");
         let cancel = control("Cancel reviewed import");
         assert!(
             cancel.absolute_position().y + cancel.size().height
                 <= pane.absolute_position().y + pane.size().height
         );
+        ui.set_import_review_open(false);
         click(&ui, transport_label);
         assert!(play.get());
         assert!(
@@ -903,6 +906,7 @@ fn cover_labels_show_confirmed_catalog_values_in_both_layouts() {
             .unwrap();
         toggle.invoke_accessible_default_action();
         assert!(!ui.get_cover_overlay_enabled());
+        click(&ui, "Close track columns");
         assert!(
             ElementHandle::find_by_accessible_label(&ui, "Track 1 cover labels")
                 .next()
@@ -910,7 +914,12 @@ fn cover_labels_show_confirmed_catalog_values_in_both_layouts() {
         );
         assert_eq!(picture(), original);
         assert_eq!(ui.get_selected_track(), 2);
-        toggle.invoke_accessible_default_action();
+        click(&ui, "Configure track columns");
+        ElementHandle::find_by_accessible_label(&ui, "Show key and energy on covers")
+            .next()
+            .unwrap()
+            .invoke_accessible_default_action();
+        assert!(ui.get_cover_overlay_enabled());
         click(&ui, "Close track columns");
     }
 }
@@ -1224,7 +1233,10 @@ fn sampler_browser_keeps_selection_separate_from_assignment_in_both_layouts() {
         assert!(ui.get_sampler_open() && !ui.get_samp_preview_open());
         click(&ui, "Browse samples for slot 1");
         slint::platform::update_timers_and_animations();
-        click(&ui, "Show sampler");
+        tap_key(&ui, slint::platform::Key::Escape);
+        assert!(ui.get_sampler_open());
+        assert!(!ui.get_samp_preview_open());
+        click(&ui, "Close sampler");
         slint::platform::update_timers_and_animations();
         assert!(!ui.get_samp_preview_open());
     }
@@ -2056,4 +2068,47 @@ fn mixer_faders_handle_pointer_keyboard_and_background_loading() {
             }
         }
     }
+}
+
+#[test]
+fn escape_dismisses_each_centered_panel_from_the_keyboard() {
+    use slint::platform::Key;
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.show().unwrap();
+    ui.set_audio_enabled(true);
+    let creates = Rc::new(Cell::new(0));
+    let observed = creates.clone();
+    ui.on_new_crate(move || observed.set(observed.get() + 1));
+    ElementHandle::find_by_accessible_label(&ui, "Configure track columns")
+        .next()
+        .unwrap()
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    chord(&ui, &[Key::Control], "n", false);
+    assert_eq!(creates.get(), 0);
+    tap_key(&ui, Key::Escape);
+    slint::platform::update_timers_and_animations();
+    assert!(
+        ElementHandle::find_by_accessible_label(&ui, "Close track columns")
+            .next()
+            .is_none()
+    );
+    let weak = ui.as_weak();
+    ui.on_cancel_crate_dialog(move || weak.unwrap().set_crate_editor_open(false));
+    let weak = ui.as_weak();
+    ui.on_cancel_import_review(move || weak.unwrap().set_import_review_open(false));
+    ui.invoke_focus_library_tracks();
+    ui.set_crate_editor_open(true);
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert!(!ui.get_crate_editor_open());
+    ui.set_import_review_open(true);
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert!(!ui.get_import_review_open());
+    ui.set_sampler_open(true);
+    slint::platform::update_timers_and_animations();
+    tap_key(&ui, Key::Escape);
+    assert!(!ui.get_sampler_open());
 }

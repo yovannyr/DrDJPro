@@ -3,7 +3,7 @@ use crate::source_monitor::{self as audio, worker::Session};
 
 #[derive(Default)]
 pub(super) struct State {
-    view: Option<crate::SourceMonitorWindow>,
+    view: Option<crate::AppWindow>,
     source: u64,
     worker: Option<Session>,
 }
@@ -23,30 +23,24 @@ impl AudioController {
     }
     fn show_source_monitor(self: &Rc<Self>) -> Result<(), String> {
         if let Some(view) = &self.source_monitor.borrow().view {
-            return view.show().map_err(|e| e.to_string());
+            view.open_dialog(crate::DialogPage::SourceMonitor);
+            return Ok(());
         }
-        let view = crate::SourceMonitorWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&view);
+        let view = self.ui.upgrade().ok_or("Main window closed.")?;
+
         let weak = Rc::downgrade(self);
-        view.on_select_source(move |index| {
+        view.source_monitor_dialog().on_select_source(move |index| {
             if let Some(c) = weak.upgrade() {
                 c.select_monitor_source(index);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_dismiss(move || {
+        view.source_monitor_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_source_monitor();
             }
         });
-        let weak = Rc::downgrade(self);
-        view.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_source_monitor();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        view.show().map_err(|e| e.to_string())?;
+        view.open_dialog(crate::DialogPage::SourceMonitor);
         self.source_monitor.borrow_mut().view = Some(view);
         self.select_monitor_source(2);
         Ok(())
@@ -55,7 +49,7 @@ impl AudioController {
         let mut state = self.source_monitor.borrow_mut();
         state.worker.take();
         if let Some(view) = state.view.take() {
-            let _ = view.hide();
+            view.close_dialog(crate::DialogPage::SourceMonitor);
         }
     }
     fn select_monitor_source(&self, index: i32) {
@@ -71,8 +65,8 @@ impl AudioController {
         state.source = source;
         let result = Session::start(feed, source);
         if let Some(view) = &state.view {
-            view.set_selected(index);
-            view.set_reading(
+            view.source_monitor_dialog().set_selected(index);
+            view.source_monitor_dialog().set_reading(
                 result
                     .as_ref()
                     .map_or_else(|e| e.clone(), |_| "Waiting for selected source".to_owned())
@@ -91,7 +85,7 @@ impl AudioController {
             drop(state);
             self.select_monitor_source(index);
         } else if let Some(reading) = worker.latest() {
-            view.set_reading(reading.into());
+            view.source_monitor_dialog().set_reading(reading.into());
         }
     }
 }

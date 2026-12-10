@@ -1,24 +1,27 @@
 import { MessageText } from "message-text.slint";
 import { DjTheme } from "theme.slint";
 import { LibraryButton } from "controls.slint";
-export component SourceMonitorWindow inherits Window {
-    title: @tr("Source monitor"); preferred-width: 490px; preferred-height: 175px;
-    min-width: 340px; min-height: 145px; background: DjTheme.app-bg;
+export global SourceMonitorDialog {
     in property <int> selected;
     in property <string> reading;
     callback select-source(int);
     callback dismiss();
+}
+
+export component SourceMonitorPanel inherits Rectangle {
+
+      background: DjTheme.app-bg;
     VerticalLayout {
         padding: 14px; spacing: 8px;
         HorizontalLayout {
             spacing: 6px;
             for name[i] in [@tr("Deck A"), @tr("Deck B"), @tr("Master")]: LibraryButton {
-                text: name; active: root.selected == i; clicked => { root.select-source(i); }
+                text: name; active: SourceMonitorDialog.selected == i; clicked => { SourceMonitorDialog.select-source(i); }
             }
             Rectangle { horizontal-stretch: 1; }
-            LibraryButton { text: @tr("Close"); clicked => { root.dismiss(); } }
+            LibraryButton { text: @tr("Close"); clicked => { SourceMonitorDialog.dismiss(); } }
         }
-        Text { text: (root.selected == 2 ? @tr("Master mix") : root.selected == 1 ? @tr("Deck B · pre-fader") : @tr("Deck A · pre-fader")) + @tr(" · 8.25 s analysis window"); color: DjTheme.text-secondary; wrap: word-wrap; }
-        Text { text: MessageText.display(root.reading); color: DjTheme.text-primary; wrap: word-wrap; accessible-role: text; }
+        Text { text: (SourceMonitorDialog.selected == 2 ? @tr("Master mix") : SourceMonitorDialog.selected == 1 ? @tr("Deck B · pre-fader") : @tr("Deck A · pre-fader")) + @tr(" · 8.25 s analysis window"); color: DjTheme.text-secondary; wrap: word-wrap; }
+        Text { text: MessageText.display(SourceMonitorDialog.reading); color: DjTheme.text-primary; wrap: word-wrap; accessible-role: text; }
     }
 }

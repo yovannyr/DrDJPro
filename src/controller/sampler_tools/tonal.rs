@@ -32,9 +32,9 @@ pub(super) struct ScaleState {
     follow: Option<SourceState>,
 }
 impl AudioController {
-    pub(super) fn wire_tonal_pads(self: &Rc<Self>, v: &SamplerToolsWindow) {
+    pub(super) fn wire_tonal_pads(self: &Rc<Self>, v: &AppWindow) {
         let weak = Rc::downgrade(self);
-        v.on_propose_scale(move |d| {
+        v.sampler_tools_dialog().on_propose_scale(move |d| {
             if let Some(c) = weak.upgrade() {
                 if (0..2).contains(&d) {
                     c.propose_scale(d as u8);
@@ -42,7 +42,7 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_audition_scale(move || {
+        v.sampler_tools_dialog().on_audition_scale(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.audition_scale() {
                     c.sampler_tool_message(e);
@@ -50,7 +50,7 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_confirm_scale(move || {
+        v.sampler_tools_dialog().on_confirm_scale(move || {
             if let Some(c) = weak.upgrade() {
                 if let Err(e) = c.confirm_scale() {
                     c.sampler_tool_message(e);
@@ -60,7 +60,7 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_normal_pads(move || {
+        v.sampler_tools_dialog().on_normal_pads(move || {
             if let Some(c) = weak.upgrade() {
                 let mut s = c.sampler.borrow_mut();
                 let _ = s.shared.use_layout(None);
@@ -128,8 +128,8 @@ impl AudioController {
             Err(e) => e.clone(),
         };
         if let Some(v) = &t.view {
-            v.set_scale_ready(result.is_ok());
-            v.set_scale_description(msg.into());
+            v.sampler_tools_dialog().set_scale_ready(result.is_ok());
+            v.sampler_tools_dialog().set_scale_description(msg.into());
         }
         t.scale.proposal = result.ok();
     }
@@ -196,8 +196,8 @@ impl AudioController {
                 )
             },
         );
-        if v.get_active_scale().as_str() != active {
-            v.set_active_scale(active.into());
+        if v.sampler_tools_dialog().get_active_scale().as_str() != active {
+            v.sampler_tools_dialog().set_active_scale(active.into());
         }
         let side = t.scale.reference;
         let slot = t.slot;

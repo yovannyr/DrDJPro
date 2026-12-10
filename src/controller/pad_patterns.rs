@@ -1,6 +1,6 @@
 use super::*;
 use crate::sampler::phrase::{Patterns, Take};
-use crate::PadPatternWindow;
+
 use std::time::Instant;
 
 #[cfg(test)]
@@ -8,7 +8,7 @@ mod acceptance;
 
 #[derive(Default)]
 pub(super) struct State {
-    view: Option<PadPatternWindow>,
+    view: Option<AppWindow>,
     book: Option<Patterns>,
     take: Option<Take>,
     target: bool,
@@ -75,7 +75,7 @@ impl AudioController {
         st.stop_preview();
         self.engine.borrow().sampler().pattern.stop();
         if let Some(v) = st.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::PadPattern);
         }
         *st = State::default();
     }
@@ -102,19 +102,20 @@ impl AudioController {
         let mut st = self.pad_patterns.borrow_mut();
         st.stop_preview();
         if let Some(v) = st.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::PadPattern);
         }
     }
     fn open_patterns(self: &Rc<Self>) -> Result<(), String> {
         if let Some(v) = &self.pad_patterns.borrow().view {
-            return v.show().map_err(|e| e.to_string());
+            v.open_dialog(crate::DialogPage::PadPattern);
+            return Ok(());
         }
-        let v = PadPatternWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&v);
+        let v = self.ui.upgrade().ok_or("Main window closed.")?;
+
         macro_rules! action{
             ($callback:ident, $method:ident $(,$a:ident)*)=>{{
                 let weak=Rc::downgrade(self);
-                v.$callback(move|$($a),*|{if let Some(c)=weak.upgrade(){
+                v.pad_pattern_dialog().$callback(move|$($a),*|{if let Some(c)=weak.upgrade(){
                     if let Err(e)=c.$method($($a),*){c.pad_patterns.borrow_mut().notice=e;}
                     c.poll_pad_patterns();
                 }});
@@ -133,19 +134,12 @@ impl AudioController {
         action!(on_trigger_pad, trigger_pattern_pad, pad);
         action!(on_select_target, select_pattern_target, fill);
         let weak = Rc::downgrade(self);
-        v.on_dismiss(move || {
+        v.pad_pattern_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_pattern_view();
             }
         });
-        let weak = Rc::downgrade(self);
-        v.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_pattern_view();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        v.show().map_err(|e| e.to_string())?;
+        v.open_dialog(crate::DialogPage::PadPattern);
         let mut st = self.pad_patterns.borrow_mut();
         st.view = Some(v);
         st.listing_dirty = true;
@@ -337,23 +331,28 @@ impl AudioController {
         let Some(v) = st.view.as_ref().map(ComponentHandle::clone_strong) else {
             return;
         };
-        v.set_target_index(i32::from(st.target));
-        v.set_recording(st.take.as_ref().is_some_and(|t| t.end.is_none()));
-        v.set_draft(st.take.is_some());
-        v.set_saving(st.write.is_some());
-        v.set_ready(st.book.is_some() && self.storage_ready.get());
-        v.set_has_headphones(route);
-        v.set_can_accept(
+        v.pad_pattern_dialog()
+            .set_target_index(i32::from(st.target));
+        v.pad_pattern_dialog()
+            .set_recording(st.take.as_ref().is_some_and(|t| t.end.is_none()));
+        v.pad_pattern_dialog().set_draft(st.take.is_some());
+        v.pad_pattern_dialog().set_saving(st.write.is_some());
+        v.pad_pattern_dialog()
+            .set_ready(st.book.is_some() && self.storage_ready.get());
+        v.pad_pattern_dialog().set_has_headphones(route);
+        v.pad_pattern_dialog().set_can_accept(
             st.write.is_none()
                 && st
                     .take
                     .as_ref()
                     .is_some_and(|t| t.end.is_some() && !t.pattern.hits.is_empty()),
         );
-        v.set_has_base(st.book.as_ref().is_some_and(|b| !b.base.hits.is_empty()));
-        v.set_playing(bank.pattern.playing());
-        v.set_pending(bank.pattern.pending());
-        v.set_fill_ready(st.running.as_ref().is_some_and(|b| !b.fill.hits.is_empty()));
+        v.pad_pattern_dialog()
+            .set_has_base(st.book.as_ref().is_some_and(|b| !b.base.hits.is_empty()));
+        v.pad_pattern_dialog().set_playing(bank.pattern.playing());
+        v.pad_pattern_dialog().set_pending(bank.pattern.pending());
+        v.pad_pattern_dialog()
+            .set_fill_ready(st.running.as_ref().is_some_and(|b| !b.fill.hits.is_empty()));
         let status = if !bank.pattern.playing() {
             "Pattern stopped".to_owned()
         } else {
@@ -369,8 +368,8 @@ impl AudioController {
                 }
             )
         };
-        v.set_transport(status.into());
-        v.set_status(st.notice.as_str().into());
+        v.pad_pattern_dialog().set_transport(status.into());
+        v.pad_pattern_dialog().set_status(st.notice.as_str().into());
         if st.listing_dirty {
             let pattern = st
                 .take
@@ -384,7 +383,8 @@ impl AudioController {
                     format!("Pad {} · {:.3} ms", h.pad + 1, f64::from(h.micros) / 1000.).into()
                 })
                 .collect::<Vec<slint::SharedString>>();
-            v.set_rows(ModelRc::new(VecModel::from(rows)));
+            v.pad_pattern_dialog()
+                .set_rows(ModelRc::new(VecModel::from(rows)));
             st.listing_dirty = false;
         }
     }

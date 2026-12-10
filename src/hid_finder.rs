@@ -473,11 +473,11 @@ pub fn wire(ui: &AppWindow) -> Timer {
     let load = Rc::clone(&state);
     ui.on_hid_load_profile(move || {
         // Do not hold RefCell across a modal native picker.
-        if let Some(ui) = weak.upgrade() {
-            load.borrow_mut().stop(&ui);
-            ui.set_hid_status("HID input paused while choosing a mapping".into());
-        }
-        if let Some(path) = rfd::FileDialog::new()
+        let Some(ui) = weak.upgrade() else { return };
+        load.borrow_mut().stop(&ui);
+        ui.set_hid_status("HID input paused while choosing a mapping".into());
+        if let Some(path) = ui
+            .file_dialog()
             .add_filter(crate::message_text::native("HID mapping"), &["json"])
             .pick_file()
         {

@@ -2,34 +2,54 @@ import { MessageText } from "message-text.slint";
 import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
-export component HookPracticeWindow inherits Window{
-    title:@tr("Hook practice");preferred-width:740px;preferred-height:510px;min-width:600px;min-height:450px;background:DjTheme.app-bg;
-    in property<string> track;in property<[string]> cues;in property<[string]> steps;in property<int> selected:-1;
-    in property<bool> running;in property<string> status;in-out property<string> target-time:"30";in-out property<string> tolerance:"2";
-    callback use-track();callback add-step(int);callback choose(int);callback move-step(int);callback remove-step();callback edit-time(string,string);callback load(bool);
-    callback start();callback trigger();callback skip();callback end();callback dismiss();
+export global HookPracticeDialog {
+    in property<string> track;
+    in property<[string]> cues;
+    in property<[string]> steps;
+    in property<int> selected:-1;
+    in property<bool> running;
+    in property<string> status;
+    in-out property<string> target-time:"30";
+    in-out property<string> tolerance:"2";
+    callback use-track();
+    callback add-step(int);
+    callback choose(int);
+    callback move-step(int);
+    callback remove-step();
+    callback edit-time(string,string);
+    callback load(bool);
+    callback start();
+    callback trigger();
+    callback skip();
+    callback end();
+    callback dismiss();
+}
+
+export component HookPracticePanel inherits Rectangle {
+
+    background:DjTheme.app-bg;
     VerticalLayout{
         padding:12px;spacing:7px;
-        HorizontalLayout{spacing:5px;Button{text:@tr("Use selected track");enabled:!root.running;clicked=>{root.use-track();}}
-            Text{text:root.track;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
-            cue:=ComboBox{model:root.cues;enabled:!root.running;accessible-label:@tr("Saved cue on MC4000 pad 1 to 4");}
-            Button{text:@tr("Add");enabled:!root.running && root.cues.length>0 && root.steps.length<5;clicked=>{root.add-step(cue.current-index);}}}
-        ListView{vertical-stretch:1;for row[i] in root.steps:Button{text:row;checked:root.selected==i;checkable:true;clicked=>{root.choose(i);}}}
-        HorizontalLayout{spacing:5px;Button{text:@tr("Up");enabled:!root.running&&root.selected>0;clicked=>{root.move-step(-1);}}
-            Button{text:@tr("Down");enabled:!root.running&&root.selected>=0&&root.selected+1<root.steps.length;clicked=>{root.move-step(1);}}
-            Button{text:@tr("Remove");enabled:!root.running&&root.selected>=0;clicked=>{root.remove-step();}}
-            Button{text:@tr("Load A");enabled:root.selected>=0;clicked=>{root.load(false);}}
-            Button{text:@tr("Load B");enabled:root.selected>=0;clicked=>{root.load(true);}}}
+        HorizontalLayout{spacing:5px;Button{text:@tr("Use selected track");enabled:!HookPracticeDialog.running;clicked=>{HookPracticeDialog.use-track();}}
+            Text{text:HookPracticeDialog.track;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
+            cue:=ComboBox{model:HookPracticeDialog.cues;enabled:!HookPracticeDialog.running;accessible-label:@tr("Saved cue on MC4000 pad 1 to 4");}
+            Button{text:@tr("Add");enabled:!HookPracticeDialog.running && HookPracticeDialog.cues.length>0 && HookPracticeDialog.steps.length<5;clicked=>{HookPracticeDialog.add-step(cue.current-index);}}}
+        ListView{vertical-stretch:1;for row[i] in HookPracticeDialog.steps:Button{text:row;checked:HookPracticeDialog.selected==i;checkable:true;clicked=>{HookPracticeDialog.choose(i);}}}
+        HorizontalLayout{spacing:5px;Button{text:@tr("Up");enabled:!HookPracticeDialog.running&&HookPracticeDialog.selected>0;clicked=>{HookPracticeDialog.move-step(-1);}}
+            Button{text:@tr("Down");enabled:!HookPracticeDialog.running&&HookPracticeDialog.selected>=0&&HookPracticeDialog.selected+1<HookPracticeDialog.steps.length;clicked=>{HookPracticeDialog.move-step(1);}}
+            Button{text:@tr("Remove");enabled:!HookPracticeDialog.running&&HookPracticeDialog.selected>=0;clicked=>{HookPracticeDialog.remove-step();}}
+            Button{text:@tr("Load A");enabled:HookPracticeDialog.selected>=0;clicked=>{HookPracticeDialog.load(false);}}
+            Button{text:@tr("Load B");enabled:HookPracticeDialog.selected>=0;clicked=>{HookPracticeDialog.load(true);}}}
         HorizontalLayout{spacing:5px;
-            Text{text:@tr("Target (s from start)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:72px;text<=>root.target-time;}
-            Text{text:@tr("± (s)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:64px;text<=>root.tolerance;}
-            Button{text:@tr("Set window");enabled:!root.running&&root.selected>0;clicked=>{root.edit-time(root.target-time,root.tolerance);}}}
+            Text{text:@tr("Target (s from start)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:72px;text<=>HookPracticeDialog.target-time;}
+            Text{text:@tr("± (s)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:64px;text<=>HookPracticeDialog.tolerance;}
+            Button{text:@tr("Set window");enabled:!HookPracticeDialog.running&&HookPracticeDialog.selected>0;clicked=>{HookPracticeDialog.edit-time(HookPracticeDialog.target-time,HookPracticeDialog.tolerance);}}}
         HorizontalLayout{spacing:5px;
-            Button{text:@tr("Start run");enabled:!root.running&&root.steps.length>=3;clicked=>{root.start();}}
-            Button{text:@tr("Play selected hook");enabled:root.running&&root.selected>=0;clicked=>{root.trigger();}}
-            Button{text:@tr("Skip next");enabled:root.running;clicked=>{root.skip();}}
-            Button{text:@tr("End run");clicked=>{root.end();}}
-            Rectangle{horizontal-stretch:1;}Button{text:@tr("Close");clicked=>{root.dismiss();}}}
-        Text{text:MessageText.display(root.status);wrap:word-wrap;color:DjTheme.text-secondary;}
+            Button{text:@tr("Start run");enabled:!HookPracticeDialog.running&&HookPracticeDialog.steps.length>=3;clicked=>{HookPracticeDialog.start();}}
+            Button{text:@tr("Play selected hook");enabled:HookPracticeDialog.running&&HookPracticeDialog.selected>=0;clicked=>{HookPracticeDialog.trigger();}}
+            Button{text:@tr("Skip next");enabled:HookPracticeDialog.running;clicked=>{HookPracticeDialog.skip();}}
+            Button{text:@tr("End run");clicked=>{HookPracticeDialog.end();}}
+            Rectangle{horizontal-stretch:1;}Button{text:@tr("Close");clicked=>{HookPracticeDialog.dismiss();}}}
+        Text{text:MessageText.display(HookPracticeDialog.status);wrap:word-wrap;color:DjTheme.text-secondary;}
     }
 }

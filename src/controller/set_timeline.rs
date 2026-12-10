@@ -1,9 +1,9 @@
-//! Modeless arrangement editor. Only worker jobs open media or write project/export files.
+//! Modal arrangement editor. Only worker jobs open media or write project/export files.
 use super::*;
 use crate::{
     cancellation::Cancellation,
     set_timeline::{self as timeline, Clip, Point, Project},
-    TimelineRange, TimelineRow, TimelineWindow,
+    AppWindow, TimelineRange, TimelineRow,
 };
 
 enum Output {
@@ -25,7 +25,7 @@ pub(super) struct State {
     selected: Option<usize>,
     curve: i32,
     point: Option<usize>,
-    view: Option<TimelineWindow>,
+    view: Option<AppWindow>,
     dirty: bool,
     job: Option<Job>,
     monitor: Option<(std::rc::Weak<DualDeckEngine>, u64)>,
@@ -129,7 +129,7 @@ fn destination(path: PathBuf, ext: &str) -> Result<PathBuf, String> {
     Err(format!("Choose a .{ext} destination."))
 }
 impl State {
-    fn view(&self) -> Result<&TimelineWindow, String> {
+    fn view(&self) -> Result<&AppWindow, String> {
         self.view
             .as_ref()
             .ok_or_else(|| "Timeline window closed.".into())
@@ -197,7 +197,7 @@ impl State {
         let Some(v) = &self.view else {
             return;
         };
-        v.set_project_name(
+        v.timeline_dialog().set_project_name(
             self.path
                 .as_ref()
                 .and_then(|p| p.file_name())
@@ -205,11 +205,13 @@ impl State {
                     p.to_string_lossy().into_owned().into()
                 }),
         );
-        v.set_dirty(self.dirty);
-        v.set_project_end(self.project.end_ms() as i32);
-        v.set_tempo(self.project.bpm.to_string().into());
+        v.timeline_dialog().set_dirty(self.dirty);
+        v.timeline_dialog()
+            .set_project_end(self.project.end_ms() as i32);
+        v.timeline_dialog()
+            .set_tempo(self.project.bpm.to_string().into());
         let end = self.project.end_ms().max(1) as f64;
-        v.set_clips(ModelRc::new(VecModel::from(
+        v.timeline_dialog().set_clips(ModelRc::new(VecModel::from(
             self.project
                 .clips
                 .iter()
@@ -228,54 +230,61 @@ impl State {
                 })
                 .collect::<Vec<_>>(),
         )));
-        v.set_selected(self.selected.map_or(-1, |i| i as i32));
-        v.set_curve_index(self.curve);
+        v.timeline_dialog()
+            .set_selected(self.selected.map_or(-1, |i| i as i32));
+        v.timeline_dialog().set_curve_index(self.curve);
         if let Some(c) = self.selected.and_then(|i| self.project.clips.get(i)) {
-            v.set_source_path(c.path.to_string_lossy().as_ref().into());
-            v.set_clip_at(seconds(c.start_ms).into());
-            v.set_source_at(seconds(c.source_ms).into());
-            v.set_length(seconds(c.length_ms).into());
-            v.set_first_beat(c.first_beat_ms.map(seconds).unwrap_or_default().into());
-            v.set_native_bpm(
+            v.timeline_dialog()
+                .set_source_path(c.path.to_string_lossy().as_ref().into());
+            v.timeline_dialog().set_clip_at(seconds(c.start_ms).into());
+            v.timeline_dialog()
+                .set_source_at(seconds(c.source_ms).into());
+            v.timeline_dialog().set_length(seconds(c.length_ms).into());
+            v.timeline_dialog()
+                .set_first_beat(c.first_beat_ms.map(seconds).unwrap_or_default().into());
+            v.timeline_dialog().set_native_bpm(
                 c.source_bpm
                     .map(|b| b.to_string())
                     .unwrap_or_default()
                     .into(),
             );
             let pts = curve(c, self.curve);
-            v.set_points(ModelRc::new(VecModel::from(
+            v.timeline_dialog().set_points(ModelRc::new(VecModel::from(
                 pts.iter()
                     .map(|p| format!("{} s · {}", seconds(p.ms), p.value).into())
                     .collect::<Vec<slint::SharedString>>(),
             )));
-            v.set_point_index(self.point.map_or(-1, |i| i as i32));
-            v.set_point_at(
+            v.timeline_dialog()
+                .set_point_index(self.point.map_or(-1, |i| i as i32));
+            v.timeline_dialog().set_point_at(
                 self.point
                     .and_then(|i| pts.get(i))
                     .map_or_else(|| "0".into(), |p| seconds(p.ms).into()),
             );
-            v.set_point_value(self.point.and_then(|i| pts.get(i)).map_or_else(
-                || {
-                    if self.curve == 2 {
-                        "1".into()
-                    } else {
-                        "0".into()
-                    }
-                },
-                |p| p.value.to_string().into(),
-            ));
+            v.timeline_dialog()
+                .set_point_value(self.point.and_then(|i| pts.get(i)).map_or_else(
+                    || {
+                        if self.curve == 2 {
+                            "1".into()
+                        } else {
+                            "0".into()
+                        }
+                    },
+                    |p| p.value.to_string().into(),
+                ));
         }
     }
 }
 impl AudioController {
     pub(super) fn open_timeline(self: &Rc<Self>) -> Result<(), String> {
         if let Some(v) = &self.timeline.borrow().view {
-            return v.show().map_err(|e| e.to_string());
+            v.open_dialog(crate::DialogPage::Timeline);
+            return Ok(());
         }
-        let v = TimelineWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&v);
-        v.on_describe_range(
-            |a, b, duration| match interval(&a, &b, duration.max(0) as u64) {
+        let v = self.ui.upgrade().ok_or("Main window closed.")?;
+
+        v.timeline_dialog().on_describe_range(|a, b, duration| {
+            match interval(&a, &b, duration.max(0) as u64) {
                 Ok((start, end)) => TimelineRange {
                     label: format!(
                         "{}–{} s · {} s selected",
@@ -296,12 +305,12 @@ impl AudioController {
                     },
                     ..Default::default()
                 },
-            },
-        );
+            }
+        });
         macro_rules! wire{
             ($cb:ident,$method:ident $(,$arg:ident)*)=>{{
                 let weak=Rc::downgrade(self);
-                v.$cb(move|$($arg),*|{if let Some(c)=weak.upgrade(){
+                v.timeline_dialog().$cb(move|$($arg),*|{if let Some(c)=weak.upgrade(){
                     if let Err(e)=c.$method($($arg),*){c.timeline.borrow_mut().notice=e;}
                     c.poll_timeline();
                 }});
@@ -323,25 +332,18 @@ impl AudioController {
         wire!(on_mark_overlap, mark_timeline_overlap);
         wire!(on_render, render_timeline, mode, motion);
         let weak = Rc::downgrade(self);
-        v.on_halt(move || {
+        v.timeline_dialog().on_halt(move || {
             if let Some(c) = weak.upgrade() {
                 c.timeline.borrow_mut().halt();
             }
         });
         let weak = Rc::downgrade(self);
-        v.on_dismiss(move || {
+        v.timeline_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_timeline();
             }
         });
-        let weak = Rc::downgrade(self);
-        v.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_timeline();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        v.show().map_err(|e| e.to_string())?;
+        v.open_dialog(crate::DialogPage::Timeline);
         let mut st = self.timeline.borrow_mut();
         st.view = Some(v);
         st.refresh();
@@ -353,12 +355,13 @@ impl AudioController {
         let mut st = self.timeline.borrow_mut();
         st.halt();
         if let Some(v) = st.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::Timeline);
         }
     }
     fn timeline_file(&self, action: i32) -> Result<(), String> {
         let mut st = self.timeline.borrow_mut();
         st.idle()?;
+        let dialog = st.view()?.file_dialog();
         match action {
             0 => {
                 st.stop_audio();
@@ -370,14 +373,14 @@ impl AudioController {
                 st.dirty = false;
                 st.notice = "New arrangement.".into();
                 if let Some(v) = &st.view {
-                    v.set_mark_in("".into());
-                    v.set_mark_out("".into());
+                    v.timeline_dialog().set_mark_in("".into());
+                    v.timeline_dialog().set_mark_out("".into());
                 }
                 st.refresh();
                 Ok(())
             }
             1 => st.start("Opening project…", move |c| {
-                let path = rfd::FileDialog::new()
+                let path = dialog
                     .set_title(crate::message_text::native("Open arrangement"))
                     .add_filter(crate::message_text::native("Set arrangement"), &["drdjset"])
                     .pick_file()
@@ -394,7 +397,7 @@ impl AudioController {
                     let path = match path {
                         Some(p) => p,
                         None => destination(
-                            rfd::FileDialog::new()
+                            dialog
                                 .set_title(crate::message_text::native("Save arrangement"))
                                 .add_filter(
                                     crate::message_text::native("Set arrangement"),
@@ -477,10 +480,10 @@ impl AudioController {
         let mut st = self.timeline.borrow_mut();
         let i = st.index()?;
         let v = st.view()?;
-        let start = milliseconds(&v.get_clip_at(), "project position")?;
-        let src = milliseconds(&v.get_source_at(), "source position")?;
-        let len = milliseconds(&v.get_length(), "clip length")?;
-        let raw = v.get_native_bpm();
+        let start = milliseconds(&v.timeline_dialog().get_clip_at(), "project position")?;
+        let src = milliseconds(&v.timeline_dialog().get_source_at(), "source position")?;
+        let len = milliseconds(&v.timeline_dialog().get_length(), "clip length")?;
+        let raw = v.timeline_dialog().get_native_bpm();
         let bpm = (!raw.trim().is_empty())
             .then(|| {
                 raw.trim()
@@ -488,7 +491,7 @@ impl AudioController {
                     .map_err(|_| "Enter a numeric source tempo.")
             })
             .transpose()?;
-        let raw = v.get_first_beat();
+        let raw = v.timeline_dialog().get_first_beat();
         let beat = (!raw.trim().is_empty())
             .then(|| milliseconds(&raw, "first beat"))
             .transpose()?;
@@ -509,6 +512,7 @@ impl AudioController {
         let mut st = self.timeline.borrow_mut();
         let bpm = st
             .view()?
+            .timeline_dialog()
             .get_tempo()
             .trim()
             .parse()
@@ -549,8 +553,9 @@ impl AudioController {
     fn relink_timeline(&self) -> Result<(), String> {
         let mut st = self.timeline.borrow_mut();
         let idx = st.index()?;
+        let dialog = st.view()?.file_dialog();
         st.start("Choose the matching source recording…", move |c| {
-            let path = rfd::FileDialog::new()
+            let path = dialog
                 .add_filter(
                     crate::message_text::native("Audio"),
                     crate::audio_formats::EXTENSIONS,
@@ -584,8 +589,9 @@ impl AudioController {
         let kind = st.curve;
         let v = st.view()?;
         let point = Point {
-            ms: milliseconds(&v.get_point_at(), "automation point")?,
+            ms: milliseconds(&v.timeline_dialog().get_point_at(), "automation point")?,
             value: v
+                .timeline_dialog()
                 .get_point_value()
                 .trim()
                 .parse()
@@ -624,8 +630,10 @@ impl AudioController {
         let st = self.timeline.borrow();
         let clip = &st.project.clips[st.index()?];
         let v = st.view()?;
-        v.set_mark_in(seconds(clip.start_ms).into());
-        v.set_mark_out(seconds(clip.start_ms + clip.length_ms).into());
+        v.timeline_dialog()
+            .set_mark_in(seconds(clip.start_ms).into());
+        v.timeline_dialog()
+            .set_mark_out(seconds(clip.start_ms + clip.length_ms).into());
         Ok(())
     }
     fn mark_timeline_overlap(&self) -> Result<(), String> {
@@ -646,15 +654,15 @@ impl AudioController {
             .min()
             .ok_or("This clip has no overlap. Move its project start first.")?;
         let v = st.view()?;
-        v.set_mark_in(seconds(mark.0).into());
-        v.set_mark_out(seconds(mark.1).into());
+        v.timeline_dialog().set_mark_in(seconds(mark.0).into());
+        v.timeline_dialog().set_mark_out(seconds(mark.1).into());
         Ok(())
     }
     fn render_timeline(&self, mode: i32, animate: bool) -> Result<(), String> {
         let mut st = self.timeline.borrow_mut();
         let v = st.view()?;
-        let a = v.get_mark_in();
-        let b = v.get_mark_out();
+        let a = v.timeline_dialog().get_mark_in();
+        let b = v.timeline_dialog().get_mark_out();
         let (start, end) = interval(&a, &b, st.project.end_ms())?;
         st.project.interval(start, end)?;
         let project = st.project.clone();
@@ -676,9 +684,10 @@ impl AudioController {
             2 => ("mp4", "MP4 video"),
             _ => return Err("Unknown export format.".into()),
         };
+        let dialog = v.file_dialog();
         st.start("Rendering the marked interval…", move |c| {
             let path = destination(
-                rfd::FileDialog::new()
+                dialog
                     .add_filter(crate::message_text::native(name), &[ext])
                     .set_title(crate::message_text::native(name))
                     .set_file_name(format!("set.{ext}"))
@@ -730,8 +739,8 @@ impl AudioController {
                         st.point = None;
                         st.dirty = false;
                         if let Some(v) = &st.view {
-                            v.set_mark_in("".into());
-                            v.set_mark_out("".into());
+                            v.timeline_dialog().set_mark_in("".into());
+                            v.timeline_dialog().set_mark_out("".into());
                         }
                         Ok(format!(
                             "Project opened. {} missing sources.",
@@ -771,9 +780,9 @@ impl AudioController {
             st.refresh();
         }
         if let Some(v) = &st.view {
-            v.set_has_route(route);
-            v.set_busy(st.job.is_some());
-            v.set_status(st.notice.as_str().into());
+            v.timeline_dialog().set_has_route(route);
+            v.timeline_dialog().set_busy(st.job.is_some());
+            v.timeline_dialog().set_status(st.notice.as_str().into());
         }
     }
 }

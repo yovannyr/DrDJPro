@@ -127,7 +127,7 @@ impl VocalState {
         self.follow = false;
         self.due = None;
     }
-    pub(super) fn invalidate(&mut self, v: Option<&PassageWindow>) {
+    pub(super) fn invalidate(&mut self, v: Option<&AppWindow>) {
         self.stop();
         self.scan.cancel();
         self.found = None;
@@ -136,9 +136,9 @@ impl VocalState {
             .follow
             .then(|| Instant::now() + Duration::from_millis(400));
         if let Some(v) = v {
-            v.set_overlap_index(-1);
-            v.set_overlaps(Default::default());
-            v.set_vocal_status(if self.follow {
+            v.passage_dialog().set_overlap_index(-1);
+            v.passage_dialog().set_overlaps(Default::default());
+            v.passage_dialog().set_vocal_status(if self.follow {
                 "Updating vocal alignment…".into()
             } else {
                 Default::default()
@@ -146,13 +146,14 @@ impl VocalState {
         }
     }
 }
-fn timing(v: &PassageWindow) -> Result<PairTiming, String> {
+fn timing(v: &AppWindow) -> Result<PairTiming, String> {
     let tempo = |x: &str| {
         x.trim()
             .parse::<f64>()
             .map_err(|_| "Enter a tempo multiplier between 0.5 and 2.")
     };
     let delay = v
+        .passage_dialog()
         .get_offset_b()
         .trim()
         .parse::<f64>()
@@ -160,10 +161,16 @@ fn timing(v: &PassageWindow) -> Result<PairTiming, String> {
         .filter(|n| n.is_finite() && n.abs() <= 16.)
         .ok_or("Enter B delay within the transition window.")?;
     let t = PairTiming {
-        starts_ms: [ms(&v.get_start_a())?, ms(&v.get_start_b())?],
-        length_ms: ms(&v.get_length())?,
+        starts_ms: [
+            ms(&v.passage_dialog().get_start_a())?,
+            ms(&v.passage_dialog().get_start_b())?,
+        ],
+        length_ms: ms(&v.passage_dialog().get_length())?,
         offset_b_ms: (delay * 1000.).round() as i64,
-        tempos: [tempo(&v.get_tempo_a())?, tempo(&v.get_tempo_b())?],
+        tempos: [
+            tempo(&v.passage_dialog().get_tempo_a())?,
+            tempo(&v.passage_dialog().get_tempo_b())?,
+        ],
         pitches: [0, 0],
     };
     if t.length_ms < 1000 {
@@ -173,9 +180,9 @@ fn timing(v: &PassageWindow) -> Result<PairTiming, String> {
     Ok(t)
 }
 impl AudioController {
-    pub(super) fn wire_vocals(self: &Rc<Self>, v: &PassageWindow) {
+    pub(super) fn wire_vocals(self: &Rc<Self>, v: &AppWindow) {
         let w = Rc::downgrade(self);
-        v.on_scan_vocals(move || {
+        v.passage_dialog().on_scan_vocals(move || {
             if let Some(c) = w.upgrade() {
                 let mut s = c.passages.borrow_mut();
                 s.vocals.follow = true;
@@ -185,7 +192,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_select_overlap(move |i| {
+        v.passage_dialog().on_select_overlap(move |i| {
             if let Some(c) = w.upgrade() {
                 let mut s = c.passages.borrow_mut();
                 s.vocals.stop();
@@ -193,18 +200,19 @@ impl AudioController {
                     .ok()
                     .filter(|i| s.vocals.found.as_ref().is_some_and(|f| *i < f.ranges.len()));
                 if let Some(v) = &s.view {
-                    v.set_overlap_index(s.vocals.selected.map_or(-1, |i| i as i32));
+                    v.passage_dialog()
+                        .set_overlap_index(s.vocals.selected.map_or(-1, |i| i as i32));
                 }
             }
         });
         let w = Rc::downgrade(self);
-        v.on_stop_overlap(move || {
+        v.passage_dialog().on_stop_overlap(move || {
             if let Some(c) = w.upgrade() {
                 c.passages.borrow_mut().vocals.stop();
             }
         });
         let w = Rc::downgrade(self);
-        v.on_hear_overlap(move || {
+        v.passage_dialog().on_hear_overlap(move || {
             if let Some(c) = w.upgrade() {
                 c.hear_overlap();
             }
@@ -264,8 +272,8 @@ impl AudioController {
             s.vocals.scan.cancel();
             s.vocals.found = None;
             s.vocals.selected = None;
-            v.set_overlaps(Default::default());
-            v.set_overlap_index(-1);
+            v.passage_dialog().set_overlaps(Default::default());
+            v.passage_dialog().set_overlap_index(-1);
             if let [Some(a), Some(b)] = &s.pins {
                 match timing(v) {
                     Ok(t) => {
@@ -273,12 +281,14 @@ impl AudioController {
                         s.vocals
                             .scan
                             .submit(Box::new(move |c| inspect(paths, t, c)));
-                        v.set_vocal_status("Checking prepared vocal stems…".into());
+                        v.passage_dialog()
+                            .set_vocal_status("Checking prepared vocal stems…".into());
                     }
-                    Err(e) => v.set_vocal_status(e.into()),
+                    Err(e) => v.passage_dialog().set_vocal_status(e.into()),
                 }
             } else {
-                v.set_vocal_status("Pin both tracks to align their vocals.".into());
+                v.passage_dialog()
+                    .set_vocal_status("Pin both tracks to align their vocals.".into());
             }
         }
         if let Some(r) = s.vocals.scan.poll() {
@@ -292,7 +302,7 @@ impl AudioController {
                         }
                         (false, false) => "Vocal overlaps on the shared transition timeline.",
                     };
-                    v.set_overlaps(ModelRc::new(VecModel::from(
+                    v.passage_dialog().set_overlaps(ModelRc::new(VecModel::from(
                         f.ranges
                             .iter()
                             .map(|(a, b)| {
@@ -305,17 +315,18 @@ impl AudioController {
                             .collect::<Vec<_>>(),
                     )));
                     s.vocals.selected = (!f.ranges.is_empty()).then_some(0);
-                    v.set_overlap_index(s.vocals.selected.map_or(-1, |i| i as i32));
+                    v.passage_dialog()
+                        .set_overlap_index(s.vocals.selected.map_or(-1, |i| i as i32));
                     s.vocals.found = Some(Arc::new(f));
-                    v.set_vocal_status(status.into());
+                    v.passage_dialog().set_vocal_status(status.into());
                 }
-                Err(e) => v.set_vocal_status(e.into()),
+                Err(e) => v.passage_dialog().set_vocal_status(e.into()),
             }
         }
         let engine = self.engine.borrow();
         let route =
             engine.preview_route_available() && self.pending_device_switch.borrow().is_none();
-        v.set_vocal_route(route);
+        v.passage_dialog().set_vocal_route(route);
         if s.vocals.owner.as_ref().is_some_and(|(weak, epoch)| {
             !route
                 || weak
@@ -328,11 +339,12 @@ impl AudioController {
             match audio.and_then(|p| engine.play_sample_preview(&p)) {
                 Ok(()) => {
                     *epoch = engine.preview_epoch();
-                    v.set_vocal_status("Playing selected overlap on headphones.".into());
+                    v.passage_dialog()
+                        .set_vocal_status("Playing selected overlap on headphones.".into());
                 }
                 Err(e) => {
                     s.vocals.owner = None;
-                    v.set_vocal_status(e.into());
+                    v.passage_dialog().set_vocal_status(e.into());
                 }
             }
         }

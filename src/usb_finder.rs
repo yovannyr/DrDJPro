@@ -402,15 +402,17 @@ mod tests {
         assert!(!ui.get_audio_device_open());
         click("Close USB device finder");
         assert!(!ui.get_usb_finder_open());
-        for label in [
-            "Show headphone monitor",
-            "Show sampler",
-            "Show delay effects",
-            "Show mixer EQ",
+        for (open, close) in [
+            ("Show headphone monitor", "Close headphone monitor"),
+            ("Show sampler", "Close sampler"),
+            ("Show delay effects", "Close delay effects"),
         ] {
-            click(label);
+            click(open);
             assert!(!ui.get_usb_finder_open());
+            click(close);
         }
+        click("Show mixer EQ");
+        assert!(!ui.get_usb_finder_open());
         assert_eq!(ui.get_left_position(), 42.0);
         assert!(ui.get_left_playing());
         assert_eq!(ui.get_left_title(), "Keep this track");

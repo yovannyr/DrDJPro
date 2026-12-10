@@ -2,48 +2,73 @@ import { MessageText } from "message-text.slint";
 import { LineEdit, ComboBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import {DjTheme} from "theme.slint";
-export component PassageWindow inherits Window{
-    title:@tr("Passage comparison");preferred-width:690px;preferred-height:490px;min-width:535px;min-height:410px;background:DjTheme.app-bg;
-    in property<string> title-a;in property<string> title-b;
-    in-out property<string> start-a:"0";in-out property<string> start-b:"0";in-out property<string> length:"8";
-    in property<string> mix; in property<string> drums;in property<string> status;
-    callback pin(bool);callback settings-changed();callback measure();callback dismiss();
-    in-out property<string> tempo-a:"1";in-out property<string> tempo-b:"1";in-out property<string> offset-b:"0";
-    in property<[string]> overlaps;in property<int> overlap-index:-1;in property<bool> vocal-route;in property<string> vocal-status;
-    callback scan-vocals();callback select-overlap(int);callback hear-overlap();callback stop-overlap();
-    changed tempo-a=>{root.settings-changed();} changed tempo-b=>{root.settings-changed();} changed offset-b=>{root.settings-changed();}
-    changed start-a=>{root.settings-changed();} changed start-b=>{root.settings-changed();} changed length=>{root.settings-changed();}
+export global PassageDialog {
+    in property<string> title-a;
+    in property<string> title-b;
+    in-out property<string> start-a:"0";
+    in-out property<string> start-b:"0";
+    in-out property<string> length:"8";
+    in property<string> mix;
+    in property<string> drums;
+    in property<string> status;
+    callback pin(bool);
+    callback settings-changed();
+    callback measure();
+    callback dismiss();
+    in-out property<string> tempo-a:"1";
+    in-out property<string> tempo-b:"1";
+    in-out property<string> offset-b:"0";
+    in property<[string]> overlaps;
+    in property<int> overlap-index:-1;
+    in property<bool> vocal-route;
+    in property<string> vocal-status;
+    callback scan-vocals();
+    callback select-overlap(int);
+    callback hear-overlap();
+    callback stop-overlap();
+}
+
+export component PassagePanel inherits Rectangle {
+    property <string> tempo-a <=> PassageDialog.tempo-a;
+    property <string> tempo-b <=> PassageDialog.tempo-b;
+    property <string> offset-b <=> PassageDialog.offset-b;
+    property <string> start-a <=> PassageDialog.start-a;
+    property <string> start-b <=> PassageDialog.start-b;
+    property <string> length <=> PassageDialog.length;
+    background:DjTheme.app-bg;
+    changed tempo-a=>{PassageDialog.settings-changed();} changed tempo-b=>{PassageDialog.settings-changed();} changed offset-b=>{PassageDialog.settings-changed();}
+    changed start-a=>{PassageDialog.settings-changed();} changed start-b=>{PassageDialog.settings-changed();} changed length=>{PassageDialog.settings-changed();}
     VerticalLayout{
         padding:12px;spacing:8px;
         for name[i] in ["A","B"]:HorizontalLayout{spacing:6px;
-            Button{text:@tr("Use selected as ")+name; clicked=>{root.pin(i==1);}}
-            Text{text:i==0?root.title-a:root.title-b;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
+            Button{text:@tr("Use selected as ")+name; clicked=>{PassageDialog.pin(i==1);}}
+            Text{text:i==0?PassageDialog.title-a:PassageDialog.title-b;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
             Text{text:@tr("Start (s)");color:DjTheme.text-secondary;vertical-alignment:center;}
-            LineEdit{width:78px;text:i==0?root.start-a:root.start-b;edited=>{if i==0{root.start-a=self.text;}else{root.start-b=self.text;}}accessible-label:name+@tr(" start in seconds");}
+            LineEdit{width:78px;text:i==0?PassageDialog.start-a:PassageDialog.start-b;edited=>{if i==0{PassageDialog.start-a=self.text;}else{PassageDialog.start-b=self.text;}}accessible-label:name+@tr(" start in seconds");}
         }
         HorizontalLayout{spacing:6px;
             Text{text:@tr("Shared duration (s)");color:DjTheme.text-secondary;vertical-alignment:center;}
-            LineEdit{width:76px;text<=>root.length;accessible-label:@tr("Passage duration, one to sixteen seconds");}
-            Button{text:@tr("Measure loudness");clicked=>{root.measure();}}
+            LineEdit{width:76px;text<=>PassageDialog.length;accessible-label:@tr("Passage duration, one to sixteen seconds");}
+            Button{text:@tr("Measure loudness");clicked=>{PassageDialog.measure();}}
             Rectangle{horizontal-stretch:1;}
         }
-        Text{text:@tr("Full mix · B minus A   ")+root.mix;color:DjTheme.text-primary;wrap:word-wrap;}
-        Text{text:@tr("Drums · B minus A   ")+root.drums;color:DjTheme.text-primary;wrap:word-wrap;}
+        Text{text:@tr("Full mix · B minus A   ")+PassageDialog.mix;color:DjTheme.text-primary;wrap:word-wrap;}
+        Text{text:@tr("Drums · B minus A   ")+PassageDialog.drums;color:DjTheme.text-primary;wrap:word-wrap;}
         HorizontalLayout{spacing:5px;
-            Text{text:@tr("Tempo A ×");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:52px;text<=>root.tempo-a;}
-            Text{text:@tr("B ×");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:52px;text<=>root.tempo-b;}
-            Text{text:@tr("B delay (s)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:62px;text<=>root.offset-b;}
-            Button{text:@tr("Find vocal overlaps");clicked=>{root.scan-vocals();}}
+            Text{text:@tr("Tempo A ×");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:52px;text<=>PassageDialog.tempo-a;}
+            Text{text:@tr("B ×");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:52px;text<=>PassageDialog.tempo-b;}
+            Text{text:@tr("B delay (s)");color:DjTheme.text-secondary;vertical-alignment:center;}LineEdit{width:62px;text<=>PassageDialog.offset-b;}
+            Button{text:@tr("Find vocal overlaps");clicked=>{PassageDialog.scan-vocals();}}
         }
         HorizontalLayout{spacing:5px;
-            ComboBox{model:root.overlaps;current-index:root.overlap-index;horizontal-stretch:1;enabled:root.overlaps.length>0;accessible-label:@tr("Overlapping vocals on transition timeline");selected(item)=>{root.select-overlap(self.current-index);}}
-            Button{text:@tr("Hear overlap");enabled:root.vocal-route && root.overlap-index>=0;clicked=>{root.hear-overlap();}}
-            Button{text:@tr("Stop");clicked=>{root.stop-overlap();}}
+            ComboBox{model:PassageDialog.overlaps;current-index:PassageDialog.overlap-index;horizontal-stretch:1;enabled:PassageDialog.overlaps.length>0;accessible-label:@tr("Overlapping vocals on transition timeline");selected(item)=>{PassageDialog.select-overlap(self.current-index);}}
+            Button{text:@tr("Hear overlap");enabled:PassageDialog.vocal-route && PassageDialog.overlap-index>=0;clicked=>{PassageDialog.hear-overlap();}}
+            Button{text:@tr("Stop");clicked=>{PassageDialog.stop-overlap();}}
         }
-        Text{text:MessageText.display(root.vocal-status);color:DjTheme.text-secondary;wrap:word-wrap;}
-        if !root.vocal-route:Text{text:@tr("Vocal audition needs a separate headphone output.");color:DjTheme.text-secondary;}
+        Text{text:MessageText.display(PassageDialog.vocal-status);color:DjTheme.text-secondary;wrap:word-wrap;}
+        if !PassageDialog.vocal-route:Text{text:@tr("Vocal audition needs a separate headphone output.");color:DjTheme.text-secondary;}
         Rectangle{vertical-stretch:1;}
-        Text{text:MessageText.display(root.status);color:DjTheme.text-secondary;wrap:word-wrap;}
-        HorizontalLayout{Rectangle{horizontal-stretch:1;}Button{text:@tr("Close");clicked=>{root.dismiss();}}}
+        Text{text:MessageText.display(PassageDialog.status);color:DjTheme.text-secondary;wrap:word-wrap;}
+        HorizontalLayout{Rectangle{horizontal-stretch:1;}Button{text:@tr("Close");clicked=>{PassageDialog.dismiss();}}}
     }
 }

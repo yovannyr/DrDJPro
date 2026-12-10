@@ -1,0 +1,15 @@
+import { TextEdit } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
+export global DvsLicenseDialog {
+    in property <string> license-text;
+    callback dismiss();
+}
+
+export component DvsLicensePanel inherits Rectangle {
+
+    VerticalLayout {
+        padding:12px; spacing:8px;
+        TextEdit {accessible-label:@tr("DVS decoder license and source text");read-only:true;text:DvsLicenseDialog.license-text;}
+        Button {text:@tr("CLOSE");accessible-label:@tr("Close DVS license");clicked=>{DvsLicenseDialog.dismiss();}}
+    }
+}

@@ -1,5 +1,5 @@
 use super::{local_keys::Version, set_planning::Lane, *};
-use crate::{cancellation::Cancellation, PassageWindow};
+use crate::cancellation::Cancellation;
 use drdjpro_ui_spike::{media::stems::VoiceCategory, prepared_stems::PreparedStems};
 use ebur128::{EbuR128, Mode};
 mod vocals;
@@ -16,7 +16,7 @@ struct Comparison {
 }
 #[derive(Default)]
 pub(super) struct State {
-    view: Option<PassageWindow>,
+    view: Option<AppWindow>,
     pins: [Option<Pin>; 2],
     job: Lane<Comparison>,
     vocals: vocals::VocalState,
@@ -26,9 +26,9 @@ impl State {
         self.job.cancel();
         self.vocals.invalidate(self.view.as_ref());
         if let Some(v) = &self.view {
-            v.set_mix("—".into());
-            v.set_drums("—".into());
-            v.set_status(msg.into());
+            v.passage_dialog().set_mix("—".into());
+            v.passage_dialog().set_drums("—".into());
+            v.passage_dialog().set_status(msg.into());
         }
     }
 }
@@ -136,19 +136,29 @@ fn compare(
 impl AudioController {
     pub(super) fn open_passages(self: &Rc<Self>) -> Result<(), String> {
         if let Some(v) = &self.passages.borrow().view {
-            return v.show().map_err(|e| e.to_string());
+            v.open_dialog(crate::DialogPage::Passage);
+            return Ok(());
         }
-        let view = PassageWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&view);
+        let view = self.ui.upgrade().ok_or("Main window closed.")?;
+        let dialog = view.passage_dialog();
+        dialog.set_title_a(Default::default());
+        dialog.set_title_b(Default::default());
+        dialog.set_start_a("0".into());
+        dialog.set_start_b("0".into());
+        dialog.set_length("8".into());
+        dialog.set_tempo_a("1".into());
+        dialog.set_tempo_b("1".into());
+        dialog.set_offset_b("0".into());
+
         self.wire_vocals(&view);
         let weak = Rc::downgrade(self);
-        view.on_pin(move |side| {
+        view.passage_dialog().on_pin(move |side| {
             if let Some(c) = weak.upgrade() {
                 c.pin_passage(side);
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_settings_changed(move || {
+        view.passage_dialog().on_settings_changed(move || {
             if let Some(c) = weak.upgrade() {
                 c.passages
                     .borrow_mut()
@@ -156,25 +166,18 @@ impl AudioController {
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_measure(move || {
+        view.passage_dialog().on_measure(move || {
             if let Some(c) = weak.upgrade() {
                 c.measure_passages();
             }
         });
         let weak = Rc::downgrade(self);
-        view.on_dismiss(move || {
+        view.passage_dialog().on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
                 c.close_passages();
             }
         });
-        let weak = Rc::downgrade(self);
-        view.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                c.close_passages();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        view.show().map_err(|e| e.to_string())?;
+        view.open_dialog(crate::DialogPage::Passage);
         let mut s = self.passages.borrow_mut();
         s.view = Some(view);
         s.invalidate("Pin both library tracks and select their source passages.");
@@ -190,7 +193,7 @@ impl AudioController {
         s.vocals.close();
         s.pins = [None, None];
         if let Some(v) = s.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::Passage);
         }
     }
     fn pin_passage(&self, b: bool) {
@@ -207,7 +210,8 @@ impl AudioController {
         }
         let Some(t) = lib.track_by_id(id) else {
             if let Some(v) = &s.view {
-                v.set_status("Select a track in the library.".into());
+                v.passage_dialog()
+                    .set_status("Select a track in the library.".into());
             }
             return;
         };
@@ -227,9 +231,9 @@ impl AudioController {
         };
         if let Some(v) = &s.view {
             if b {
-                v.set_title_b(pin.name.as_str().into());
+                v.passage_dialog().set_title_b(pin.name.as_str().into());
             } else {
-                v.set_title_a(pin.name.as_str().into());
+                v.passage_dialog().set_title_a(pin.name.as_str().into());
             }
         }
         s.pins[usize::from(b)] = Some(pin);
@@ -241,19 +245,25 @@ impl AudioController {
             return;
         };
         let [Some(a), Some(b)] = &s.pins else {
-            v.set_status("Pin both library tracks.".into());
+            v.passage_dialog()
+                .set_status("Pin both library tracks.".into());
             return;
         };
-        let p = ms(&v.get_start_a())
-            .and_then(|a| Ok(([a, ms(&v.get_start_b())?], ms(&v.get_length())?)));
+        let p = ms(&v.passage_dialog().get_start_a()).and_then(|a| {
+            Ok((
+                [a, ms(&v.passage_dialog().get_start_b())?],
+                ms(&v.passage_dialog().get_length())?,
+            ))
+        });
         let (starts, len) = match p {
             Ok((s, l)) if (1000..=16000).contains(&l) => (s, l),
             Ok(_) => {
-                v.set_status("Choose a common duration from 1 to 16 seconds.".into());
+                v.passage_dialog()
+                    .set_status("Choose a common duration from 1 to 16 seconds.".into());
                 return;
             }
             Err(e) => {
-                v.set_status(e.into());
+                v.passage_dialog().set_status(e.into());
                 return;
             }
         };
@@ -276,9 +286,9 @@ impl AudioController {
             {
                 s.pins[idx] = None;
                 if idx == 0 {
-                    v.set_title_a(Default::default());
+                    v.passage_dialog().set_title_a(Default::default());
                 } else {
-                    v.set_title_b(Default::default());
+                    v.passage_dialog().set_title_b(Default::default());
                 }
                 s.invalidate("Track changed. Pin it again.");
                 return;
@@ -287,9 +297,9 @@ impl AudioController {
         if let Some(done) = result {
             match done {
                 Ok(r) => {
-                    v.set_mix(r.mix.into());
-                    v.set_drums(r.drums.into());
-                    v.set_status(
+                    v.passage_dialog().set_mix(r.mix.into());
+                    v.passage_dialog().set_drums(r.drums.into());
+                    v.passage_dialog().set_status(
                         "Integrated BS.1770 loudness over the selected source intervals.".into(),
                     );
                 }

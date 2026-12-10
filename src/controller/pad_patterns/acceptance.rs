@@ -59,7 +59,10 @@ fn m09_disconnected_pad_take_requires_confirmation_and_survives_reopen() {
             let book = c.pad_patterns.borrow().book.clone().unwrap();
             assert_eq!(book.base.hits, expected);
             assert_eq!(book.fill.hits, expected[..2]);
-            assert!(!view.get_draft() && !view.get_recording());
+            assert!(
+                !view.pad_pattern_dialog().get_draft()
+                    && !view.pad_pattern_dialog().get_recording()
+            );
             c.close_library().unwrap();
             continue;
         }
@@ -76,7 +79,7 @@ fn m09_disconnected_pad_take_requires_confirmation_and_survives_reopen() {
         // Timestamped hardware input is delivered in one batch. Use a past recording
         // origin so that all onsets precede the stop/disconnect without sleeping.
         let record = |fill, count: usize| {
-            view.invoke_record_take(fill, 120);
+            view.pad_pattern_dialog().invoke_record_take(fill, 120);
             let start = Instant::now() - Duration::from_secs(1);
             c.pad_patterns.borrow_mut().take.as_mut().unwrap().start = start;
             press(&ui, &c, 0, start - Duration::from_millis(1));
@@ -90,38 +93,41 @@ fn m09_disconnected_pad_take_requires_confirmation_and_survives_reopen() {
             }
         };
         record(false, 4);
-        view.invoke_stop_recording();
+        view.pad_pattern_dialog().invoke_stop_recording();
         press(&ui, &c, 1, Instant::now() + Duration::from_millis(1));
         assert_eq!(
             c.pad_patterns.borrow().take.as_ref().unwrap().pattern.hits,
             expected
         );
         let preview_epoch = engine.preview_epoch();
-        assert!(!view.get_has_headphones());
-        view.invoke_audition_take();
-        assert!(view.get_status().contains("headphone"));
+        assert!(!view.pad_pattern_dialog().get_has_headphones());
+        view.pad_pattern_dialog().invoke_audition_take();
+        assert!(view.pad_pattern_dialog().get_status().contains("headphone"));
         assert_eq!(engine.preview_epoch(), preview_epoch);
-        view.invoke_discard_take();
+        view.pad_pattern_dialog().invoke_discard_take();
         assert_eq!(
             c.pad_patterns.borrow().book.as_ref().unwrap(),
             &Patterns::default()
         );
 
         let confirm = || {
-            view.invoke_accept_take();
-            view.invoke_accept_take();
+            view.pad_pattern_dialog().invoke_accept_take();
+            view.pad_pattern_dialog().invoke_accept_take();
             wait(&c, || c.pad_patterns.borrow().take.is_none());
-            assert!(!view.get_can_accept());
+            assert!(!view.pad_pattern_dialog().get_can_accept());
         };
         record(false, 4);
-        view.invoke_stop_recording();
+        view.pad_pattern_dialog().invoke_stop_recording();
         confirm();
         record(true, 2);
         // Same recovery and connection flags used by main's device discovery.
         c.mc4000_release_holds();
         ui.set_mc4000_connected(false);
         c.tick();
-        assert!(!view.get_recording() && view.get_can_accept());
+        assert!(
+            !view.pad_pattern_dialog().get_recording()
+                && view.pad_pattern_dialog().get_can_accept()
+        );
         assert!(c
             .pad_patterns
             .borrow()
@@ -133,7 +139,10 @@ fn m09_disconnected_pad_take_requires_confirmation_and_survives_reopen() {
             .is_empty());
         ui.set_mc4000_connected(true);
         c.tick();
-        assert!(!view.get_recording() && view.get_can_accept());
+        assert!(
+            !view.pad_pattern_dialog().get_recording()
+                && view.pad_pattern_dialog().get_can_accept()
+        );
         press(&ui, &c, 2, Instant::now() + Duration::from_millis(1));
         assert_eq!(
             c.pad_patterns.borrow().take.as_ref().unwrap().pattern.hits,

@@ -2,54 +2,72 @@ import { MessageText } from "message-text.slint";
 import { LineEdit, ListView, ComboBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
-export component HookWindow inherits Window {
-    title: @tr("Wordplay marks"); preferred-width:730px; preferred-height:530px; min-width:585px; min-height:425px; background:DjTheme.app-bg;
-    in property<string> title-label; in property<[string]> cues;
-    in-out property<string> position:"0"; in-out property<string> term;
-    in property<[string]> rows; in property<int> selection:-1;
-    in property<bool> more; in property<bool> busy; in property<bool> route; in property<string> status;
-    callback use-library(); callback use-cue(int); callback search(string);callback next-page();
-    callback choose(int); callback save(); callback remove(); callback listen(); callback stop(); callback dismiss();
+export global HookDialog {
+    in property<string> title-label;
+    in property<[string]> cues;
+    in-out property<string> position:"0";
+    in-out property<string> term;
+    in property<[string]> rows;
+    in property<int> selection:-1;
+    in property<bool> more;
+    in property<bool> busy;
+    in property<bool> route;
+    in property<string> status;
+    callback use-library();
+    callback use-cue(int);
+    callback search(string);
+    callback next-page();
+    callback choose(int);
+    callback save();
+    callback remove();
+    callback listen();
+    callback stop();
+    callback dismiss();
     callback open-practice();
+}
+
+export component HookPanel inherits Rectangle {
+
+         background:DjTheme.app-bg;
     VerticalLayout {
         padding:12px; spacing:7px;
         HorizontalLayout {
             spacing:5px;
-            Text { text:root.title-label == "" ? @tr("Select a track in the library.") : root.title-label; color:DjTheme.text-primary; vertical-alignment:center; horizontal-stretch:1; overflow:elide; }
-            Button { text:@tr("New mark on selected track"); enabled:!root.busy; clicked => {root.use-library();} }
-            Button {text:@tr("Cue practice");clicked=>{root.open-practice();}}
+            Text { text:HookDialog.title-label == "" ? @tr("Select a track in the library.") : HookDialog.title-label; color:DjTheme.text-primary; vertical-alignment:center; horizontal-stretch:1; overflow:elide; }
+            Button { text:@tr("New mark on selected track"); enabled:!HookDialog.busy; clicked => {HookDialog.use-library();} }
+            Button {text:@tr("Cue practice");clicked=>{HookDialog.open-practice();}}
         }
         HorizontalLayout {
             spacing:5px;
             Text { text:@tr("Saved cue"); color:DjTheme.text-secondary; vertical-alignment:center; }
-            ComboBox { model:root.cues; enabled:root.cues.length>0 && !root.busy; selected(item)=>{root.use-cue(self.current-index);} }
+            ComboBox { model:HookDialog.cues; enabled:HookDialog.cues.length>0 && !HookDialog.busy; selected(item)=>{HookDialog.use-cue(self.current-index);} }
             Text { text:@tr("Position (s)"); color:DjTheme.text-secondary; vertical-alignment:center; }
-            LineEdit {text<=>root.position; horizontal-stretch:1;accessible-label:@tr("Source position in seconds");}
+            LineEdit {text<=>HookDialog.position; horizontal-stretch:1;accessible-label:@tr("Source position in seconds");}
         }
         HorizontalLayout {
             spacing:5px;
             Text {text:@tr("Word or phrase");color:DjTheme.text-secondary;vertical-alignment:center;}
-            LineEdit {text<=>root.term;horizontal-stretch:1;accessible-label:@tr("Word or phrase at this position");}
-            Button {text:@tr("Save");enabled:!root.busy && root.term!="";clicked=>{root.save();}}
-            Button {text:@tr("Remove");enabled:root.selection>=0 && !root.busy;clicked=>{root.remove();}}
+            LineEdit {text<=>HookDialog.term;horizontal-stretch:1;accessible-label:@tr("Word or phrase at this position");}
+            Button {text:@tr("Save");enabled:!HookDialog.busy && HookDialog.term!="";clicked=>{HookDialog.save();}}
+            Button {text:@tr("Remove");enabled:HookDialog.selection>=0 && !HookDialog.busy;clicked=>{HookDialog.remove();}}
         }
         HorizontalLayout {
             spacing:5px;
-            query:=LineEdit {horizontal-stretch:1;placeholder-text:@tr("Exact word or phrase, or leave blank for all"); accessible-label:@tr("Search saved words or phrases");accepted=>{root.search(self.text);}}
-            Button {text:@tr("Search");enabled:!root.busy;clicked=>{root.search(query.text);}}
-            Button {text:@tr("Next page");enabled:root.more && !root.busy;clicked=>{root.next-page();}}
+            query:=LineEdit {horizontal-stretch:1;placeholder-text:@tr("Exact word or phrase, or leave blank for all"); accessible-label:@tr("Search saved words or phrases");accepted=>{HookDialog.search(self.text);}}
+            Button {text:@tr("Search");enabled:!HookDialog.busy;clicked=>{HookDialog.search(query.text);}}
+            Button {text:@tr("Next page");enabled:HookDialog.more && !HookDialog.busy;clicked=>{HookDialog.next-page();}}
         }
         ListView {
             vertical-stretch:1;
-            for row[i] in root.rows : Button {text:row;checkable:true;checked:i==root.selection;enabled:!root.busy;clicked=>{root.choose(i);}}
+            for row[i] in HookDialog.rows : Button {text:row;checkable:true;checked:i==HookDialog.selection;enabled:!HookDialog.busy;clicked=>{HookDialog.choose(i);}}
         }
         HorizontalLayout {
             spacing:5px;
-            Button {text:@tr("Headphone preview");enabled:root.route && root.selection>=0 && !root.busy;clicked=>{root.listen();}}
-            Button {text:@tr("Stop");clicked=>{root.stop();}}
-            if !root.route:Text {text:@tr("Separate headphone output required");color:DjTheme.text-secondary;vertical-alignment:center; }
-            Rectangle {horizontal-stretch:1;} Button {text:@tr("Close");clicked=>{root.dismiss();}}
+            Button {text:@tr("Headphone preview");enabled:HookDialog.route && HookDialog.selection>=0 && !HookDialog.busy;clicked=>{HookDialog.listen();}}
+            Button {text:@tr("Stop");clicked=>{HookDialog.stop();}}
+            if !HookDialog.route:Text {text:@tr("Separate headphone output required");color:DjTheme.text-secondary;vertical-alignment:center; }
+            Rectangle {horizontal-stretch:1;} Button {text:@tr("Close");clicked=>{HookDialog.dismiss();}}
         }
-        Text {text:MessageText.display(root.status);color:DjTheme.text-secondary;wrap:word-wrap;}
+        Text {text:MessageText.display(HookDialog.status);color:DjTheme.text-secondary;wrap:word-wrap;}
     }
 }

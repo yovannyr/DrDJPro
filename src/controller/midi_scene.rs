@@ -390,8 +390,8 @@ impl AudioController {
         let Some(v) = &s.view else {
             return;
         };
-        let mut dialog = rfd::FileDialog::new()
-            .set_parent(&v.window().window_handle())
+        let mut dialog = v
+            .file_dialog()
             .add_filter("Dr. DJ Pro MIDI scene", &["drdjscene.json"]);
         if mode != 1 {
             match filename(v) {

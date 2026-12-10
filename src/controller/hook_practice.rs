@@ -1,6 +1,6 @@
 //! Explicit live exercise: each pad resolves against its deck's actual loaded track.
 use super::*;
-use crate::HookPracticeWindow;
+
 use std::{sync::Weak, time::Instant};
 
 #[derive(Clone)]
@@ -29,7 +29,7 @@ struct Run {
 }
 #[derive(Default)]
 pub(super) struct State {
-    view: Option<HookPracticeWindow>,
+    view: Option<AppWindow>,
     source: Vec<Hook>,
     steps: Vec<Step>,
     selected: Option<usize>,
@@ -45,54 +45,58 @@ impl State {
         let Some(v) = &self.view else {
             return;
         };
-        v.set_selected(self.selected.map_or(-1, |i| i as i32));
-        v.set_running(self.running());
-        v.set_steps(ModelRc::new(VecModel::from(
-            self.steps
-                .iter()
-                .enumerate()
-                .map(|(i, s)| {
-                    let result = match self
-                        .run
-                        .as_ref()
-                        .and_then(|r| r.outcomes.get(i))
-                        .copied()
-                        .flatten()
-                    {
-                        Some(Outcome::Skipped) => " · Skipped".into(),
-                        Some(Outcome::Played(at)) => {
-                            let delta = at.as_secs_f64() - s.target;
-                            format!(
-                                " · Actual {:.2} s · {delta:+.2} s · {}",
-                                at.as_secs_f64(),
-                                if delta.abs() <= s.tolerance {
-                                    "in window"
-                                } else {
-                                    "outside window"
-                                }
-                            )
-                        }
-                        None => String::new(),
-                    };
-                    slint::SharedString::from(format!(
-                        "{} · {} / Pad {} @ {:.3} s · Target {:.2} ± {:.2} s{}",
-                        i + 1,
-                        s.hook.title,
-                        s.hook.slot + 1,
-                        s.hook.position.as_secs_f64(),
-                        s.target,
-                        s.tolerance,
-                        result
-                    ))
-                })
-                .collect::<Vec<_>>(),
-        )));
+        v.hook_practice_dialog()
+            .set_selected(self.selected.map_or(-1, |i| i as i32));
+        v.hook_practice_dialog().set_running(self.running());
+        v.hook_practice_dialog()
+            .set_steps(ModelRc::new(VecModel::from(
+                self.steps
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let result = match self
+                            .run
+                            .as_ref()
+                            .and_then(|r| r.outcomes.get(i))
+                            .copied()
+                            .flatten()
+                        {
+                            Some(Outcome::Skipped) => " · Skipped".into(),
+                            Some(Outcome::Played(at)) => {
+                                let delta = at.as_secs_f64() - s.target;
+                                format!(
+                                    " · Actual {:.2} s · {delta:+.2} s · {}",
+                                    at.as_secs_f64(),
+                                    if delta.abs() <= s.tolerance {
+                                        "in window"
+                                    } else {
+                                        "outside window"
+                                    }
+                                )
+                            }
+                            None => String::new(),
+                        };
+                        slint::SharedString::from(format!(
+                            "{} · {} / Pad {} @ {:.3} s · Target {:.2} ± {:.2} s{}",
+                            i + 1,
+                            s.hook.title,
+                            s.hook.slot + 1,
+                            s.hook.position.as_secs_f64(),
+                            s.target,
+                            s.tolerance,
+                            result
+                        ))
+                    })
+                    .collect::<Vec<_>>(),
+            )));
         if let Some(s) = self.selected.and_then(|i| self.steps.get(i)) {
-            v.set_target_time(s.target.to_string().into());
-            v.set_tolerance(s.tolerance.to_string().into());
+            v.hook_practice_dialog()
+                .set_target_time(s.target.to_string().into());
+            v.hook_practice_dialog()
+                .set_tolerance(s.tolerance.to_string().into());
         }
         if !msg.is_empty() {
-            v.set_status(msg.into());
+            v.hook_practice_dialog().set_status(msg.into());
         }
     }
     fn stop_owned(&mut self, engine: &DualDeckEngine) {
@@ -120,18 +124,19 @@ impl State {
 impl AudioController {
     pub(super) fn open_hook_practice(self: &Rc<Self>) -> Result<(), String> {
         if let Some(v) = &self.hook_practice.borrow().view {
-            return v.show().map_err(|e| e.to_string());
+            v.open_dialog(crate::DialogPage::HookPractice);
+            return Ok(());
         }
-        let v = HookPracticeWindow::new().map_err(|e| e.to_string())?;
-        drdjpro_ui_spike::message_text::wire(&v);
+        let v = self.ui.upgrade().ok_or("Main window closed.")?;
+
         let w = Rc::downgrade(self);
-        v.on_use_track(move || {
+        v.hook_practice_dialog().on_use_track(move || {
             if let Some(c) = w.upgrade() {
                 c.practice_source();
             }
         });
         let w = Rc::downgrade(self);
-        v.on_add_step(move |raw| {
+        v.hook_practice_dialog().on_add_step(move |raw| {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 if s.running() || s.steps.len() >= 5 {
@@ -155,7 +160,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_choose(move |i| {
+        v.hook_practice_dialog().on_choose(move |i| {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 s.selected = usize::try_from(i).ok().filter(|i| *i < s.steps.len());
@@ -163,7 +168,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_move_step(move |d| {
+        v.hook_practice_dialog().on_move_step(move |d| {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 if s.running() {
@@ -186,7 +191,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_remove_step(move || {
+        v.hook_practice_dialog().on_remove_step(move || {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 if !s.running() {
@@ -202,13 +207,13 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_edit_time(move|target,margin|{if let Some(c)=w.upgrade(){let mut s=c.hook_practice.borrow_mut();if s.running(){return;}let Some(i)=s.selected.filter(|i|*i>0)else{return;};
+        v.hook_practice_dialog().on_edit_time(move|target,margin|{if let Some(c)=w.upgrade(){let mut s=c.hook_practice.borrow_mut();if s.running(){return;}let Some(i)=s.selected.filter(|i|*i>0)else{return;};
             let parse=|v:&str|v.trim().parse::<f64>().ok().filter(|v|v.is_finite()&&(0.0..=3600.).contains(v));
             if let Some((t,m))=parse(&target).zip(parse(&margin)).filter(|(t,_)|*t>s.steps[i-1].target&&s.steps.get(i+1).is_none_or(|n|*t<n.target)){
                 s.steps[i].target=t;s.steps[i].tolerance=m;s.run=None;s.publish("Time window updated.");
             }else{s.publish("Choose increasing target times and a non-negative tolerance, up to one hour.");}}});
         let w = Rc::downgrade(self);
-        v.on_load(move |b| {
+        v.hook_practice_dialog().on_load(move |b| {
             if let Some(c) = w.upgrade() {
                 let s = c.hook_practice.borrow();
                 let Some(h) = s.selected.and_then(|i| s.steps.get(i)) else {
@@ -225,20 +230,20 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_start(move || {
+        v.hook_practice_dialog().on_start(move || {
             if let Some(c) = w.upgrade() {
                 c.practice_trigger(None, true, None);
             }
         });
         let w = Rc::downgrade(self);
-        v.on_trigger(move || {
+        v.hook_practice_dialog().on_trigger(move || {
             if let Some(c) = w.upgrade() {
                 let index = c.hook_practice.borrow().selected;
                 c.practice_trigger(index, false, None);
             }
         });
         let w = Rc::downgrade(self);
-        v.on_skip(move || {
+        v.hook_practice_dialog().on_skip(move || {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 if let Some(run) = s.run.as_mut().filter(|r| r.active) {
@@ -251,7 +256,7 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_end(move || {
+        v.hook_practice_dialog().on_end(move || {
             if let Some(c) = w.upgrade() {
                 let mut s = c.hook_practice.borrow_mut();
                 s.finish(&c.engine.borrow());
@@ -259,19 +264,12 @@ impl AudioController {
             }
         });
         let w = Rc::downgrade(self);
-        v.on_dismiss(move || {
+        v.hook_practice_dialog().on_dismiss(move || {
             if let Some(c) = w.upgrade() {
                 c.close_hook_practice();
             }
         });
-        let w = Rc::downgrade(self);
-        v.window().on_close_requested(move || {
-            if let Some(c) = w.upgrade() {
-                c.close_hook_practice();
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-        v.show().map_err(|e| e.to_string())?;
+        v.open_dialog(crate::DialogPage::HookPractice);
         self.hook_practice.borrow_mut().view = Some(v);
         self.practice_source();
         self.hook_practice.borrow().publish("Arrange 3–5 hooks. Load the first hook on a deck and start the run. Use pads 1–4 on the deck holding each track.");
@@ -314,26 +312,27 @@ impl AudioController {
             );
         }
         if let Some(v) = &s.view {
-            v.set_track(title.into());
-            v.set_cues(ModelRc::new(VecModel::from(
-                s.source
-                    .iter()
-                    .map(|h| {
-                        slint::SharedString::from(format!(
-                            "Pad {} · {:.3} s",
-                            h.slot + 1,
-                            h.position.as_secs_f64()
-                        ))
-                    })
-                    .collect::<Vec<_>>(),
-            )));
+            v.hook_practice_dialog().set_track(title.into());
+            v.hook_practice_dialog()
+                .set_cues(ModelRc::new(VecModel::from(
+                    s.source
+                        .iter()
+                        .map(|h| {
+                            slint::SharedString::from(format!(
+                                "Pad {} · {:.3} s",
+                                h.slot + 1,
+                                h.position.as_secs_f64()
+                            ))
+                        })
+                        .collect::<Vec<_>>(),
+                )));
         }
     }
     pub(super) fn close_hook_practice(&self) {
         let mut s = self.hook_practice.borrow_mut();
         s.finish(&self.engine.borrow());
         if let Some(v) = s.view.take() {
-            let _ = v.hide();
+            v.close_dialog(crate::DialogPage::HookPractice);
         }
         s.steps.clear();
         s.source.clear();

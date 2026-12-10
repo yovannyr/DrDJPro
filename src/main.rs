@@ -43,6 +43,8 @@ mod media_input;
 mod midi_file;
 mod midi_scene;
 mod mixer_dsp;
+#[cfg(windows)]
+mod native_dialog_position;
 mod opus_audio;
 mod output_preferences;
 mod output_routing;
@@ -267,8 +269,13 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let controller = if let Some(engine) = &audio_engine {
-        let picker: controller::TrackPicker = std::sync::Arc::new(|| {
-            rfd::FileDialog::new()
+        ui.show()?;
+        let audio_dialog = ui.file_dialog();
+        let multi_dialog = audio_dialog.clone();
+        let folder_dialog = audio_dialog.clone();
+        let picker: controller::TrackPicker = std::sync::Arc::new(move || {
+            audio_dialog
+                .clone()
                 .add_filter(
                     crate::message_text::native("Audio files"),
                     audio_formats::EXTENSIONS,
@@ -280,8 +287,9 @@ fn main() -> Result<(), slint::PlatformError> {
             &ui,
             Rc::clone(engine),
             picker,
-            std::sync::Arc::new(|| {
-                rfd::FileDialog::new()
+            std::sync::Arc::new(move || {
+                multi_dialog
+                    .clone()
                     .add_filter(
                         crate::message_text::native("Audio files"),
                         audio_formats::EXTENSIONS,
@@ -289,8 +297,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     .pick_files()
             }),
         );
-        controller.set_library_folder_picker(std::sync::Arc::new(|| {
-            rfd::FileDialog::new().pick_folder()
+        controller.set_library_folder_picker(std::sync::Arc::new(move || {
+            folder_dialog.clone().pick_folder()
         }));
         if let Some(performance) = &performance {
             controller.record_library_performance(Rc::clone(performance));
@@ -506,6 +514,12 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    #[cfg(windows)]
+    let _native_dialog_position = native_dialog_position::install()
+        .map_err(|error| {
+            eprintln!("Cannot center native file dialogs: {error}");
+        })
+        .ok();
     let result = ui.run();
     crash_reports.shutdown(); // Hide auxiliary window/cancel network before audio teardown.
     let performance_result = match (performance_output, performance) {

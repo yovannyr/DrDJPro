@@ -2,8 +2,7 @@ import { MessageText, LocalizedDetail } from "message-text.slint";
 import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 export struct ItunesRow {title:string,artist:string,album:string,state:string}
-export component ItunesWindow inherits Window {
-    title:@tr("iTunes / Music XML library");preferred-width:920px;preferred-height:700px;min-width:700px;min-height:560px;background:#151515;
+export global ItunesDialog {
     in-out property<string> xml-path;
     in-out property<string> media-root;
     in property<[string]> sources;
@@ -13,51 +12,66 @@ export component ItunesWindow inherits Window {
     in-out property<int> selected-row:-1;
     in property<[ItunesRow]> rows;
     in property<LocalizedDetail> description;
-    out property<string> details:MessageText.detail(root.description);
+    out property<string> details:MessageText.detail(ItunesDialog.description);
     in property<string> status:@tr("Choose an XML export or a cached source");
     in property<string> shared-storage;
     in property<bool> busy:false;
     in property<image> artwork;
-    callback choose-xml();callback choose-root();callback import-source();callback source-selected();callback playlist-selected();callback row-selected();callback load-track(int);callback enrich();callback enrich-playlist();callback cancel();callback dismiss();
+    callback choose-xml();
+    callback choose-root();
+    callback import-source();
+    callback source-selected();
+    callback playlist-selected();
+    callback row-selected();
+    callback load-track(int);
+    callback enrich();
+    callback enrich-playlist();
+    callback cancel();
+    callback dismiss();
+}
+
+export component ItunesPanel inherits Rectangle {
+
+    background:#151515;
     VerticalLayout {padding:12px;spacing:6px;
         HorizontalLayout {
-            LineEdit {text <=> root.xml-path;accessible-label:@tr("iTunes XML path");enabled:!root.busy;}
-            Button {text:@tr("CHOOSE XML");enabled:!root.busy;clicked=>{root.choose-xml();}}
-            Button {text:@tr("IMPORT / SYNC");enabled:!root.busy;clicked=>{root.import-source();}}
-            Button {text:@tr("CLOSE");clicked=>{root.dismiss();}}
+            LineEdit {text <=> ItunesDialog.xml-path;accessible-label:@tr("iTunes XML path");enabled:!ItunesDialog.busy;}
+            Button {text:@tr("CHOOSE XML");enabled:!ItunesDialog.busy;clicked=>{ItunesDialog.choose-xml();}}
+            Button {text:@tr("IMPORT / SYNC");enabled:!ItunesDialog.busy;clicked=>{ItunesDialog.import-source();}}
+            Button {text:@tr("CLOSE");clicked=>{ItunesDialog.dismiss();}}
         }
         HorizontalLayout {
             Text {text:@tr("Optional media-folder override");color:#cccccc;}
-            LineEdit {text <=> root.media-root;accessible-label:@tr("iTunes media folder override");enabled:!root.busy;}
-            Button {text:@tr("FOLDER");enabled:!root.busy;clicked=>{root.choose-root();}}
+            LineEdit {text <=> ItunesDialog.media-root;accessible-label:@tr("iTunes media folder override");enabled:!ItunesDialog.busy;}
+            Button {text:@tr("FOLDER");enabled:!ItunesDialog.busy;clicked=>{ItunesDialog.choose-root();}}
         }
         HorizontalLayout {
-            ComboBox {model:root.sources;current-index <=> root.source-index;enabled:!root.busy;accessible-label:@tr("iTunes cached source");selected=>{root.source-selected();}}
-            ComboBox {model:root.playlists;current-index <=> root.playlist-index;enabled:!root.busy;accessible-label:@tr("iTunes source playlist");selected=>{root.playlist-selected();}}
+            ComboBox {model:ItunesDialog.sources;current-index <=> ItunesDialog.source-index;enabled:!ItunesDialog.busy;accessible-label:@tr("iTunes cached source");selected=>{ItunesDialog.source-selected();}}
+            ComboBox {model:ItunesDialog.playlists;current-index <=> ItunesDialog.playlist-index;enabled:!ItunesDialog.busy;accessible-label:@tr("iTunes source playlist");selected=>{ItunesDialog.playlist-selected();}}
         }
-        ListView {min-height:180px;vertical-stretch:1;accessible-label:@tr("Ordered iTunes tracks");
-            for row[index] in root.rows:Rectangle {height:28px;background:root.selected-row==index ? #27556c : (mod(index,2)==0 ? #202020 : #181818);
+        ListView {vertical-stretch:1;accessible-label:@tr("Ordered iTunes tracks");
+            for row[index] in ItunesDialog.rows:Rectangle {height:28px;background:ItunesDialog.selected-row==index ? #27556c : (mod(index,2)==0 ? #202020 : #181818);
                 HorizontalLayout {padding-left:4px;spacing:8px;
                     Text {text:row.title;color:#eeeeee;overflow:elide;horizontal-stretch:2;}
                     Text {text:row.artist;color:#cccccc;overflow:elide;horizontal-stretch:1;}
                     Text {text:row.album;color:#aaaaaa;overflow:elide;horizontal-stretch:1;}
-                    Text {text:MessageText.display(row.state);color:#cccccc;min-width:64px;}
+                    Text {text:MessageText.display(row.state);color:#cccccc;}
                 }
-                TouchArea {clicked=>{root.selected-row=index;root.row-selected();}}
+                TouchArea {clicked=>{ItunesDialog.selected-row=index;ItunesDialog.row-selected();}}
             }
         }
         HorizontalLayout {
-            Image {source:root.artwork;width:96px;height:96px;image-fit:contain;accessible-label:@tr("Cached Apple album artwork");}
-            Text {text:root.details;color:#dddddd;wrap:word-wrap;min-height:140px;max-height:190px;accessible-label:@tr("iTunes source metadata");}
+            Image {source:ItunesDialog.artwork;width:96px;height:96px;image-fit:contain;accessible-label:@tr("Cached Apple album artwork");}
+            Text {text:ItunesDialog.details;color:#dddddd;wrap:word-wrap;max-height:190px;accessible-label:@tr("iTunes source metadata");}
         }
         HorizontalLayout {
-            Button {text:@tr("LOAD A");enabled:!root.busy&&root.selected-row>=0;clicked=>{root.load-track(0);}}
-            Button {text:@tr("LOAD B");enabled:!root.busy&&root.selected-row>=0;clicked=>{root.load-track(1);}}
-            Button {text:@tr("APPLE METADATA");enabled:!root.busy&&root.selected-row>=0;clicked=>{root.enrich();}}
-            Button {text:@tr("APPLE PLAYLIST");enabled:!root.busy;clicked=>{root.enrich-playlist();}}
-            Button {text:@tr("CANCEL");enabled:root.busy;clicked=>{root.cancel();}}
+            Button {text:@tr("LOAD A");enabled:!ItunesDialog.busy&&ItunesDialog.selected-row>=0;clicked=>{ItunesDialog.load-track(0);}}
+            Button {text:@tr("LOAD B");enabled:!ItunesDialog.busy&&ItunesDialog.selected-row>=0;clicked=>{ItunesDialog.load-track(1);}}
+            Button {text:@tr("APPLE METADATA");enabled:!ItunesDialog.busy&&ItunesDialog.selected-row>=0;clicked=>{ItunesDialog.enrich();}}
+            Button {text:@tr("APPLE PLAYLIST");enabled:!ItunesDialog.busy;clicked=>{ItunesDialog.enrich-playlist();}}
+            Button {text:@tr("CANCEL");enabled:ItunesDialog.busy;clicked=>{ItunesDialog.cancel();}}
         }
-        Text {text:MessageText.display(root.status);color:#eeeeee;wrap:word-wrap;accessible-label:@tr("iTunes import status");}
-        Text {text:MessageText.display(root.shared-storage);color:#bbbbbb;overflow:elide;accessible-label:@tr("Shared library save status");}
+        Text {text:MessageText.display(ItunesDialog.status);color:#eeeeee;wrap:word-wrap;accessible-label:@tr("iTunes import status");}
+        Text {text:MessageText.display(ItunesDialog.shared-storage);color:#bbbbbb;overflow:elide;accessible-label:@tr("Shared library save status");}
     }
 }

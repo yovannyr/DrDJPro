@@ -2,9 +2,7 @@ import { MessageText } from "message-text.slint";
 import { ComboBox, ListView, SpinBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
-export component PadPatternWindow inherits Window {
-    title:@tr("Sampler patterns"); preferred-width:610px;preferred-height:470px;min-width:470px;min-height:380px;
-    background:DjTheme.app-bg;
+export global PadPatternDialog {
     in property <bool> recording;
     in property <bool> draft;
     in property <bool> saving;
@@ -32,40 +30,45 @@ export component PadPatternWindow inherits Window {
     callback trigger-pad(int);
     callback select-target(bool);
     callback dismiss();
+}
+
+export component PadPatternPanel inherits Rectangle {
+
+    background:DjTheme.app-bg;
     VerticalLayout {
         padding:12px;spacing:7px;
         HorizontalLayout {
             spacing:5px;
-            target:=ComboBox { model:[@tr("Base · 4 bars"),@tr("Fill · 1 bar")];current-index:root.target-index;enabled:!root.draft && !root.saving;accessible-label:@tr("Pattern target");selected=>{root.select-target(self.current-index==1);} }
+            target:=ComboBox { model:[@tr("Base · 4 bars"),@tr("Fill · 1 bar")];current-index:PadPatternDialog.target-index;enabled:!PadPatternDialog.draft && !PadPatternDialog.saving;accessible-label:@tr("Pattern target");selected=>{PadPatternDialog.select-target(self.current-index==1);} }
             Text {text:@tr("BPM");color:DjTheme.text-secondary;vertical-alignment:center;}
-            tempo:=SpinBox {minimum:40;maximum:240;value:120;enabled:!root.draft;accessible-label:@tr("Recording tempo");}
+            tempo:=SpinBox {minimum:40;maximum:240;value:120;enabled:!PadPatternDialog.draft;accessible-label:@tr("Recording tempo");}
             Rectangle {horizontal-stretch:1;}
-            Button {text:@tr("Close"); clicked=>{root.dismiss();}}
+            Button {text:@tr("Close"); clicked=>{PadPatternDialog.dismiss();}}
         }
         HorizontalLayout {
             spacing:5px;
-            Button {text:@tr("Record");enabled:root.ready && !root.draft;clicked=>{root.record-take(target.current-index==1,tempo.value);}}
-            Button {text:@tr("End take");enabled:root.recording;clicked=>{root.stop-recording();}}
-            for p in 4 : Button {text:@tr("Pad ")+(p+1);accessible-label:@tr("Trigger sampler pad ")+(p+1);clicked=>{root.trigger-pad(p);}}
+            Button {text:@tr("Record");enabled:PadPatternDialog.ready && !PadPatternDialog.draft;clicked=>{PadPatternDialog.record-take(target.current-index==1,tempo.value);}}
+            Button {text:@tr("End take");enabled:PadPatternDialog.recording;clicked=>{PadPatternDialog.stop-recording();}}
+            for p in 4 : Button {text:@tr("Pad ")+(p+1);accessible-label:@tr("Trigger sampler pad ")+(p+1);clicked=>{PadPatternDialog.trigger-pad(p);}}
         }
-        ListView {for row in root.rows : Text {text:row;height:21px;color:DjTheme.text-primary;}}
+        ListView {for row in PadPatternDialog.rows : Text {text:row;height:21px;color:DjTheme.text-primary;}}
         HorizontalLayout {
             spacing:5px;
-            Button {text:@tr("Hear take");enabled:root.draft && !root.recording && root.has-headphones;clicked=>{root.audition-take();}}
-            Button {text:@tr("Stop PFL");clicked=>{root.stop-preview();}}
+            Button {text:@tr("Hear take");enabled:PadPatternDialog.draft && !PadPatternDialog.recording && PadPatternDialog.has-headphones;clicked=>{PadPatternDialog.audition-take();}}
+            Button {text:@tr("Stop PFL");clicked=>{PadPatternDialog.stop-preview();}}
             Rectangle {horizontal-stretch:1;}
-            Button {text:@tr("Discard");enabled:root.draft && !root.recording && !root.saving;clicked=>{root.discard-take();}}
-            Button {text:@tr("Replace target");enabled:root.can-accept;clicked=>{root.accept-take();}}
+            Button {text:@tr("Discard");enabled:PadPatternDialog.draft && !PadPatternDialog.recording && !PadPatternDialog.saving;clicked=>{PadPatternDialog.discard-take();}}
+            Button {text:@tr("Replace target");enabled:PadPatternDialog.can-accept;clicked=>{PadPatternDialog.accept-take();}}
         }
-        if !root.has-headphones : Text {text:@tr("Hearing a take requires a separate headphone output.");color:DjTheme.text-secondary;wrap:word-wrap;}
+        if !PadPatternDialog.has-headphones : Text {text:@tr("Hearing a take requires a separate headphone output.");color:DjTheme.text-secondary;wrap:word-wrap;}
         HorizontalLayout {
             spacing:5px;
-            Button {text:@tr("Play base");enabled:root.has-base && !root.playing;clicked=>{root.start-pattern();}}
-            Button {text:@tr("Stop pattern");enabled:root.playing;clicked=>{root.stop-pattern();}}
-            Button {text:@tr("Queue fill");enabled:root.playing && root.fill-ready && !root.pending;clicked=>{root.arm-fill();}}
-            Button {text:@tr("Cancel fill");enabled:root.pending;clicked=>{root.cancel-fill();}}
+            Button {text:@tr("Play base");enabled:PadPatternDialog.has-base && !PadPatternDialog.playing;clicked=>{PadPatternDialog.start-pattern();}}
+            Button {text:@tr("Stop pattern");enabled:PadPatternDialog.playing;clicked=>{PadPatternDialog.stop-pattern();}}
+            Button {text:@tr("Queue fill");enabled:PadPatternDialog.playing && PadPatternDialog.fill-ready && !PadPatternDialog.pending;clicked=>{PadPatternDialog.arm-fill();}}
+            Button {text:@tr("Cancel fill");enabled:PadPatternDialog.pending;clicked=>{PadPatternDialog.cancel-fill();}}
         }
-        Text {text:MessageText.display(root.transport);color:DjTheme.text-primary;accessible-role:text;accessible-label:@tr("Pattern transport");accessible-description:self.text;}
-        Text {text:MessageText.display(root.status);color:DjTheme.text-secondary;wrap:word-wrap;accessible-role:text;accessible-label:@tr("Recording status");accessible-description:self.text;}
+        Text {text:MessageText.display(PadPatternDialog.transport);color:DjTheme.text-primary;accessible-role:text;accessible-label:@tr("Pattern transport");accessible-description:self.text;}
+        Text {text:MessageText.display(PadPatternDialog.status);color:DjTheme.text-secondary;wrap:word-wrap;accessible-role:text;accessible-label:@tr("Recording status");accessible-description:self.text;}
     }
 }
