@@ -1,11 +1,8 @@
 # Feature Specification: AI Provider Registry & Settings
 
-**Feature Branch**: `codex/32-ai-providers`
-
-**Created**: 2026-11-22
-
-**Implementation and acceptance**: See the [implementation record](ACCEPTANCE.md), [provider access gate](ACCESS.md) and [audio measurements](PERFORMANCE.md).
-
+**Feature Branch**: `32-ai-providers`  
+**Created**: 2026-11-22  
+**Status**: Draft, not implemented. Gate G-AI0 (provider access verification) and slice S1 (credential vault fix) block everything that stores secrets or signs in with an account.  
 **Input**: Users want a Settings page to register AI providers: by API key, by an existing subscription, or as a local model. The registered AIs are then usable for MCP-based features (in-app assistant) and other AI features (embedding text search, transition explanations). Relevant repo state: `src/credentials.rs` (AES-GCM vault), `src/preferences.rs` (versioned preferences), `ui/settings.slint` (`SettingsTab { decks, audio, mixer, library, controller }`), `src/assistant_ui.rs` (library assistant), `src/streaming_provider.rs` (music providers, not AI).
 
 ## Baseline Findings (2026-11-22)

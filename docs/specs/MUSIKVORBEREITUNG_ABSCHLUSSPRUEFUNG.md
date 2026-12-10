@@ -6,7 +6,179 @@ Windows 11 Enterprise x64 (Build 26300), Intel Core i7-11850H, Rust 1.99.1 und F
 
 Alle 35 Funktionen haben einen automatisierten Windows-Nachweis. Die unveränderte Frist von 10 ms schließt das Warten ab geplantem Blockbeginn ein. Nach der Mixerkorrektur bestanden in Debug und Release jeweils zwölf Zwei-Deck-Vergleiche. Der langsamste der jeweils 72.000 Blöcke war nach 7,660 ms in Debug bzw. 3,180 ms in Release fertig. Alle Signalprüfungen bestanden und der Renderthread verzeichnete keine Allokationen.
 
-Die musikalische Zuverlässigkeit bleibt insbesondere bei Akkordwechseln begrenzt. Die gemeinsame Hörprobe mit MC4000, eigenen Tracks und den tatsächlichen Master- und Kopfhörerausgängen sowie die Setübergabe an einem zweiten Rechner stehen aus. Unter Windows wurde der Pakettransfer zwischen C: und D: sowie zwischen zwei unabhängigen Katalogen geprüft. Die plattformübergreifende Paketprüfung gehört zur [Rust-CI des Branches](https://github.com/yovannyr/DrDJPro/actions/workflows/rust-ui.yml?query=branch%3Acodex%2Fmusikvorbereitung-35).
+Die musikalische Zuverlässigkeit bleibt insbesondere bei Akkordwechseln begrenzt. Die gemeinsamen Hör- und Sichtprüfungen mit MC4000 und eigener Musik sind bis Punkt 35 durchgeführt. Die noch offenen Gegenproben sind unten zusammengefasst. Unter Windows wurde der Pakettransfer zwischen C: und D: sowie zwischen zwei unabhängigen Katalogen geprüft. Die plattformübergreifende Paketprüfung gehört zur [Rust-CI des Branches](https://github.com/yovannyr/DrDJPro/actions/workflows/rust-ui.yml?query=branch%3Acodex%2Fmusikvorbereitung-35).
+
+### Offene Gegenproben nach dem manuellen Durchlauf vom 29. November 2026
+
+| Punkt | Beobachtung und verbleibende Prüfung |
+| --- | --- |
+| 1 · 85/170 BPM | Bei 170 BPM hörte der Anwender zwei Klicks pro Ton bei gleicher Geschwindigkeit der Tonfolge. Mit pausierten Decks war der Klick nur im Kopfhörer hörbar. Bei laufendem Titel war das Ergebnis am Master uneindeutig. Denselben Ausschnitt mit und ohne Klick am Master vergleichen oder den Masterausgang aufnehmen. |
+| 7 · Sampler | Pad 1 und PLAY lösten wiederholt aus. Noch prüfen, ob das Vorhören eines anderen Samples die bisherige Belegung bis **Assign** erhält. |
+| 8 · Clip check | Die übersteuerte Stelle wurde gefunden. Bei **Processed** hörte der Anwender keine Verbesserung. Mit einem zweiten geeigneten Beispiel bei angeglichener Lautstärke vergleichen. |
+| 18 · Lautheit | Der Vollmix-Vergleich bestand. Für die separate Drum-Messung fehlten beim Durchlauf die Drum-Stems. Mit zwei vorbereiteten Schlagzeugspuren wiederholen. |
+| 19 · Source Monitor | Die widersprüchlichen Angaben aus dem ersten Lauf bleiben ungeklärt. Der kontrollierte Wiederholungsversuch bestand. Bei erneutem Auftreten Quelle, Deckzeiten und Masterpegel gleichzeitig erfassen. |
+| 26/27 · Setpakete | Der Export und die Empfängerzuordnung auf demselben Rechner bestanden. Eine Übertragung und Wiedergabe auf einem zweiten physischen Rechner steht aus. |
+
+**Grenzen der Nachweise.** Punkt 25 bestand mit einem Ausschnitt von „Sola“ wegen der Cache-Grenze. Für die vollständige Originaldatei liegt keine gemeinsame Vorschau mit „Yo Te Amo“ vor. Die manuellen Durchläufe 32/33 belegen die Hörvergleiche, Punkt 34 die Dur-/Moll-Vorschau. Die ergänzenden MIDI-Exporte, chromatischen Entscheidungen und die Rücknahme sind durch die automatisierten Prüfungen separat abgedeckt. Die gemessenen Grenzen der Tonart- und Akkorderkennung sind im Abschnitt mit den musikalischen Messergebnissen dokumentiert.
+
+### Manuelle Gegenprobe zu Punkt 2 · Energy-Spalte, 27. November 2026
+
+**Bestanden.** Der Anwender prüfte unter Windows die Library-Spalte **Energy** und die angezeigten Energieschätzwerte mit Musik aus seiner eigenen Bibliothek. Nach **Prepare → Re-analyze all** zeigte die Spalte weiterhin seine zuvor manuell vergebene Bewertung. Geprüft wurde der lokale `main`-Build `d10e829` aus [PR #30](https://github.com/yovannyr/DrDJPro/pull/30).
+
+#### Vergleich der Energieformeln und Entscheidung vom 27. November 2026
+
+**Die bisherige Formel bleibt in der Anwendung.** Für den Vergleich wurden 21 ganze Titel aus der eigenen Library nach ihrem bisherigen Schätzwert ausgewählt (ein Titel mit 4, sechs mit 5, acht mit 6 und sechs mit 7). Die erneute Berechnung mit der bisherigen Formel ergab bei allen 21 Titeln den gespeicherten Wert. Die zweite Formel bewertet Bass je Stereokanal, wiederkehrende rhythmische Akzente und aktive Abschnitte von acht Sekunden. Sie wurde separat erprobt. Die Katalogwerte blieben erhalten.
+
+Die zweite Formel bewertete 17 Titel niedriger und vier gleich. Bei vier der 210 möglichen Titelpaare kehrte sie die Reihenfolge um. Für die folgenden drei ausgewählten Paare nannte der Anwender jeweils den stärker treibenden Hauptteil, bevor die beiden Vorhersagen für das Paar aufgelöst wurden. Die Zahlen stehen jeweils in der Reihenfolge der genannten Titel.
+
+| Titelpaar | Hörurteil des Anwenders | Bisherige Formel | Zweite Formel |
+| --- | --- | --- | --- |
+| Alex Ferreira y El Frente Caribe – *La Yugular* / Orishas – *Stress* | *La Yugular* treibt stärker | 6 / 7 · umgekehrt | 6 / 5 · getroffen |
+| Anthony Santos – *Te Quiero Tanto Mi Amor* / Vakero feat. Xioma Fortuna – *Como Quiera* | *Te Quiero Tanto Mi Amor* treibt stärker | 7 / 6 · getroffen | 5 / 6 · umgekehrt |
+| Gente de Zona & Marc Anthony – *Traidora (Salsa Version)* / Bad Bunny – *EL CLúB* | *Traidora* treibt stärker | 5 / 5 · Gleichstand | 4 / 5 · umgekehrt |
+
+Beide Formeln trafen je eines der drei Hörurteile. Beim dritten Paar lag die bisherige Formel gleichauf, die zweite ordnete es entgegen dem Höreindruck. Die gezielt ausgewählten Paare zeigen keinen Vorteil für einen Wechsel. Sie erlauben keine allgemeine Trefferquote über die gesamte Library.
+
+### Manuelle Gegenprobe zu Punkt 3 · Kopien beim Import erkennen, 27. November 2026
+
+**Bestanden.** Beim Import erkannte Dr. DJ Pro die umbenannte Kopie von *Bar Skit* (Aventura) als **Exact copy** und übersprang sie. Nur *Bar Skit (Test Edit)* kam als neuer Library-Eintrag hinzu. Der Anwender bestätigte, dass sich Original und Edit getrennt laden lassen.
+
+### Manuelle Gegenprobe zu Punkt 4 · BPM- und Tonartquellen, 27. November 2026
+
+**Bestanden.** Bei *Yo Te Amo* von Andy Andy 2009 enthielten die Dateitags 129 BPM und Am (Camelot 8A). Die Audioanalyse ergab rund 129 BPM und 9A. Unter **Prepare → BPM / key info → Effective catalog** las der Anwender `BPM: 129,00 (last audio analysis)` und `Key: 9A (last audio analysis)` ab. Damit war für beide Katalogwerte die Quelle erkennbar, auch bei der abweichenden Tonart.
+
+### Manuelle Gegenprobe zu Punkt 5 · Wünsche pro Auftritt, 27. November 2026
+
+**Bestanden.** Unter **Prepare → Gig plan** sah der Anwender bei **Test Club** für *Yo Te Amo* und *Bar Skit* jeweils `No saved rule`. Nach dem Zurückwechseln zu **Test Hochzeit** erschien bei *Yo Te Amo* wieder `Must play · pending` und bei *Bar Skit* wieder `Avoid tonight`. Damit blieben Pflichtsong und Ausschluss dem richtigen Auftritt zugeordnet.
+
+### Manuelle Gegenprobe zu Punkt 6 · Referenzpiano, 27. November 2026
+
+**Bestanden.** Der Anwender konnte bei *Yo Te Amo* im Kopfhörer den einzelnen Grundton (**Root**) vom Dreiklang (**Chord**) unterscheiden und die Tonarten **8A** und **9A** an derselben Songstelle vergleichen. Mit **Stop** endete die Hörschleife.
+
+### Manuelle Gegenprobe zu Punkt 7 · Wiederholte Wiedergabe aus Slot 1, 28. November 2026
+
+**Bestanden für beide Auslöser.** Im korrigierten Windows-Build `5bd0a5e` war Slot 1 mit *01 - Tief einmal.wav* belegt. Der Anwender hörte den tiefen Ton bei jedem Druck auf Pad 1 am MC4000 und bei jedem Klick auf **PLAY** in Slot 1. Die separate Prüfung, ob beim Vorhören eines anderen Samples die bisherige Pad-Belegung bis **Assign** erhalten bleibt, ist offen.
+
+### Manuelle Gegenprobe zu Punkt 8 · Übersteuerte Stellen vergleichen, 28. November 2026
+
+**Erkennung und Hörvergleich durchgeführt.** Bei *Clip-Test-08.wav* markierte **Prepare → Clip check** die absichtlich übersteuerte Stelle von **1,80 bis 2,30 Sekunden**. Beim Vergleich über den Kopfhörer hörte der Anwender zwischen **Original** und **Processed** keinen Unterschied. Eine hörbare Verringerung der Verzerrung ließ sich an dieser Aufnahme nicht bestätigen.
+
+### Manuelle Gegenprobe zu Punkt 9 · Tonartwechsel im Titel, 29. November 2026
+
+**Bestanden.** In **Prepare → Local keys** bestätigte der Anwender für *Tonartwechsel-09.wav* bei **Entry (4 s)** die Anzeige **8B (C-Dur)** und bei **Exit (24 s)** die Anzeige **2B (Fis-Dur)**. Beide Angaben stimmen mit den vorgegebenen Tonarten vor und nach dem Wechsel bei 16 Sekunden überein.
+
+### Manuelle Gegenprobe zu Punkt 10 · Akkorde zweier Passagen vergleichen, 29. November 2026
+
+**Bestanden.** In **Prepare → Chord pair** verglich der Anwender *Tonartwechsel-09.wav* (A) und *Yo Te Amo* (B) über den Kopfhörer. Mit **B offset (s) = 2** hörte er zunächst A allein. Zwei Sekunden später setzte *Yo Te Amo* ein und beide Passagen waren gemeinsam zu hören.
+
+### Manuelle Gegenprobe zu Punkt 11 · Hot Cue verschieben, 29. November 2026
+
+**Bestanden.** Bei *Tonartwechsel-09.wav* blieb Cue 1 nach **Cancel** und erneutem Öffnen von **Prepare → Cue trim** bei 0 Sekunden. Nach **Save cue** zeigte derselbe Slot auch beim erneuten Öffnen 2 Sekunden an. Über **PFL** hörte der Anwender direkt den zweiten Akkord.
+
+### Manuelle Gegenprobe zu Punkt 12 · Sprung am nächsten Taktanfang, 29. November 2026
+
+**Bestanden.** Bei *Dulce (Acoustic)* auf Deck A löste **Arm jump** den Sprung zu **Cue 1** am nächsten Taktanfang aus. Die Zeitanzeige sprang auf 0:00 zurück und der Anwender hörte wieder den Songanfang. Beim zweiten Versuch verhinderte **Cancel** den vorgemerkten Sprung. Deck A spielte über den nächsten Taktanfang hinweg weiter.
+
+### Manuelle Gegenprobe zu Punkt 13 · Folgetitel nach Tonhöhenversatz finden, 29. November 2026
+
+**Bestanden.** Für den Ausgangstitel *Yo Te Amo* (9A) zeigte **Set planning → Key variants** bei **Max semitones = 0** neun Vorschläge, alle mit **+0 Halbtönen**. Nach Erhöhung der Grenze auf **2** bestätigte der Anwender, dass alle angezeigten Vorschläge zwischen **−2 und +2 Halbtönen** lagen. Der **Seed** blieb bei beiden Suchen auf **1**.
+
+### Manuelle Gegenprobe zu Punkt 14 · Einen Brückentitel finden, 29. November 2026
+
+**Bestanden.** Nach Lockerung der BPM-Grenze wählte der Anwender mit der App *Sola* von Irving Manuel als Brücke zwischen *Yo Te Amo* und *Un Beso Robado*. In den getrennten Kopfhörervorschauen konnte er jeweils beide Titel erkennen:
+
+| Vorschau | Ausstieg | Einstieg |
+| --- | --- | --- |
+| **Hear A → B** | *Yo Te Amo* bei 3:22,862 | *Sola* bei 0:04,660 |
+| **Hear B → C** | *Sola* bei 3:38,573 | *Un Beso Robado* bei 0:01,760 |
+
+### Manuelle Gegenprobe zu Punkt 15 · Setliste mit festen Plätzen, 29. November 2026
+
+**Bestanden.** In der Windows-App wurden für die Crate *Test 15 - Setliste* Platz 1 (*Yo Te Amo*) und Platz 3 (*Un Beso Robado*) fixiert. Beide Vorschauen behielten diese Plätze bei. Variante 1 setzte *Sola* auf Platz 2, Variante 2 setzte dort *Tonartwechsel-09.wav* ein. Nach **Apply order** und erneuter Auswahl der Crate entsprach die Anzeige der gespeicherten Variante 2: *Yo Te Amo*, *Tonartwechsel-09.wav*, *Un Beso Robado*, *Sola*, *Dulce (Acoustic)*.
+
+### Manuelle Gegenprobe zu Punkt 16 · Wortspiel-Übergänge markieren, 29. November 2026
+
+**Bestanden.** Die Suche nach *Fiesta* ergab genau die beiden zuvor gesetzten Wortmarken: *Test16-A* bei 2 Sekunden und *Test16-B* bei 6 Sekunden. Beim Vorhören über **Headphone preview** hörte der Anwender zuerst „der erste Titel“ und danach „der zweite Titel“. Damit waren beide Treffer ihrem Titel und ihrer markierten Stelle zuzuordnen.
+
+### Manuelle Gegenprobe zu Punkt 17 · Rhythmus und gehaltene Töne in der Wellenform, 29. November 2026
+
+**Bestanden.** In **Prepare → Percussive / tonal** sah der Anwender bei *Test17-Drums* einzelne orangefarbene Spitzen für die kurzen Schläge. Nach dem Wechsel zu *Test17-Akkord* sah er an derselben Zeitposition unten ein durchgehendes türkisfarbenes Band für den gehaltenen Akkord.
+
+### Manuelle Gegenprobe zu Punkt 18 · Lautheit zweier Passagen vergleichen, 29. November 2026
+
+**Bestanden.** Für die ersten acht Sekunden von *Test17-Drums* (A) und *Test17-Akkord* (B) zeigte **Full mix · B minus A** zunächst **+10,90 LU**. Nach dem Tausch bestätigte der Anwender die Anzeige **−10,90 LU**. Die separate Drum-Messung zeigte **Unavailable**, da keine vorbereiteten Schlagzeugspuren hinterlegt waren.
+
+### Manuelle Gegenprobe zu Punkt 19 · Audioquelle im Source Monitor, 29. November 2026
+
+**Bestanden im kontrollierten Durchlauf.** Der Anwender hörte *Yo Te Amo* auf Deck A über die Lautsprecher. Beim Wechsel der Monitorquelle lief die Deckzeit von 2:25 bis 2:50 weiter. Das pausierte Deck B stand bei 0:00. Nach zehn Sekunden meldete der Monitor für B **Silence** ohne BPM, Tonart oder Note, während der Ausgangspegel −6,1 dBFS betrug. Zurück auf **Master** zeigte der Monitor nach dem Analysefenster **129,0 BPM** bei −5,8 dBFS.
+
+**Offener Punkt aus dem ersten Durchlauf.** Für das als pausiert gemeldete Deck B erschienen vorübergehend **95,6 BPM / 8A**. Auf Master erschien **Silence**, obwohl der Anwender Musik über die Lautsprecher gehört hatte. Bei der späteren gleichzeitigen Ablesung standen Deck A bei 1:54,842 und der Ausgang bei −∞ dBFS. Die Beobachtungen belegen keine Ursache. Bei erneutem Auftreten Monitorquelle, beide Deckzeiten und Ausgangspegel zum selben Zeitpunkt erfassen.
+
+### Manuelle Gegenprobe zu Punkt 20 · Ein Sample stimmen, 29. November 2026
+
+**Bestanden.** Auf Pad 2 wurde der A4-Testton zuerst in Originalstimmung, dann nach **Confirm tuning** mit **+100 Cent** und schließlich nach **Reset** abgespielt. Der Anwender hörte den zweiten Anschlag einen Halbton höher. Der dritte klang für ihn wieder wie der erste.
+
+### Manuelle Gegenprobe zu Punkt 21 · Zwei Sounds auf einem Pad, 29. November 2026
+
+**Bestanden.** Pad 2 kombinierte den gehaltenen A4-Ton mit einem hohen Doppelton bei 65 % Pegel. Mit 600 ms Verzögerung hörte der Anwender den Doppelton nach dem A4-Einsatz. Nach **Apply edits** mit 0 ms Verzögerung hörte er das erste Piep und den A4-Ton gemeinsam einsetzen.
+
+### Manuelle Gegenprobe zu Punkt 22 · Melodie auf vier Pads spielen, 29. November 2026
+
+**Bestanden.** Mit der Tonart von Deck A (9A) spielte dasselbe Sample auf den Pads 1–4 die Töne E3, Fis3, G3 und A3. Der Anwender hörte alle vier Töne aufsteigen. Nach **Normal pads** hörte er auf Pad 2 wieder den A4-Ton mit dem hohen Doppelton aus Test 21.
+
+### Manuelle Gegenprobe zu Punkt 23 · Eine Pad-Figur aufnehmen, 29. November 2026
+
+**Bestanden.** Nach **Discard** für den ersten Versuch (1–2–2–1) war das Grundmuster weiterhin leer. Beim zweiten Versuch (2–1–1–2) erkannte der Anwender über **Hear take** die beiden kurzen Anschläge von Pad 1 und die längere Pause vor dem letzten Doppelton von Pad 2. Erst **Replace target** speicherte diese zweite Figur als Grundmuster.
+
+### Manuelle Gegenprobe zu Punkt 24 · Ein Fill für genau einen Takt, 29. November 2026
+
+**Bestanden.** Nach **Queue fill** hörte der Anwender im vierten Takt die drei tiefen Schläge von Pad 1 und zu Beginn der nächsten Runde wieder den Doppelton des Grundmusters. Im zweiten Durchlauf blieb das Grundmuster nach rechtzeitigem **Cancel fill** ohne die drei zusätzlichen Schläge.
+
+### Manuelle Gegenprobe zu Punkt 25 · Gleichzeitigen Gesang im Übergang finden, 29. November 2026
+
+**Erster Versuch ohne Cache.** In **Set planning → Passages** wurde **Find vocal overlaps** mit *Yo Te Amo* (A) und *Sola* (B) ausgelöst. Die App meldete für A „prepared stem unavailable (No prepared stem cache configured)“. **Hear overlap** blieb deaktiviert. Damit endete der erste Versuch.
+
+**Bestanden, Wiederholung mit eingerichtetem Cache.** Beide vollständigen Gesangsspuren wurden als Stereo-FLAC mit 44,1 kHz vorbereitet. Wegen der Größenbegrenzung des Caches verwendete die App für B einen Ausschnitt von *Sola* ab 3:32 im Original. A begann bei 1:01 in *Yo Te Amo*, B bei 5,75 Sekunden im Ausschnitt. Bei acht Sekunden Vergleichsdauer zeigte die App zunächst 0,000–4,100 Sekunden gemeinsamen Gesang an. Mit zwei Sekunden **B delay** verkürzte sich das erste Fenster auf 2,000–4,100 Sekunden. Für beide Aufrufe von **Hear overlap** bestätigte die App „Playing selected overlap on headphones.“ am MC4000. Der Anwender hörte beide Stimmen im Kopfhörer und bestätigte, dass der zweite Ausschnitt deutlich kürzer war.
+
+### Manuelle Gegenprobe zu Punkt 26 · Spielbares Setpaket, 29. November 2026
+
+**Bestanden.** Das mit **Playable set (all media)** exportierte Paket wurde über **Open package…** erneut geöffnet. Die App kennzeichnete den enthaltenen „Sola“-Ausschnitt als „packaged and verified“. Nach **Load A** lief die Wiedergabe auf Deck A. Der Anwender erkannte den 17-sekündigen Ausschnitt über PFL am MC4000 im Kopfhörer wieder.
+
+### Manuelle Gegenprobe zu Punkt 27 · Übergabe an einen zweiten DJ, 29. November 2026
+
+**Bestanden.** Für den „Sola“-Ausschnitt zeigte **Measure size** mit beigelegter Audiodatei 5,7 MiB und ohne Beilage 0,0 MiB an. Beim Öffnen des Pakets ohne Audiodatei meldete die App mehrere lokale Treffer. Nach **Match file…** bestätigte der Anwender „manually matched by SHA-256“. Da „My set“ bereits vergeben war, wurde die Übergabe als **Test 27 - Sola** gespeichert. Nach **Open saved set** sah der Anwender den Eintrag im Katalog und den Ausschnitt mit dem Status „saved file“. Die Empfängerrolle wurde auf demselben Rechner geprüft.
+
+### Manuelle Gegenprobe zu Punkt 28 · Set-Timeline mit Lautstärkeblende und WAV-Export, 29. November 2026
+
+**Bestanden.** In der Drei-Titel-Timeline hörte der Anwender im Kopfhörer beide Übergänge: „Sola“ → „Yo Te Amo“ bei 4–8 Sekunden und „Yo Te Amo“ → „Un Beso Robado“ bei 10–12 Sekunden. Nach dem Speichern und erneuten Öffnen waren die beiden Pegelpunkte von „Yo Te Amo“ weiterhin sichtbar (Clipzeit 6 s: 0 dB, 8 s: −24 dB). Die vollständig exportierte Datei `set.wav` (22,733 s, Stereo-PCM, 48 kHz, 16 Bit) wurde auf Deck A geladen. Der Anwender erkannte darin beide Übergänge und hörte, wie „Yo Te Amo“ beim Einsatz von „Un Beso Robado“ leiser wurde.
+
+### Manuelle Gegenprobe zu Punkt 29 · Hook-Folge am MC4000, 29. November 2026
+
+**Bestanden.** Der Übungslauf begann mit „Un Beso Robado“ auf Deck B. Für den Wechsel zu „Yo Te Amo“ auf Deck A war Pad 1 bei 5 Sekunden vorgesehen, für die Rückkehr zu „Un Beso Robado“ auf Deck B Pad 1 bei 10 Sekunden. Der Anwender bestätigte, dass die App beide Pad-Wechsel erkannte und beide innerhalb der eingestellten Toleranz von ±2 Sekunden lagen.
+
+### Manuelle Gegenprobe zu Punkt 30 · Bestätigte Akkorde als MIDI exportieren, 29. November 2026
+
+**Bestanden.** In „Tonartwechsel-09.wav“ (Quelle A) bestätigte der Anwender C-Dur. F-Dur blieb als Schätzung markiert. Nach dem Export über **MIDI A** wurde die gespeicherte Datei unabhängig eingelesen: C, E und G begannen bei 0,000 s und endeten gemeinsam bei 2,050 s. Bis zum Dateiende bei 8,000 s folgten keine weiteren Notenereignisse. Der unbestätigte Abschnitt blieb als Pause erhalten.
+
+### Manuelle Gegenprobe zu Punkt 31 · Gekoppeltes Groove-Timing, 29. November 2026
+
+**Bestanden.** Im MIDI-Szeneneditor lagen die Anschläge von Pad 1 und Pad 2 ursprünglich bei Tick 960. Bei 50 % Intensität und 12 ms maximalem Versatz bestätigte der Anwender nach **Apply groove** denselben resultierenden Tick-Wert für beide Pads. Beide Ereignisse zeigten weiterhin „base 960“.
+
+### Manuelle Gegenprobe zu Punkt 32 · Einstimmige Aufnahme in MIDI-Noten umwandeln, 29. November 2026
+
+**Hörprobe bestanden.** Im MIDI-Szeneneditor wurde die achtsekündige Aufnahme „Test32 - Acht Toene C-Dur.wav“ nach Bestätigung des Szenentempos von 120 BPM transkribiert. Die acht erkannten Tonhöhen entsprachen der Vorlage C–D–E–F–G–A–H–C. Nach Freigabe aller acht Noten bestätigte der Anwender bei **Hear notes**, dass die aufsteigende Tonfolge und die kurzen Pausen im Kopfhörer zu hören waren.
+
+### Manuelle Gegenprobe zu Punkt 33 · Basslinie und Akkordbegleitung, 29. November 2026
+
+**Bestanden.** Aus der bestätigten C-Dur-Melodie von Test 32 wurden bei 120 BPM zwei Begleitungen erzeugt. Im Kopfhörer konnte der Anwender die Basslinie von den Akkorden unterscheiden. Beim Wechsel von **Hear bass** zu **Hear chords** lief die Melodie ohne hörbare Unterbrechung weiter.
+
+### Manuelle Gegenprobe zu Punkt 34 · Skalenwechsel von C-Dur nach c-Moll, 29. November 2026
+
+**Bestanden.** In **MIDI scene → Scale** verglich der Anwender die achtstufige C-Dur-Melodie über **Hear source** mit der Vorschau in natürlichem c-Moll über **Hear target**. Er bestätigte den gleichen Beginn C–D in beiden Fassungen und hörte, dass in der Moll-Fassung der dritte Ton von E auf Es sank. Geprüft wurde die Vorschau.
+
+### Manuelle Gegenprobe zu Punkt 35 · Videoexport der Set-Timeline, 29. November 2026
+
+**Bestanden.** Die vollständige Drei-Titel-Timeline wurde mit **Beat animation** als `Test35-Setvideo.mp4` exportiert (22,733 s, H.264, 640 × 360, 682 Bilder bei 30 fps, AAC-Stereo). Beim Abspielen der exportierten Datei hörte der Anwender beide Übergänge, sah die beiden Titelwechsel von „Sola“ über „Yo Te Amo“ zu „Un Beso Robado“ und erkannte den Beat-Puls im Bild.
 
 ## Fristprüfung mit identischer Samplerlast
 
