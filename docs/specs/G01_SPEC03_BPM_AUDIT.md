@@ -26,6 +26,33 @@ Quellstand `9bd35f45452934297194f5bd00c77f4c9937bb9e`, statische Nachprüfung am
 
 ## Erfolgskriterien
 
-Alle acht SC sind **offen**. SC-001/003–005 benötigen annotiertes Musik-Corpus und definierte Auswertung; SC-002/006 reproduzierbare Zeitmessung auf dokumentierter Hardware; SC-007 einen getesteten Track-Tap; SC-008 ein breites Genre-/Fehlercorpus und Hängeerkennung. Synthetische `detects_120_bpm`/`detects_128_bpm` und ein bestandener Workspace-Test belegen keine der geforderten Prozentquoten oder Zeitgrenzen. Das [Messkonzept](G01_DECISIONS_AND_MEASUREMENT.md) hält Messstrecken und noch fehlende Voraussetzungen fest.
+Das [G01-Register](G01_AUDIT_STATUS.json) enthält Teilmessungen für SC-001, SC-004 und SC-007. Alle acht Kriterien benötigen weitere Nachweise für die vollständige Abnahme. Das [Messkonzept](G01_DECISIONS_AND_MEASUREMENT.md) hält Messstrecken und noch fehlende Voraussetzungen fest.
 
 Der [BPM-Messplan](G01_SPEC03_MEASUREMENT_PLAN.md) konkretisiert alle acht Messungen und ihre Voraussetzungen.
+
+### SC-004 · Messung am 10.12.2026
+
+Für die vollständige Aufnahme `zavala.muniz.2014_46` von Martín Rocamora und Luis Jure liegen 249 menschlich annotierte Beats vor, davon 63 Taktanfänge. Die Auswertung ordnet jeder Detektion höchstens eine Referenz und jeder Referenz höchstens eine Detektion zu. Genau ±50 ms gelten als Treffer. SC-004 fordert Treffer bei mindestens 95 % der Detektionen (Precision). Die Aufnahme umfasst 5.143.272 Samples bei 44.100 Hz. [Candombe v1.0, Audio 250 und Annotation 224, CC BY 4.0](https://doi.org/10.60895/redata/AY9CGZ)
+
+| Methode | Ereignis | Treffer / Detektionen (Precision) | Treffer / Referenz (Recall) | F1 |
+|---|---|---:|---:|---:|
+| Beat This! small0 | Beat | 246/251 (98,01 %) | 246/249 (98,80 %) | 0,984 |
+| Beat This! small0 | Taktanfang | 63/63 (100 %) | 63/63 (100 %) | 1,000 |
+| Klassisches BPM, projiziert | Beat | 35/257 (13,62 %) | 35/249 (14,06 %) | 0,138 |
+| Klassisches BPM, projiziert | Taktanfang | 5/65 (7,69 %) | 5/63 (7,94 %) | 0,078 |
+
+Der optionale neuronale Pfad überschreitet auf dieser Aufnahme die 95-%-Schwelle. Das Offline-Beispiel und der App-Import verwenden denselben Rust-Typ `drdj_ml::beat_tracking::Tracker`. Der klassische Import-Analyzer liefert 132,1 BPM. Seine Vergleichswerte beruhen auf einem konstanten 4/4-Raster mit erstem Taktanfang bei Dateizeit null. Die Wahl der Phase beeinflusst die Treffer dieser Projektion. Die genreübergreifende Abnahme und ein vollständiger App-Durchlauf bleiben offen. Die Kontrollrechnung mit ±70 ms reproduziert die früheren F1-Werte für Beats und Taktanfänge beider Methoden. [Referenzmessung und Modellherkunft](../adr/BEAT-TRACKING.md)
+
+**Wiederholung unter PowerShell.** Aus dem Repository-Stamm mit den in `g01_spec03_bpm_teilmessung.sc004.eingaben` identifizierten Programmen und Modelldateien ausführen. Die Prüfsummen für FLAC und Annotation stehen unter `sc001.dateien` desselben [Registers](G01_AUDIT_STATUS.json).
+
+```powershell
+$lauf = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+$env:DRDJ_ORT_LIBRARY = (Resolve-Path target/ml-a0/ort-runtime/onnxruntime.dll).Path
+python -B -c "import json,sys; from pathlib import Path; sys.path.insert(0,'tools'); from beat_full_load import run_track; Path(sys.argv[1]).write_text(json.dumps(run_track('target/ml-b/46.flac','target/debug/examples/beat_track.exe','target/ml-b')))" "$lauf/pred.json"
+ffmpeg -nostdin -v error -xerror -i target/ml-b/46.flac -ac 1 -ar 22050 -c:a pcm_f32le "$lauf/46.wav"
+$env:DRDJ_BEAT_EVAL_FILES = (Resolve-Path "$lauf/46.wav").Path
+& ./target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe --ignored --exact audio_analyzer::tests::report_classical_bpm_for_beat_evaluation --nocapture
+# Den ausgegebenen BPM-Wert und die Originaldauer verwenden.
+ffprobe -v error -show_entries stream=duration_ts,time_base -of json target/ml-b/46.flac
+python -B tools/beat_score_candombe.py target/ml-b/46.beats "$lauf/pred.json" --bpm 132.1 --duration-ms (5143272*1000.0/44100) --tolerance-ms 50
+```

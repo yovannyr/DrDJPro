@@ -601,9 +601,9 @@
     {
       "spec": 3,
       "id": "SC-004",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Candombe 46, ±50 ms: 246 von 251 neuronalen Beatdetektionen treffen die menschliche Referenz (98,008 % Precision). Die zeitnullverankerte Projektion des klassischen BPM-Werts trifft 35 von 257 Rasterpunkten. Ein repräsentativer Korpus steht aus.",
+      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec03_bpm_teilmessung/sc004",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q03"
     },
@@ -6108,7 +6108,33 @@
       "geschaetzte_bpm": 132.1,
       "absolute_abweichung_bpm_gerundet": 0.521,
       "ergebnis": "Die einzige geprüfte Aufnahme liegt innerhalb ±2 BPM. Der erfolgreiche Programmtest prüft die Analysegültigkeit; der Vergleich mit den annotierten Zeiten erfolgte separat.",
-      "grenze": "Ein Candombe-Stück. Die geforderten 95 % in einem repräsentativen Korpus sind offen. Das vorhandene Werkzeug tools/beat_score.py akzeptiert 70 ms und prüft nicht die 50-ms-Grenze von SC-004."
+      "grenze": "Ein Candombe-Stück. Die geforderten 95 % in einem repräsentativen Korpus sind offen."
+    },
+    "sc004": {
+      "aufnahme_und_annotation": "Siehe sc001.dateien und sc001.datenquelle; Audio-ID 250, Annotation 224.",
+      "dauer_ms": 116627.48299319728,
+      "auswertung": "Alle Annotationen ab Dateianfang bis EOF. Inklusive symmetrische 50-ms-Toleranz, chronologische Eins-zu-eins-Zuordnung. Precision = Treffer / Detektionen, Recall = Treffer / Referenz. SC-004 verwendet Precision der Beats.",
+      "eingaben": {
+        "ffmpeg": "9.0.2-full_build-www.gyan.dev, mono 22050 Hz f32le",
+        "onnx_export_revision": "79ba1fe33427af235e2f5932a95224a8d77249ba",
+        "beatthis_small0_onnx_sha256": "c2c0778c9243c8b3ea62c0d00750b555581c29b91591893d690a76b48d6496dd",
+        "logmel_onnx_sha256": "140a676b72c056a447ecff773ea7e9079b1a8065d3bd05102947e0d9fa9b3c8b",
+        "onnxruntime_version": "1.31.0.20261008.6.402979a",
+        "onnxruntime_dll_sha256": "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c",
+        "beat_track_exe_sha256": "540184d70da27bf160845aa006cb8adb09694b50c6169c427a79cdec0d1029bf",
+        "klassisches_testprogramm_sha256": "67c521defbcd059c98beacd1516a33fbe3fdbe8e4fda8f192093fd68957cd940"
+      },
+      "tracker": {
+        "beats": {"matched": 246, "reference": 249, "predicted": 251, "precision": 0.9800796812749004, "recall": 0.9879518072289156, "f1": 0.984},
+        "downbeats": {"matched": 63, "reference": 63, "predicted": 63, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+      },
+      "klassische_projektion": {
+        "gemessene_bpm": 132.1,
+        "beats": {"matched": 35, "reference": 249, "predicted": 257, "precision": 0.13618677042801555, "recall": 0.14056224899598393, "f1": 0.1383399209486166},
+        "downbeats": {"matched": 5, "reference": 63, "predicted": 65, "precision": 0.07692307692307693, "recall": 0.07936507936507936, "f1": 0.078125}
+      },
+      "grenze": "Ein einzelnes Stück, optionaler Tracker offline über denselben Tracker-Typ wie src/import_inference.rs. Die klassische Vergleichsreihe projiziert den BPM-Wert ab Zeit null im 4/4-Takt. Sie misst keinen klassischen Beatereignisdetektor und kein manuell ausgerichtetes Grid.",
+      "vollstaendige_abnahme": false
     },
     "sc007": {
       "testprogramm_sha256": "b30ceb627d53be775a69685bd40f3208cd405268d5562310a2f8d7daadd4bd05",
