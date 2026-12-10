@@ -36,8 +36,6 @@ drdj-proto = { path = "crates/drdj-proto" }
 drdj-usb = { path = "crates/drdj-usb" }
 drdj-dvs = { path = "crates/drdj-dvs", optional = true }
 midir = "=0.10.3"
-libusb1 = { version = "0.9", package = "libusb" }
-hidapi = "=2.6.3"
 rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "backup"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
