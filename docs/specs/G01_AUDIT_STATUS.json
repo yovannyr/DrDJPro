@@ -5219,8 +5219,8 @@
       "spec": 24,
       "id": "FR-024-003",
       "status": "teilweise",
-      "befund": "Teilweise: Textsuche und Verfügbarkeitsdaten vorhanden; geforderte kombinierte Kriterien nicht vollständig belegt.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "befund": "Die Domäne filtert nach BPM, Energie, Genre, allen angeforderten Moods, Name, Mindestbewertung und erforderlicher Tonart. Tests belegen ungültige Ratings, Tonart und Spieldauer. Verlaufsausschluss und Prüfung der realen Datei auf Abspielbarkeit stehen aus.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24a.2"
     },
@@ -5263,9 +5263,9 @@
     {
       "spec": 24,
       "id": "FR-024-008",
-      "status": "offen",
-      "befund": "Offen: Generierung persistenter geordneter Playlists aus Kriterien nicht nachgewiesen.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Die Domäne generiert aus übergebenen Kandidaten eine nach Bewertung und ID geordnete Auswahl. Tests prüfen eindeutige Titel, Anzahl, Spieldauer, Zeitstempel sowie berechnete BPM- und Energiewerte. Die ID kommt vom Aufrufer. Spezifische Sequenzierungsalgorithmen, Desktop und Datenbankspeicherung stehen aus.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.1"
     },
@@ -5299,27 +5299,27 @@
     {
       "spec": 24,
       "id": "FR-024-012",
-      "status": "offen",
-      "befund": "Offen: Regeneration mit gespeicherten Kriterien nicht nachgewiesen.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Regeneration verwendet aktuelle Kandidaten und Kriterien und erhält ID, Namen, Auto-Update-Einstellung und Erstellzeit. Die Regenerationszeit und Quelldaten werden aktualisiert. Tests prüfen eine geänderte Auswahl und das Leeren. Der Neustart mit gespeicherten Kriterien ist offen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.2"
     },
     {
       "spec": 24,
       "id": "FR-024-013",
-      "status": "offen",
-      "befund": "Offen: Playlist-Energie-/BPM-Profil und Übergangsqualität nicht nachgewiesen.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Tests belegen Energieverlauf, mittlere Energie, BPM-Folge, mittlere BPM, Dauer und Analyse in der tatsächlich angezeigten Reihenfolge nach Umordnung und Entfernung. Unbekannte Titeldaten verhindern eine vorgetäuschte Gesamtanalyse. Minima/Maxima, BPM-Varianz und Genrediversität sind offen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.3"
     },
     {
       "spec": 24,
       "id": "FR-024-014",
-      "status": "offen",
-      "befund": "Offen: mehrdimensionale Übergangsprognose nicht nachgewiesen.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Übergangswerte entstehen aus echten Attributen der übergebenen Kandidaten für BPM, Energie und Camelot-Kompatibilität. Tests prüfen das richtige Paar nach Umordnung und das Fehlen einer Prognose bei unbekannter Tonart. Genre und historische Erfolge sowie Nutzungsprüfung stehen aus.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.3"
     },
@@ -5335,9 +5335,9 @@
     {
       "spec": 24,
       "id": "SC-024-001",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Isolierter Windows-Domänenlauf mit 1.000 synthetischen Kandidaten und 1.000 ausgegebenen Titeln unter 3 Sekunden in allen elf Durchläufen. Generieren aus der echten Bibliothek einschließlich Desktop und Persistenz bleibt zu messen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q24",
       "pfadpruefung": {
@@ -5345,8 +5345,8 @@
         "desktop": "src/controller.rs::smart_crate_ui_filters_and_restores_saved_metadata_query",
         "testquelle": "src/smart_playlist.rs",
         "teiltest": "cargo test --locked test_mock_track_relative_bpm_scoring",
-        "messung": "offen",
-        "abweichung": "Persistente Smart-Crate-Abfrage vorhanden. Generatorlauf über 1.000 Tracks und Nutzerbewertung fehlen."
+        "messung": "Isolierter Domänenlauf durchgeführt, vollständige Desktop-Messung offen.",
+        "abweichung": "Domänenlauf mit synthetischen Kandidaten. Der Desktop-Aufruf, der Katalogadapter, SQLite-Speicherung und Wiederherstellung sowie eine Messung des vollständigen Ablaufs stehen aus."
       }
     },
     {
@@ -5816,7 +5816,10 @@
       "kommando": "cargo test --locked --bin drdjpro-ui-spike controller::tests::continuous_sync_two_minutes_of_actual_offline_pcm_in_both_directions -- --exact --ignored --nocapture",
       "eingabe": "Synthetisches Mono-WAV bei 48000 Hz, Beatgrids bei 120 und 121,2 BPM, simulierte Uhr.",
       "gerenderte_sekunden_je_ziel": 119.988,
-      "maximaler_phasenfehler_beats_nach_30s": {"A": 0.000000, "B": 0.000053},
+      "maximaler_phasenfehler_beats_nach_30s": {
+        "A": 0.0,
+        "B": 5.3e-05
+      },
       "ergebnis": "Bestanden in beiden Synchronisationsrichtungen. Das 30-Minuten-Kriterium bleibt offen."
     },
     "offen": "Messung der Callback-Deadlines und der Langzeitdrift bei laufender Mehrdeck-Wiedergabe. Die Modulprüfungen decken diese Hardware-Messungen und die vollständige Engine-Anbindung nicht ab."
@@ -5921,5 +5924,60 @@
     "daten": "Zwei MP3-Fixtures mit Genre Techno/techno, bestätigter Tonart 8A, Energie 7 und Raster 120 BPM. Dritter Track als WAV ohne Genre.",
     "ergebnis": "Ein Controller-Test bestanden. Die Accessibility-Aktionen öffnen die modale Titelauswahl, wählen jede Bibliothekszeile, setzen Start und Ziel und lösen den Vergleich aus.",
     "grenze": "Die Prüfung erfasst die manuelle Paarbewertung. Native Sicht- und Hörabnahme, repräsentative Qualitätsmessungen, automatische Deckübergänge und die Erfolgskriterien der Spezifikation bleiben offen."
+  },
+  "g01_spec24_generator": {
+    "plattform": "Windows NT 10.0.26300.0, rustc 1.99.1 (58cf8f9c3 2026-10-13), opt-level=2, debuginfo=0.",
+    "quellen_sha256": {
+      "src/smart_playlist.rs": "ab6a04ab587cefea238f9441a57147f7138444e1e4ee263c1f3c1345bc336f3d",
+      "src/harmonie_wheel.rs": "b7308d9a8212e870611c7a8e7684d5668d6e584d64e3f8eed164afbb2a2eabf5"
+    },
+    "tests": [
+      "generation_filters_candidates_and_summarizes_selected_audio",
+      "regeneration_keeps_settings_and_rebuilds_results_from_updated_library",
+      "analysis_and_transitions_follow_edits_to_the_displayed_track_list",
+      "invalid_rating_is_excluded_and_scores_stay_normalized",
+      "test_playlist_transition"
+    ],
+    "testlauf": "57 Playlist-Tests, 18 Harmonie-Tests und ein isolierter Messfall bestanden (76/76).",
+    "kommando": "rustc --edition 2021 --test -C opt-level=2 -C debuginfo=0 playlist_test.rs -o playlist_test.exe; playlist_test.exe --nocapture --quiet",
+    "messharness_sha256": "1952569596757b52433416381139bf3ec46de9248ea77b0ee2a482f885db652b",
+    "messharness_rust": [
+      "#![allow(dead_code)]",
+      "#[path = \"C:/repo/DRDJPro-Rust/src/harmonie_wheel.rs\"] mod harmonie_wheel;",
+      "#[path = \"C:/repo/DRDJPro-Rust/src/smart_playlist.rs\"] mod smart_playlist;",
+      "#[test]",
+      "fn thousand_candidates() {",
+      "    use smart_playlist::*;",
+      "    let tracks: Vec<_> = (0..1000).rev().map(|n| MockTrack { id: format!(\"t{n}\"), name: format!(\"track{n}\"), bpm: 115.0 + f64::from(n % 13), energy: (n % 10) as f32 / 10.0, key: format!(\"{}A\", 1+n%12), genre:\"House\".into(), rating:80, moods:vec![], duration_secs:180.0 }).collect();",
+      "    let criteria = PlaylistCriteria { max_tracks:1000, ..Default::default() };",
+      "    let mut samples = Vec::new();",
+      "    for _ in 0..11 {",
+      "        let start = std::time::Instant::now();",
+      "        let playlist = SmartPlaylistEngine::new().generate_playlist(\"p\".into(), \"measure\".into(), &criteria, &tracks);",
+      "        samples.push(start.elapsed().as_micros());",
+      "        assert_eq!(playlist.track_ids.len(), 1000);",
+      "        assert_eq!(playlist.analysis.unwrap().transition_quality.total_transitions, 999);",
+      "    }",
+      "    samples.sort();",
+      "    println!(\"1000 candidates into 1000 playlist tracks, 11 domain-only samples (microseconds) {samples:?}\");",
+      "}"
+    ],
+    "durchlaeufe_us_sortiert": [
+      791,
+      801,
+      812,
+      825,
+      827,
+      832,
+      840,
+      846,
+      890,
+      1012,
+      1335
+    ],
+    "median_us": 832,
+    "maximum_us": 1335,
+    "umfang": "11 Aufrufe des Generators im Speicher, jeweils 1.000 synthetische Titel in umgekehrter ID-Reihenfolge als Eingabe, 1.000 ausgewählte Titel und 999 auswertbare Übergänge. Fixture-Aufbau und Ergebnis-Assertions liegen außerhalb des Zeitintervalls.",
+    "grenze": "Domänenlauf mit synthetischen Kandidaten. Der Desktop-Aufruf, der Katalogadapter, SQLite-Speicherung und Wiederherstellung sowie eine Messung des vollständigen Ablaufs stehen aus."
   }
 }

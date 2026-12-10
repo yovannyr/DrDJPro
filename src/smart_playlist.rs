@@ -16,6 +16,7 @@
 //!    based on BPM delta, key harmony, and energy transition.
 //! 5. **Storage** — all metadata is persisted via the library-store layer.
 
+use crate::harmonie_wheel::{CamelotKey, HarmonieWheel, KeyCompatibility as WheelCompatibility};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -334,6 +335,35 @@ pub struct SmartPlaylist {
     pub key_distribution: HashMap<String, usize>,
     /// Energy flow snapshot.
     pub energy_flow: Vec<EnergyLevel>,
+    selected_audio: HashMap<String, TrackAudio>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TrackAudio {
+    duration_secs: f64,
+    bpm: f64,
+    energy: EnergyLevel,
+    key: Option<CamelotKey>,
+}
+
+impl TrackAudio {
+    fn transition_to(self, next: Self, wheel: &HarmonieWheel) -> Option<TransitionPrediction> {
+        let compatibility = match wheel.get_compatibility(self.key?, next.key?).compatibility {
+            WheelCompatibility::Same
+            | WheelCompatibility::Relative
+            | WheelCompatibility::Enharmonic => KeyCompatibility::Perfect,
+            WheelCompatibility::Adjacent => KeyCompatibility::Compatible,
+            WheelCompatibility::Distant => KeyCompatibility::EnergyCompatible,
+            WheelCompatibility::Incompatible => KeyCompatibility::Incompatible,
+        };
+        Some(TransitionPrediction::calculate(
+            self.bpm,
+            next.bpm,
+            compatibility,
+            self.energy,
+            next.energy,
+        ))
+    }
 }
 
 impl SmartPlaylist {
@@ -358,6 +388,7 @@ impl SmartPlaylist {
             avg_energy: 0.0,
             key_distribution: HashMap::new(),
             energy_flow: Vec::new(),
+            selected_audio: HashMap::new(),
         }
     }
 
@@ -368,19 +399,11 @@ impl SmartPlaylist {
 
     /// Get transition quality between adjacent tracks at index `i` and `i+1`.
     pub fn get_transition(&self, index: usize) -> Option<TransitionPrediction> {
-        if index + 1 >= self.track_list.len() {
-            return None;
-        }
-        let current = &self.track_list[index];
-        let next = &self.track_list[index + 1];
-        // Simplified: in real implementation this uses key compatibility, BPM delta, energy delta
-        Some(TransitionPrediction {
-            bpm_delta: (current.bpm_score - next.bpm_score).abs(),
-            energy_delta: 0.1, // placeholder
-            key_transition: KeyCompatibility::Compatible,
-            overall_score: 75,
-            color: "green",
-        })
+        let pair = self.track_list.get(index..)?.first_chunk::<2>()?;
+        self.selected_audio.get(&pair[0].track_id)?.transition_to(
+            *self.selected_audio.get(&pair[1].track_id)?,
+            &HarmonieWheel::new(),
+        )
     }
 }
 
@@ -509,25 +532,80 @@ impl SmartPlaylistEngine {
 
     /// Generate a playlist from criteria. Returns a SmartPlaylist with scored tracks.
     ///
-    /// In production this would query the library, apply criteria scoring,
-    /// and sequence tracks using the specified energy-flow pattern.
-    /// Here we provide a working scaffold with mock track data.
+    /// The caller supplies eligible library candidates. Equally scored candidates
+    /// are ordered by ID to keep the result stable across library queries.
     pub fn generate_playlist(
         &mut self,
         id: String,
         name: String,
         criteria: &PlaylistCriteria,
-        _available_tracks: &Vec<MockTrack>,
+        available_tracks: &[MockTrack],
     ) -> SmartPlaylist {
-        // In production: query library, filter, score, sequence
-        let playlist = SmartPlaylist::new(
-            id.clone(),
-            name.clone(),
-            criteria.playlist_type,
-            criteria.clone(),
-        );
-
-        // Return skeleton — real generation queries the library
+        let mut playlist = SmartPlaylist::new(id, name, criteria.playlist_type, criteria.clone());
+        playlist.created_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let limit = criteria.max_duration_secs.unwrap_or(f64::INFINITY);
+        if criteria.max_tracks == 0 || limit.is_nan() || limit <= 0.0 {
+            return playlist;
+        }
+        let search = criteria
+            .search_text
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        let mut candidates: Vec<_> = available_tracks
+            .iter()
+            .filter(|track| {
+                !track.id.trim().is_empty()
+                    && track.bpm.is_finite()
+                    && track.bpm > 0.0
+                    && track.duration_secs.is_finite()
+                    && track.duration_secs > 0.0
+                    && track.duration_secs <= limit
+                    && (0.0..=1.0).contains(&track.energy)
+                    && (search.is_empty() || track.name.to_lowercase().contains(&search))
+            })
+            .filter_map(|track| {
+                let scores = track.match_components(criteria);
+                let [bpm, key, energy, genre, mood, rating] = scores;
+                (bpm > 0.0
+                    && key > 0.0
+                    && energy > 0.0
+                    && genre > 0.0
+                    && mood == 1.0
+                    && rating > 0.0)
+                    .then(|| (track, scores, scores.iter().sum::<f32>() / 6.0))
+            })
+            .collect();
+        candidates.sort_by(|(a, _, sa), (b, _, sb)| sb.total_cmp(sa).then_with(|| a.id.cmp(&b.id)));
+        let mut duration_secs = 0.0;
+        for (track, scores, _) in candidates {
+            let total = duration_secs + track.duration_secs;
+            if !total.is_finite()
+                || total > limit
+                || playlist.selected_audio.contains_key(&track.id)
+            {
+                continue;
+            }
+            duration_secs = total;
+            playlist.selected_audio.insert(
+                track.id.clone(),
+                TrackAudio {
+                    duration_secs: track.duration_secs,
+                    bpm: track.bpm,
+                    energy: track.energy,
+                    key: CamelotKey::parse(&track.key),
+                },
+            );
+            playlist.track_list.push(track.scored_track(scores));
+            if playlist.track_list.len() == criteria.max_tracks {
+                break;
+            }
+        }
+        self.analyze_playlist(&mut playlist);
         playlist
     }
 
@@ -536,40 +614,89 @@ impl SmartPlaylistEngine {
         &mut self,
         playlist: &mut SmartPlaylist,
         new_criteria: &PlaylistCriteria,
-        _available_tracks: &Vec<MockTrack>,
+        available_tracks: &[MockTrack],
     ) -> Result<(), String> {
         if new_criteria.max_tracks == 0 {
             return Err("Invalid criteria: max_tracks must be > 0".to_string());
         }
-        playlist.criteria = new_criteria.clone();
-        playlist.last_regenerated_at = Some(playlist.created_at);
-        playlist.analysis = None; // invalidate cached analysis
+        let mut updated = self.generate_playlist(
+            playlist.id.clone(),
+            playlist.name.clone(),
+            new_criteria,
+            available_tracks,
+        );
+        updated.last_regenerated_at = Some(updated.created_at);
+        updated.created_at = playlist.created_at;
+        updated.auto_update = playlist.auto_update;
+        *playlist = updated;
         Ok(())
     }
 
-    /// Analyze a playlist after generation.
+    /// Rebuild the snapshots in displayed track order. A full analysis is available
+    /// only if every displayed ID has source audio metadata.
     pub fn analyze_playlist(&mut self, playlist: &mut SmartPlaylist) {
-        if playlist.track_list.is_empty() {
+        playlist.track_ids = playlist
+            .track_list
+            .iter()
+            .map(|track| track.track_id.clone())
+            .collect();
+        playlist.analysis = None;
+        playlist.avg_energy = 0.0;
+        playlist.total_duration_secs = 0.0;
+        playlist.key_distribution.clear();
+        playlist.energy_flow.clear();
+        let audio: Option<Vec<_>> = playlist
+            .track_ids
+            .iter()
+            .map(|id| playlist.selected_audio.get(id))
+            .collect();
+        let Some(audio) = audio.filter(|tracks| !tracks.is_empty()) else {
             return;
+        };
+        for track in &audio {
+            playlist.total_duration_secs += track.duration_secs;
+            playlist.energy_flow.push(track.energy);
+            if let Some(key) = track.key {
+                *playlist
+                    .key_distribution
+                    .entry(key.to_string())
+                    .or_default() += 1;
+            }
         }
-
-        let energy_flow: Vec<EnergyLevel> =
-            playlist.track_list.iter().map(|t| t.energy_score).collect();
+        let energy_flow = &playlist.energy_flow;
         let avg_energy = energy_flow.iter().sum::<f32>() / energy_flow.len() as f32;
+        let bpm_progression: Vec<_> = audio.iter().map(|track| track.bpm).collect();
+        let avg_bpm = bpm_progression.iter().sum::<f64>() / bpm_progression.len() as f64;
+        let wheel = HarmonieWheel::new();
+        let mut total_score = 0_u64;
+        let mut counts = [0_usize; 3];
+        for transition in audio
+            .windows(2)
+            .filter_map(|pair| pair[0].transition_to(*pair[1], &wheel))
+        {
+            total_score += u64::from(transition.overall_score);
+            counts[match transition.color {
+                "green" => 0,
+                "yellow" => 1,
+                _ => 2,
+            }] += 1;
+        }
+        let scored: usize = counts.iter().sum();
+        let divisor = scored.max(1) as f32;
 
         let analysis = PlaylistAnalysis {
             energy_flow: energy_flow.clone(),
-            bpm_progression: playlist.track_list.iter().map(|_| 120.0).collect(),
+            bpm_progression,
             key_distribution: playlist.key_distribution.clone(),
-            avg_bpm: 120.0,
+            avg_bpm,
             avg_energy,
-            dominant_pattern: self.classify_energy_pattern(&energy_flow),
+            dominant_pattern: self.classify_energy_pattern(energy_flow),
             transition_quality: TransitionQualitySummary {
-                avg_score: 70.0,
-                smooth_pct: 60.0,
-                caution_pct: 30.0,
-                difficult_pct: 10.0,
-                total_transitions: playlist.track_list.len().saturating_sub(1),
+                avg_score: total_score as f32 / divisor,
+                smooth_pct: counts[0] as f32 * 100.0 / divisor,
+                caution_pct: counts[1] as f32 * 100.0 / divisor,
+                difficult_pct: counts[2] as f32 * 100.0 / divisor,
+                total_transitions: scored,
             },
         };
 
@@ -734,13 +861,24 @@ pub struct MockTrack {
 impl MockTrack {
     /// Score this track against the given criteria.
     pub fn score_against(&self, criteria: &PlaylistCriteria) -> TrackScore {
-        let bpm_score = self.calculate_bpm_score(criteria);
-        let key_score = self.calculate_key_score(criteria);
-        let energy_score = self.calculate_energy_score(criteria);
-        let genre_score = self.calculate_genre_score(criteria);
-        let mood_score = self.calculate_mood_score(criteria);
-        let rating_score = self.calculate_rating_score(criteria);
+        self.scored_track(self.match_components(criteria))
+    }
 
+    fn match_components(&self, criteria: &PlaylistCriteria) -> [f32; 6] {
+        [
+            self.calculate_bpm_score(criteria),
+            self.calculate_key_score(criteria),
+            self.calculate_energy_score(criteria),
+            self.calculate_genre_score(criteria),
+            self.calculate_mood_score(criteria),
+            self.calculate_rating_score(criteria),
+        ]
+    }
+
+    fn scored_track(
+        &self,
+        [bpm_score, key_score, energy_score, genre_score, mood_score, rating_score]: [f32; 6],
+    ) -> TrackScore {
         let match_score =
             (bpm_score + key_score + energy_score + genre_score + mood_score + rating_score) / 6.0;
 
@@ -748,7 +886,7 @@ impl MockTrack {
         if bpm_score > 0.8 {
             match_reasons.push("BPM match".into());
         }
-        if key_score > 0.8 {
+        if key_score > 0.8 && CamelotKey::parse(&self.key).is_some() {
             match_reasons.push("Key match".into());
         }
         if energy_score > 0.8 {
@@ -788,7 +926,9 @@ impl MockTrack {
             BpmMode::Relative => {
                 let center = (criteria.bpm_min + criteria.bpm_max) / 2.0;
                 let delta = (self.bpm - center).abs() / center * 100.0;
-                if delta <= criteria.bpm_relative_delta {
+                if delta == 0.0 && criteria.bpm_relative_delta == 0.0 {
+                    1.0
+                } else if delta <= criteria.bpm_relative_delta {
                     (1.0 - (delta / criteria.bpm_relative_delta * 0.2)) as f32
                 } else {
                     0.0
@@ -797,9 +937,8 @@ impl MockTrack {
         }
     }
 
-    fn calculate_key_score(&self, _criteria: &PlaylistCriteria) -> f32 {
-        // Simplified: returns 1.0 if key is well-formed Camelot notation
-        if self.key.len() >= 2 && (self.key.ends_with('A') || self.key.ends_with('B')) {
+    fn calculate_key_score(&self, criteria: &PlaylistCriteria) -> f32 {
+        if criteria.key_mode == KeyMode::Off || CamelotKey::parse(&self.key).is_some() {
             1.0
         } else {
             0.0
@@ -836,6 +975,9 @@ impl MockTrack {
     }
 
     fn calculate_rating_score(&self, criteria: &PlaylistCriteria) -> f32 {
+        if self.rating > 100 {
+            return 0.0;
+        }
         match criteria.min_rating {
             Some(min) => {
                 if self.rating >= min {
@@ -1066,44 +1208,34 @@ mod tests {
         assert!(p.is_generated());
     }
 
+    fn candidate(id: &str, bpm: f64, energy: EnergyLevel) -> MockTrack {
+        MockTrack {
+            id: id.into(),
+            name: format!("Set {id}"),
+            bpm,
+            energy,
+            key: "8A".into(),
+            genre: "House".into(),
+            rating: 80,
+            moods: vec!["chill".into()],
+            duration_secs: 60.0,
+        }
+    }
+
     #[test]
     fn test_playlist_transition() {
-        let mut p = SmartPlaylist::new(
-            "pl1".into(),
-            "Test".into(),
-            PlaylistType::MixPrep,
-            PlaylistCriteria::default(),
+        let tracks = [candidate("a", 115.0, 0.3), candidate("b", 123.0, 0.8)];
+        let playlist = SmartPlaylistEngine::new().generate_playlist(
+            "id".into(),
+            "test".into(),
+            &PlaylistCriteria::default(),
+            &tracks,
         );
-        p.track_list = vec![
-            TrackScore {
-                track_id: "t1".into(),
-                track_name: "T1".into(),
-                match_score: 0.9,
-                bpm_score: 120.0,
-                key_score: 0.8,
-                energy_score: 0.5,
-                genre_score: 0.8,
-                mood_score: 0.8,
-                rating_score: 0.8,
-                match_reasons: Vec::new(),
-            },
-            TrackScore {
-                track_id: "t2".into(),
-                track_name: "T2".into(),
-                match_score: 0.85,
-                bpm_score: 122.0,
-                key_score: 0.75,
-                energy_score: 0.6,
-                genre_score: 0.8,
-                mood_score: 0.8,
-                rating_score: 0.8,
-                match_reasons: Vec::new(),
-            },
-        ];
-        let t = p.get_transition(0);
-        assert!(t.is_some());
-        let t = t.unwrap();
-        assert!(!t.color.is_empty());
+        let transition = playlist.get_transition(0).unwrap();
+        assert_eq!(transition.bpm_delta, 8.0);
+        assert_eq!(transition.energy_delta, 0.5);
+        assert_eq!(transition.key_transition, KeyCompatibility::Perfect);
+        assert!(playlist.get_transition(usize::MAX).is_none());
     }
 
     #[test]
@@ -1219,45 +1351,245 @@ mod tests {
     }
 
     #[test]
-    fn test_analyze_playlist_non_empty() {
-        let mut engine = SmartPlaylistEngine::new();
-        let mut pl = SmartPlaylist::new(
-            "pl1".into(),
-            "Test".into(),
-            PlaylistType::MixPrep,
-            PlaylistCriteria::default(),
-        );
-        pl.track_list = vec![
-            TrackScore {
-                track_id: "t1".into(),
-                track_name: "T1".into(),
-                match_score: 0.9,
-                bpm_score: 120.0,
-                key_score: 0.8,
-                energy_score: 0.5,
-                genre_score: 0.8,
-                mood_score: 0.8,
-                rating_score: 0.8,
-                match_reasons: Vec::new(),
+    fn generation_filters_candidates_and_summarizes_selected_audio() {
+        let keep = candidate("a", 112.0, 0.3);
+        let mut tracks = vec![
+            candidate("z", 129.0, 0.7),
+            candidate("b", 130.0, 0.9),
+            candidate("bad_bpm", 170.0, 0.8),
+            candidate("bad_energy", 120.0, 0.1),
+            MockTrack {
+                id: "bad_genre".into(),
+                genre: "Jazz".into(),
+                ..keep.clone()
             },
-            TrackScore {
-                track_id: "t2".into(),
-                track_name: "T2".into(),
-                match_score: 0.85,
-                bpm_score: 122.0,
-                key_score: 0.75,
-                energy_score: 0.7,
-                genre_score: 0.8,
-                mood_score: 0.8,
-                rating_score: 0.8,
-                match_reasons: Vec::new(),
+            MockTrack {
+                id: "bad_mood".into(),
+                moods: vec![],
+                ..keep.clone()
             },
+            MockTrack {
+                id: "bad_rating".into(),
+                rating: 9,
+                ..keep.clone()
+            },
+            MockTrack {
+                id: "bad_key".into(),
+                key: "13A".into(),
+                ..keep.clone()
+            },
+            MockTrack {
+                id: "bad_duration".into(),
+                duration_secs: f64::NAN,
+                ..keep.clone()
+            },
+            MockTrack {
+                id: "bad_name".into(),
+                name: "Other".into(),
+                ..keep.clone()
+            },
+            MockTrack {
+                id: "aa_long".into(),
+                duration_secs: 90.0,
+                ..keep.clone()
+            },
+            keep.clone(),
+            keep,
         ];
-        engine.analyze_playlist(&mut pl);
-        assert!(pl.analysis.is_some());
-        let analysis = pl.analysis.as_ref().unwrap();
-        assert_eq!(analysis.energy_flow.len(), 2);
-        assert_eq!(analysis.dominant_pattern, EnergyFlowPattern::RampUp);
+        let criteria = PlaylistCriteria {
+            bpm_min: 112.0,
+            energy_min: 0.2,
+            genres: vec!["House".into()],
+            moods: vec!["chill".into()],
+            key_mode: KeyMode::Compatible,
+            min_rating: Some(50),
+            search_text: Some("SET".into()),
+            max_duration_secs: Some(120.0),
+            ..Default::default()
+        };
+        let mut engine = SmartPlaylistEngine::new();
+        let generate = |engine: &mut SmartPlaylistEngine,
+                        tracks: &[MockTrack],
+                        criteria: &PlaylistCriteria| {
+            engine.generate_playlist("pl".into(), "Filtered".into(), criteria, tracks)
+        };
+        let playlist = generate(&mut engine, &tracks, &criteria);
+        assert_eq!(playlist.track_ids, ["a", "b"]);
+        assert_eq!(
+            playlist
+                .track_list
+                .iter()
+                .map(|t| t.track_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(playlist.total_duration_secs, 120.0);
+        assert_eq!(playlist.energy_flow, [0.3, 0.9]);
+        assert_eq!(playlist.avg_energy, 0.6);
+        assert_eq!(playlist.key_distribution["8A"], 2);
+        let analysis = playlist.analysis.unwrap();
+        assert_eq!(analysis.bpm_progression, [112.0, 130.0]);
+        assert_eq!(analysis.avg_bpm, 121.0);
+        assert_eq!(analysis.transition_quality.total_transitions, 1);
+        assert!(playlist.created_at > 0);
+        tracks.reverse();
+        assert_eq!(
+            generate(&mut engine, &tracks, &criteria).track_ids,
+            ["a", "b"]
+        );
+        let unlimited = PlaylistCriteria {
+            max_duration_secs: None,
+            max_tracks: usize::MAX,
+            ..criteria.clone()
+        };
+        assert_eq!(
+            generate(&mut engine, &tracks, &unlimited).track_ids,
+            ["a", "aa_long", "b", "z"]
+        );
+        assert_eq!(
+            generate(
+                &mut engine,
+                &tracks,
+                &PlaylistCriteria {
+                    max_tracks: 1,
+                    ..unlimited
+                }
+            )
+            .track_ids,
+            ["a"]
+        );
+    }
+
+    #[test]
+    fn analysis_and_transitions_follow_edits_to_the_displayed_track_list() {
+        let tracks = [
+            candidate("a", 115.0, 0.3),
+            candidate("b", 123.0, 0.8),
+            candidate("c", 125.0, 0.4),
+        ];
+        let mut engine = SmartPlaylistEngine::new();
+        let mut playlist = engine.generate_playlist(
+            "pl".into(),
+            "Edited".into(),
+            &PlaylistCriteria::default(),
+            &tracks,
+        );
+        playlist.track_list.swap(0, 1);
+        assert_eq!(playlist.get_transition(1).unwrap().bpm_delta, 10.0);
+        engine.analyze_playlist(&mut playlist);
+        assert_eq!(playlist.track_ids, ["b", "a", "c"]);
+        assert_eq!(
+            playlist.analysis.as_ref().unwrap().bpm_progression,
+            [123.0, 115.0, 125.0]
+        );
+        playlist.track_list.remove(1);
+        assert_eq!(playlist.get_transition(0).unwrap().bpm_delta, 2.0);
+        engine.analyze_playlist(&mut playlist);
+        assert_eq!(playlist.track_ids, ["b", "c"]);
+        assert_eq!(playlist.energy_flow, [0.8, 0.4]);
+        assert_eq!(playlist.key_distribution["8A"], 2);
+        assert_eq!(playlist.total_duration_secs, 120.0);
+        assert_eq!(playlist.analysis.as_ref().unwrap().avg_bpm, 124.0);
+        playlist.track_list[1].track_id = "unknown".into();
+        assert!(playlist.get_transition(0).is_none());
+        engine.analyze_playlist(&mut playlist);
+        assert_eq!(playlist.track_ids, ["b", "unknown"]);
+        assert!(playlist.analysis.is_none());
+        playlist.track_list.clear();
+        engine.analyze_playlist(&mut playlist);
+        assert!(playlist.analysis.is_none());
+        assert!(playlist.get_transition(0).is_none());
+        assert!(playlist.track_ids.is_empty());
+        assert!(playlist.energy_flow.is_empty());
+        assert!(playlist.key_distribution.is_empty());
+        assert_eq!(playlist.avg_energy, 0.0);
+        assert_eq!(playlist.total_duration_secs, 0.0);
+    }
+
+    #[test]
+    fn invalid_rating_is_excluded_and_scores_stay_normalized() {
+        let invalid = MockTrack {
+            rating: u32::MAX,
+            ..candidate("bad", 120.0, 0.5)
+        };
+        let valid = MockTrack {
+            rating: 100,
+            ..candidate("ok", 120.0, 0.5)
+        };
+        let tracks = [invalid, valid];
+        for min_rating in [None, Some(100)] {
+            let criteria = PlaylistCriteria {
+                min_rating,
+                ..Default::default()
+            };
+            let score = tracks[0].score_against(&criteria);
+            assert_eq!(score.rating_score, 0.0);
+            assert!((0.0..=1.0).contains(&score.match_score));
+            let playlist = SmartPlaylistEngine::new().generate_playlist(
+                "pl".into(),
+                "Test".into(),
+                &criteria,
+                &tracks,
+            );
+            assert_eq!(playlist.track_ids, ["ok"]);
+            assert_eq!(playlist.track_list[0].rating_score, 1.0);
+        }
+    }
+
+    #[test]
+    fn regeneration_keeps_settings_and_rebuilds_results_from_updated_library() {
+        let mut engine = SmartPlaylistEngine::new();
+        let criteria = PlaylistCriteria::default();
+        let mut playlist = engine.generate_playlist(
+            "pl".into(),
+            "Set".into(),
+            &criteria,
+            &[candidate("old", 120.0, 0.4)],
+        );
+        playlist.created_at = 100;
+        playlist.auto_update = true;
+        let keyless = MockTrack {
+            key: String::new(),
+            ..candidate("new", 118.0, 0.8)
+        };
+        let criteria = PlaylistCriteria {
+            playlist_type: PlaylistType::WarmUp,
+            ..criteria
+        };
+        engine
+            .regenerate_playlist(
+                &mut playlist,
+                &criteria,
+                &[candidate("other", 115.0, 0.6), keyless],
+            )
+            .unwrap();
+        assert_eq!(
+            (&*playlist.id, &*playlist.name, playlist.created_at),
+            ("pl", "Set", 100)
+        );
+        assert!(playlist.auto_update);
+        assert_eq!(playlist.playlist_type, PlaylistType::WarmUp);
+        assert!(playlist.last_regenerated_at.unwrap() > 100);
+        assert_eq!(playlist.track_ids, ["new", "other"]);
+        assert_eq!(playlist.key_distribution["8A"], 1);
+        assert!(playlist.get_transition(0).is_none());
+        assert_eq!(playlist.analysis.as_ref().unwrap().avg_bpm, 116.5);
+        assert_eq!(
+            playlist
+                .analysis
+                .as_ref()
+                .unwrap()
+                .transition_quality
+                .total_transitions,
+            0
+        );
+        engine
+            .regenerate_playlist(&mut playlist, &criteria, &[])
+            .unwrap();
+        assert!(playlist.track_ids.is_empty());
+        assert!(playlist.analysis.is_none());
+        assert_eq!(playlist.total_duration_secs, 0.0);
+        assert!(playlist.key_distribution.is_empty());
     }
 
     #[test]
