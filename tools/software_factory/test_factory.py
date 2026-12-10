@@ -9,6 +9,34 @@ import factory
 
 
 class FactoryTests(unittest.TestCase):
+    def test_matrix_requires_unique_spec_qualified_rows_and_keeps_split_ownership(self):
+        row = '| FR-002 | links | rechts | P16a.1, P16b.3 | Offen |'
+        matrix = '## Spec 16: Pads\n' + row
+        self.assertEqual(factory.matrix_owners(matrix), {(16, 'FR-002'): {'P16a.1', 'P16b.3'}})
+        with self.assertRaisesRegex(ValueError, 'doppelte ID'):
+            factory.matrix_owners(matrix + '\n' + row)
+        with self.assertRaisesRegex(ValueError, 'fehlende Spec'):
+            factory.matrix_owners(row)
+
+    def test_coverage_rejects_missing_or_misassigned_audit_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec = root / 'spec.md'
+            spec.write_text('- **FR-001**: Track auswählen', encoding='utf-8')
+            matrix = root / 'matrix.md'
+            matrix.write_text('## Spec 9: Automix\n| FR-001 | Track auswählen | P09a.1 | Offen |', encoding='utf-8')
+            registry = {'items': [{'spec': 9, 'id': 'P09a.1', 'requirements': ['FR-001']}]}
+            entry = {'spec': 9, 'id': 'FR-001', 'zustaendiger_slice': 'P09a.1'}
+            path = root / 'G01_AUDIT_STATUS.json'
+            with patch.object(factory, 'MATRIX', matrix), patch.object(factory, 'planned_spec_files', return_value={9: spec}):
+                path.write_text(json.dumps({'eintraege': [entry]}), encoding='utf-8')
+                factory.validate_coverage(registry)
+                for entries in ([], [dict(entry, zustaendiger_slice='P09b.1')], [entry, entry]):
+                    with self.subTest(entries=entries):
+                        path.write_text(json.dumps({'eintraege': entries}), encoding='utf-8')
+                        with self.assertRaises(ValueError):
+                            factory.validate_coverage(registry)
+
     @classmethod
     def setUpClass(cls):
         cls.registry = factory.extract_registry()
