@@ -5793,6 +5793,34 @@
     ],
     "offen": "Nicht abgedeckt sind einheitliche Verträge über alle Worker, Produktionszugänge, echte Betriebssystem-Credential-Abnahme und die vollständige G-BAS-2-Abnahme."
   },
+  "g_bas_3_zeitbasis": {
+    "plattform": "Windows, 2026-12-10",
+    "testprogramm_sha256": "8d9cfc1ba64f0833dd51692324a7e12dbc282461ad548af28c380e339394c9c3",
+    "teiltests": [
+      {
+        "quelle": "src/audio_taps.rs",
+        "filter": "audio_taps::tests",
+        "bestanden": 11,
+        "daten": "Synthetische Stereoframes. Beim Schreiben von vier Frames in die vorbereitete Queue zählte der Test null Allokationen. Überlauf und die Lesegrenze von 256 Frames werden separat geprüft."
+      },
+      {
+        "quelle": "src/command_scheduler.rs",
+        "filter": "command_scheduler::tests",
+        "bestanden": 13,
+        "daten": "Simulierte Framepositionen. Bei 48 kHz und vier Queue-Plätzen wird der fünfte Befehl abgewiesen. Separate Tests prüfen zu frühe und abgelaufene Befehle."
+      }
+    ],
+    "wiederholung": "cargo test --locked --lib <filter> -- --test-threads=1",
+    "offline_deck_sync": {
+      "bezug": "Spec 17, SC-003 (Teilprüfung)",
+      "kommando": "cargo test --locked --bin drdjpro-ui-spike controller::tests::continuous_sync_two_minutes_of_actual_offline_pcm_in_both_directions -- --exact --ignored --nocapture",
+      "eingabe": "Synthetisches Mono-WAV bei 48000 Hz, Beatgrids bei 120 und 121,2 BPM, simulierte Uhr.",
+      "gerenderte_sekunden_je_ziel": 119.988,
+      "maximaler_phasenfehler_beats_nach_30s": {"A": 0.000000, "B": 0.000053},
+      "ergebnis": "Bestanden in beiden Synchronisationsrichtungen. Das 30-Minuten-Kriterium bleibt offen."
+    },
+    "offen": "Messung der Callback-Deadlines und der Langzeitdrift bei laufender Mehrdeck-Wiedergabe. Die Modulprüfungen decken diese Hardware-Messungen und die vollständige Engine-Anbindung nicht ab."
+  },
   "g02_d4_streaming": {
     "spec": 5,
     "quelle": "src/streaming_provider.rs",
