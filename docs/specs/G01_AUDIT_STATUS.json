@@ -5922,6 +5922,42 @@
     "ergebnis": "Bestanden mit synthetisch kodiertem Stereosignal für Rückwärtslauf und Nadelsprung.",
     "offen": "Physische Vinyl-/CD-Timecodes, Audioeingang und Ausgangslatenz unter Last separat prüfen. Die Herkunftsangabe zur Software belegt keine Rechte an kommerziellen Tonträgern."
   },
+  "g02_d4_livestream": {
+    "spec": 15,
+    "anforderungen": ["FR-001", "FR-003", "FR-004", "FR-007"],
+    "quellstand": "0438b6f",
+    "quelle": "src/live_streaming.rs",
+    "pruefdatum": "2026-12-10",
+    "kommando": "cargo test --locked --lib live_streaming::tests -- --test-threads=1",
+    "modultests_bestanden": 63,
+    "befund": "start_stream erzeugt eine lokale Sitzung und setzt den Status auf Streaming. Der Verbindungsaufbau ist im Quellcode simuliert.",
+    "plattformen": {
+      "Twitch": "Plattformtyp vorhanden. Autorisierter Ingest-Endpunkt, tatsächliche Encoderübertragung und Empfangsbestätigung offen.",
+      "YouTube Live": "Plattformtyp YouTube vorhanden. Ingest, tatsächlicher Stream und Chat mit einem freigegebenen Testkanal offen.",
+      "Facebook Live": "Der geforderte Eintrag fehlt im StreamPlatform-Enum. Integration und Betriebsfreigabe offen.",
+      "Custom RTMP": "Plattformtyp und Standardport vorhanden. Für einen End-to-End-Test fehlen der angebundene Sender und ein empfangender Testserver."
+    },
+    "abnahme": "Für jeden Dienst den Empfang der Testübertragung am Ziel, Fehlerbehandlung und Wiederverbindung nachweisen. Providerfreigaben und Musiknutzungsrechte für öffentliche Übertragungen sind ungeprüft."
+  },
+  "g02_d4_updates": {
+    "spec": 1,
+    "anforderung": "Code-Signatur für Windows- und macOS-Updates",
+    "pruefdatum": "2026-12-10",
+    "windows": {
+      "datei": "target/desktop-preview/Dr-DJ-Pro-0.1.0-Windows-x64.msi",
+      "bytes": 13389824,
+      "sha256": "1d7ce1cd7ffd25a5cac7cdf790a67f2a84b1186d022e67a8caf5e26067a02674",
+      "kommando": "Get-AuthenticodeSignature -LiteralPath 'target/desktop-preview/Dr-DJ-Pro-0.1.0-Windows-x64.msi' | Select-Object -ExpandProperty Status",
+      "status": "NotSigned",
+      "umfang": "Vorhandenes lokales Preview-Paket. Die Prüfung umfasst keine anderen Releases."
+    },
+    "macos": {
+      "quelle": "packaging/desktop.py",
+      "status": "Im Buildskript wird die App mit der Ad-hoc-Identität '-' signiert. Eine verifizierte Developer-ID-Signatur und ein Notarisierungsbeleg für ein Updatepaket stehen aus.",
+      "umfang": "Quellprüfung des Packaging-Pfads auf Windows."
+    },
+    "offen": "Von den Release-Verantwortlichen signierte Updateartefakte samt überprüfbarer Herausgeberidentität auf beiden Zielplattformen."
+  },
   "g02_d4_stems": {
     "spec": 12,
     "konvertierung": "486643021f18a4d057d282fff1d11b89a30e9887",
