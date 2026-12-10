@@ -6256,5 +6256,20 @@
       }
     ],
     "grenze": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung misst keine Laufzeit und verwendet keine Dateien. Eine Messung mit 1.000 echten Bibliothekstiteln, SQLite-Speicherung der generierten Playlist, Wiederherstellung, Regeneration nach Neustart und native Bedienabnahme sind offen."
+  },
+  "g02_d4_video": {
+    "spec": 8,
+    "anforderungen": [
+      "FR-001",
+      "SC-001",
+      "SC-008"
+    ],
+    "quellstand": "79378fe",
+    "quelle": "src/video_engine.rs",
+    "pruefdatum": "2026-12-10",
+    "kommando": "cargo test --locked --lib video_engine::tests::video_engine_playback_sequence -- --exact",
+    "eingabe": "Leere Datei test_video.mp4 in einem temporären Verzeichnis.",
+    "beobachtet": "Der Test erreicht Playing und Synced. VideoEngine::load setzt H.264, 1920 × 1080, 30 fps und 300 Sekunden als feste Metadaten. Für diesen Zustand wurde kein Videoframe dekodiert.",
+    "offen": "Produktiven Decoder und seine Distributionsbedingungen für MP4, WebM und MOV festlegen. Pro Container einen rechtmäßig verwendbaren Referenzclip mit bekanntem Codec und Bildinhalt dekodieren. Zeit bis zum ersten dargestellten Bild und 1080p-Durchsatz am vorgesehenen Gerät messen."
   }
 }
