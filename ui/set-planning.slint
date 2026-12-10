@@ -9,6 +9,8 @@ export global PlanningDialog {
     in property <[string]> rows;
     in property <string> status;
     callback set-anchor();
+    in property <string> pair-result;
+    callback compare-pair();
     callback open-hook-marks();
     callback open-package();
     callback open-project();
@@ -104,6 +106,11 @@ export component PlanningPanel inherits Rectangle {
                 text: @tr("Find variants"); accessible-label: @tr("Find transposition variants");
                 clicked => { PlanningDialog.search-variants(limit.value, seed.text); }
             }
+        }
+        if root.bridges : HorizontalLayout {
+            spacing: 6px;
+            Button { text: @tr("Compare A and C"); clicked => { PlanningDialog.compare-pair(); } }
+            Text { text: PlanningDialog.pair-result; color: DjTheme.text-primary; wrap: word-wrap; horizontal-stretch: 1; accessible-role: text; accessible-label: self.text; }
         }
         if root.bridges : HorizontalLayout {
             spacing: 5px;

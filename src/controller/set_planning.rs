@@ -3,6 +3,7 @@ use super::*;
 use crate::cancellation::Cancellation;
 use crate::set_planner::{PlanningTrack, Variant};
 mod bridges;
+mod comparison;
 
 pub(super) type Task<T> = Box<dyn FnOnce(&Cancellation) -> Result<T, String> + Send>;
 
@@ -81,6 +82,7 @@ struct Session {
 pub(super) struct State {
     session: Option<Session>,
     variants: Lane<Vec<Variant>>,
+    comparison: Lane<String>,
     bridge: bridges::BridgeState,
 }
 
@@ -143,6 +145,8 @@ impl AudioController {
         }
         let view = self.ui.upgrade().ok_or("Main window closed.")?;
         let panel = view.planning_dialog();
+        panel.set_pair_result(Default::default());
+        self.wire_comparison(&view);
         panel.set_anchor_label(Default::default());
         panel.set_destination_label(Default::default());
         panel.set_rows(Default::default());
@@ -220,6 +224,7 @@ impl AudioController {
         let mut state = self.set_planning.borrow_mut();
         state.variants.cancel();
         state.bridge.clear();
+        state.comparison.cancel();
         if let Some(s) = state.session.take() {
             s.view.close_dialog(crate::DialogPage::Planning);
         }
@@ -237,6 +242,7 @@ impl AudioController {
         let track = self.selected_planning_track();
         let mut state = self.set_planning.borrow_mut();
         state.variants.cancel();
+        state.clear_comparison();
         state.clear_bridge_results("Anchor changed. Search again.");
         let Some(s) = &mut state.session else {
             return;
@@ -302,6 +308,7 @@ impl AudioController {
             .is_some_and(|s| s.revision != revision || s.crate_id != crate_id)
         {
             state.variants.cancel();
+            state.clear_comparison();
             state.clear_bridge_results("The catalog or crate changed. Search again.");
             if let Some(s) = &mut state.session {
                 s.revision = revision;
@@ -331,6 +338,13 @@ impl AudioController {
             }
         }
         self.poll_bridges(&mut state);
+        if let Some(result) = state.comparison.poll() {
+            if let Some(s) = &state.session {
+                s.view
+                    .planning_dialog()
+                    .set_pair_result(result.unwrap_or_else(|e| e).into());
+            }
+        }
         let done = state.variants.poll();
         let Some(s) = &state.session else {
             return;

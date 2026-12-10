@@ -150,6 +150,40 @@ fn header_options() -> MetadataOptions {
     }
 }
 
+/// Read only the genre tag for an explicit pair comparison, on the planning worker.
+pub(crate) fn genre(
+    path: &Path,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<Option<String>, String> {
+    cancel.check()?;
+    if crate::opus_audio::is_opus(path)? {
+        return crate::opus_audio::genre(path, cancel);
+    }
+    let (mut probe, _) =
+        crate::media_input::probe(path, &header_options()).map_err(|e| e.to_string())?;
+    let genre = |revision: &MetadataRevision| {
+        revision
+            .tags()
+            .iter()
+            .filter(|tag| tag.std_key == Some(StandardTagKey::Genre))
+            .map(|tag| text(&tag.value.to_string()))
+            .find(|value| !value.is_empty())
+    };
+    let tagged = probe
+        .format
+        .metadata()
+        .current()
+        .and_then(genre)
+        .or_else(|| {
+            probe
+                .metadata
+                .get()
+                .and_then(|tags| tags.current().and_then(genre))
+        });
+    cancel.check()?;
+    Ok(tagged)
+}
+
 pub fn read(path: &Path) -> TrackMetadata {
     read_cancellable(path, &crate::cancellation::Cancellation::default())
         .expect("a fresh cancellation token cannot be cancelled")

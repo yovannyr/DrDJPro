@@ -176,7 +176,7 @@ impl Default for AutomixConfig {
             mode: AutomixMode::FullAuto,
             crossfade: CrossfadeConfig::default(),
             min_score: 0.5,
-            max_bpm_diff: 8.0,
+            max_bpm_diff: 10.0,
             energy_weight: 0.25,
             genre_weight: 0.25,
             bpm_weight: 0.25,
@@ -282,10 +282,11 @@ impl AutomixEngine {
         track_b: &TrackInfo,
         config: &AutomixConfig,
     ) -> TransitionScore {
-        let energy_score = self.score_energy(track_a, track_b);
-        let genre_score = self.score_genre(track_a, track_b);
-        let bpm_score = self.score_bpm(track_a, track_b, config);
-        let key_score = self.score_key(track_a, track_b);
+        let energy_score =
+            score_energy(track_a.energy.unwrap_or(0.5), track_b.energy.unwrap_or(0.5));
+        let genre_score = score_genre(&track_a.genre, &track_b.genre);
+        let bpm_score = score_bpm(track_a.bpm, track_b.bpm, config.max_bpm_diff);
+        let key_score = score_key(track_a.key.as_deref(), track_b.key.as_deref());
 
         let score = energy_score * config.energy_weight
             + genre_score * config.genre_weight
@@ -313,13 +314,20 @@ impl AutomixEngine {
         let mode = config.mode;
 
         // Manual mode returns no recommendations.
-        if mode == AutomixMode::Manual {
+        if mode == AutomixMode::Manual || !current_track.bpm.is_finite() || current_track.bpm <= 0.0
+        {
             return None;
         }
 
         let mut best: Option<(TransitionScore, usize)> = None;
 
         for (i, candidate) in candidates.iter().enumerate() {
+            if !candidate.bpm.is_finite()
+                || candidate.bpm <= 0.0
+                || (current_track.bpm - candidate.bpm).abs() > config.max_bpm_diff
+            {
+                continue;
+            }
             let score = self.transition_score_with_config(current_track, candidate, &config);
 
             if !score.is_suitable() {
@@ -451,6 +459,9 @@ impl AutomixEngine {
 
     /// Update automix configuration.
     pub fn set_config(&self, config: AutomixConfig) -> Result<(), String> {
+        if !(config.max_bpm_diff > 0.0 && config.max_bpm_diff <= 10.0) {
+            return Err("Maximum BPM difference must be greater than zero and at most 10.".into());
+        }
         if config.energy_weight + config.genre_weight + config.bpm_weight + config.key_weight > 1.01
         {
             return Err("Weight sum must be <= 1.0".to_string());
@@ -469,42 +480,113 @@ impl AutomixEngine {
             .map(|c| c.clone())
             .map_err(|e| e.to_string())
     }
+}
 
-    /// Score energy compatibility.
-    fn score_energy(&self, a: &TrackInfo, b: &TrackInfo) -> f64 {
-        let energy_diff = (a.energy.unwrap_or(0.5) - b.energy.unwrap_or(0.5)).abs();
-        1.0 - energy_diff.clamp(0.0, 1.0)
+/// Score energy compatibility.
+fn score_energy(a: f64, b: f64) -> f64 {
+    let energy_diff = (a - b).abs();
+    1.0 - energy_diff.clamp(0.0, 1.0)
+}
+
+/// Score genre compatibility.
+fn score_genre(a: &str, b: &str) -> f64 {
+    if a.eq_ignore_ascii_case(b) {
+        return 1.0;
     }
-
-    /// Score genre compatibility.
-    fn score_genre(&self, a: &TrackInfo, b: &TrackInfo) -> f64 {
-        if a.genre == b.genre {
-            return 1.0;
-        }
-        // Check genre compatibility map.
-        if is_genre_compatible(&a.genre, &b.genre) {
-            return 0.7;
-        }
-        0.3
+    // Check genre compatibility map.
+    if is_genre_compatible(a, b) {
+        return 0.7;
     }
+    0.3
+}
 
-    /// Score BPM compatibility.
-    fn score_bpm(&self, a: &TrackInfo, b: &TrackInfo, config: &AutomixConfig) -> f64 {
-        let bpm_diff = (a.bpm - b.bpm).abs();
-        if bpm_diff <= config.max_bpm_diff {
-            1.0 - (bpm_diff / config.max_bpm_diff) * 0.3
-        } else {
-            0.3
+/// Score BPM compatibility.
+fn score_bpm(a: f64, b: f64, maximum: f64) -> f64 {
+    let bpm_diff = (a - b).abs();
+    let preferred = maximum.min(6.0);
+    if a <= 0.0 || b <= 0.0 || !bpm_diff.is_finite() || bpm_diff > maximum {
+        0.0
+    } else if bpm_diff <= preferred {
+        1.0 - 0.3 * bpm_diff / preferred
+    } else {
+        0.7 - 0.4 * (bpm_diff - preferred) / (maximum - preferred)
+    }
+}
+
+/// Score key harmony compatibility.
+fn score_key(a: Option<&str>, b: Option<&str>) -> f64 {
+    match (a, b) {
+        (Some(key_a), Some(key_b)) if key_a == key_b => 1.0,
+        (Some(key_a), Some(key_b)) if is_key_compatible(key_a, key_b) => 0.8,
+        _ => 0.5,
+    }
+}
+
+/// Available metadata for comparing two catalog recordings.
+#[derive(Default)]
+pub struct PairFeatures {
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    /// Normalized energy in the range 0..=1.
+    pub energy: Option<f64>,
+    pub genre: Option<String>,
+}
+
+/// Pair scores in the range 0..=1. Missing inputs leave a component unknown.
+pub struct PairComparison {
+    pub overall: Option<f64>,
+    pub bpm: Option<f64>,
+    pub key: Option<f64>,
+    pub energy: Option<f64>,
+    pub genre: Option<f64>,
+    pub exceeds_tempo_limit: bool,
+}
+
+/// Weight available components with the default Auto-Mix weights.
+pub fn compare_catalog_pair(a: &PairFeatures, b: &PairFeatures) -> PairComparison {
+    let config = AutomixConfig::default();
+    let tempi = a
+        .bpm
+        .zip(b.bpm)
+        .filter(|(x, y)| x.is_finite() && y.is_finite() && *x > 0.0 && *y > 0.0);
+    let bpm = tempi.map(|(x, y)| score_bpm(x, y, config.max_bpm_diff));
+    let key = a
+        .key
+        .as_deref()
+        .zip(b.key.as_deref())
+        .filter(|(x, y)| parse_cam(x).is_some() && parse_cam(y).is_some())
+        .map(|(x, y)| score_key(Some(x), Some(y)));
+    let energy = a
+        .energy
+        .zip(b.energy)
+        .filter(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
+        .map(|(x, y)| score_energy(x, y));
+    let genre = a
+        .genre
+        .as_deref()
+        .zip(b.genre.as_deref())
+        .filter(|(x, y)| !x.trim().is_empty() && !y.trim().is_empty())
+        .map(|(x, y)| score_genre(x.trim(), y.trim()));
+    let mut total = 0.0;
+    let mut weight = 0.0;
+    for (value, factor) in [
+        (bpm, config.bpm_weight),
+        (key, config.key_weight),
+        (energy, config.energy_weight),
+        (genre, config.genre_weight),
+    ] {
+        if let Some(value) = value {
+            total += value * factor;
+            weight += factor;
         }
     }
-
-    /// Score key harmony compatibility.
-    fn score_key(&self, a: &TrackInfo, b: &TrackInfo) -> f64 {
-        match (&a.key, &b.key) {
-            (Some(key_a), Some(key_b)) if key_a == key_b => 1.0,
-            (Some(key_a), Some(key_b)) if is_key_compatible(key_a, key_b) => 0.8,
-            _ => 0.5,
-        }
+    PairComparison {
+        overall: (weight > 0.0).then(|| total / weight),
+        bpm,
+        key,
+        energy,
+        genre,
+        exceeds_tempo_limit: tempi.is_some_and(|(x, y)| (x - y).abs() > config.max_bpm_diff),
     }
 }
 
@@ -566,22 +648,22 @@ fn is_genre_compatible(genre_a: &str, genre_b: &str) -> bool {
     })
 }
 
+fn parse_cam(key: &str) -> Option<(u8, char)> {
+    let (number, side) = if let Some(number) = key.strip_suffix('A') {
+        (number, 'A')
+    } else {
+        let number = key.strip_suffix('B')?;
+        (number, 'B')
+    };
+    let number = number.parse::<u8>().ok()?;
+    (1..=12).contains(&number).then_some((number, side))
+}
+
 /// Check if two keys are harmonically compatible.
 fn is_key_compatible(key_a: &str, key_b: &str) -> bool {
     // Simple Camelot wheel compatibility.
     // Neighboring keys on the wheel are compatible.
     // Same key is handled by the caller.
-
-    let parse_cam = |key: &str| -> Option<(u8, char)> {
-        let (number, side) = if let Some(number) = key.strip_suffix('A') {
-            (number, 'A')
-        } else {
-            let number = key.strip_suffix('B')?;
-            (number, 'B')
-        };
-        let number = number.parse::<u8>().ok()?;
-        (1..=12).contains(&number).then_some((number, side))
-    };
 
     let (num_a, letter_a) = match parse_cam(key_a) {
         Some(v) => v,
@@ -630,6 +712,31 @@ mod tests {
             duration_samples: 441000,
             sample_rate: 44100,
         }
+    }
+
+    #[test]
+    fn catalog_pair_scores_only_known_components_and_reports_tempo_limit() {
+        let a = PairFeatures {
+            bpm: Some(120.),
+            key: Some("invalid".into()),
+            ..Default::default()
+        };
+        let mut b = PairFeatures {
+            bpm: Some(120.),
+            key: Some("invalid".into()),
+            ..Default::default()
+        };
+        let same_tempo = compare_catalog_pair(&a, &b);
+        assert_eq!(same_tempo.overall, Some(1.));
+        assert_eq!(same_tempo.key, None);
+        assert_eq!(same_tempo.genre, None);
+        assert_eq!(same_tempo.energy, None);
+        b.bpm = Some(131.);
+        let distant = compare_catalog_pair(&a, &b);
+        assert_eq!(distant.bpm, Some(0.));
+        assert!(distant.exceeds_tempo_limit);
+        b.bpm = Some(f64::NAN);
+        assert_eq!(compare_catalog_pair(&a, &b).overall, None);
     }
 
     #[test]
@@ -837,6 +944,64 @@ mod tests {
 
         engine.stop_crossfade().unwrap();
         assert!(!engine.is_crossfade_active());
+    }
+
+    #[test]
+    fn bpm_preference_and_configured_limit_apply_to_possible_transitions() {
+        let engine = AutomixEngine::new();
+        let current = test_track(1, "Current", 128.0, "8A", 0.6, "house");
+        let near = test_track(2, "Preferred", 134.0, "8A", 0.6, "house");
+        let far = test_track(3, "Fallback", 138.0, "8A", 0.6, "house");
+        assert!((engine.calculate_transition_score(&current, &near).bpm_score - 0.7).abs() < 1e-12);
+        assert!((engine.calculate_transition_score(&current, &far).bpm_score - 0.3).abs() < 1e-12);
+        assert_eq!(
+            engine
+                .get_recommendation(&current, &[far, near.clone()])
+                .unwrap()
+                .next_track_id,
+            near.id
+        );
+        for limit in [0.0, -1.0, 10.1, f64::NAN] {
+            assert!(engine
+                .set_config(AutomixConfig {
+                    max_bpm_diff: limit,
+                    ..Default::default()
+                })
+                .is_err());
+        }
+        engine
+            .set_config(AutomixConfig {
+                max_bpm_diff: 5.0,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(engine.get_recommendation(&current, &[near]).is_none());
+    }
+
+    #[test]
+    fn recommendation_requires_valid_tempos_within_ten_bpm() {
+        let engine = AutomixEngine::new();
+        let mut current = test_track(1, "Current", 128.0, "8A", 0.6, "house");
+        for (bpm, eligible) in [
+            (118.0, true),
+            (138.0, true),
+            (117.99, false),
+            (138.01, false),
+            (0.0, false),
+            (-1.0, false),
+            (f64::NAN, false),
+            (f64::INFINITY, false),
+        ] {
+            let candidate = test_track(2, "Next", bpm, "8A", 0.6, "house");
+            assert_eq!(
+                engine.get_recommendation(&current, &[candidate]).is_some(),
+                eligible,
+                "{bpm}"
+            );
+        }
+        let next = test_track(2, "Next", 128.0, "8A", 0.6, "house");
+        current.bpm = f64::NAN;
+        assert!(engine.get_recommendation(&current, &[next]).is_none());
     }
 
     #[test]

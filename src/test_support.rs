@@ -60,7 +60,7 @@ pub fn tagged_diagnostic_mp3(bpm: &str, key: &str) -> TempFile {
     mp3_with_text_frames(&[(b"TBPM", bpm), (b"TKEY", key)])
 }
 
-fn mp3_with_text_frames(frames: &[(&[u8; 4], &str)]) -> TempFile {
+pub(crate) fn mp3_with_text_frames(frames: &[(&[u8; 4], &str)]) -> TempFile {
     fn size(value: usize) -> [u8; 4] {
         [
             (value >> 21 & 127) as u8,

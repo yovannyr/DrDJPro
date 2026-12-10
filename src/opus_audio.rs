@@ -272,10 +272,10 @@ pub(crate) fn decode_stream_until(
     Ok(())
 }
 
-pub(crate) fn metadata(
+fn tag_reader(
     path: &Path,
     cancel: &Cancellation,
-) -> Result<crate::track_metadata::TrackMetadata, String> {
+) -> Result<OggOpusReader<BufReader<CancellableReader>>, String> {
     cancel.check()?;
     let file = crate::media_input::open_regular(path).map_err(|e| e.to_string())?;
     let source = CancellableReader {
@@ -284,6 +284,22 @@ pub(crate) fn metadata(
     };
     let reader = OggOpusReader::new(BufReader::new(source)).map_err(|e| e.to_string())?;
     cancel.check()?;
+    Ok(reader)
+}
+
+pub(crate) fn genre(path: &Path, cancel: &Cancellation) -> Result<Option<String>, String> {
+    Ok(tag_reader(path, cancel)?
+        .tags()
+        .get("GENRE")
+        .map(crate::track_metadata::text)
+        .filter(|v| !v.is_empty()))
+}
+
+pub(crate) fn metadata(
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<crate::track_metadata::TrackMetadata, String> {
+    let reader = tag_reader(path, cancel)?;
     let tag = |name| {
         reader
             .tags()

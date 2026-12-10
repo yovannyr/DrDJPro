@@ -1825,27 +1825,40 @@
     {
       "spec": 9,
       "id": "FR-002",
-      "status": "offen",
-      "befund": "Offen: vollständiger Pfad und spezifikationsbezogener Nachweis fehlen.",
-      "nachweis": "docs/specs/G01_EXTERNAL_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Der modale Paarvergleich zeigt einen Gesamtwert von 0 bis 100 Prozent und die Anzahl nutzbarer Komponenten. Der Desktop-Test prüft 100 Prozent bei vier bekannten Komponenten. Der Domänentest prüft einen verfügbaren Anteil sowie vollständig fehlende verwertbare Daten.",
+      "nachweis": "src/controller/set_planning/comparison_tests.rs; src/automix.rs; G01_AUDIT_STATUS.json#g01_spec09_paarvergleich",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P09a.1"
     },
     {
       "spec": 9,
       "id": "FR-003",
-      "status": "offen",
-      "befund": "Offen: vollständiger Pfad und spezifikationsbezogener Nachweis fehlen.",
-      "nachweis": "docs/specs/G01_EXTERNAL_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Der Desktop-Test belegt 100 Prozent BPM für zwei Raster mit 120 BPM. Domänentests prüfen bevorzugte Differenzen bis 6 BPM und die maximale Differenz von 10 BPM in der Kandidatenauswahl. Der Grenzfall oberhalb von 10 BPM ist für den Paarvergleich auf Domänenebene geprüft.",
+      "nachweis": "src/controller/set_planning/comparison_tests.rs; src/automix.rs; G01_AUDIT_STATUS.json#g01_spec09_paarvergleich",
       "vollstaendige_abnahme": false,
-      "zustaendiger_slice": "P09a.2"
+      "zustaendiger_slice": "P09a.2",
+      "domänennachweis": {
+        "quelle": "src/automix.rs",
+        "sha256_lf": "e1467b0f68eea76ccabaf9cbecbff1d59eb28a833dbe9f3538261c2c072bcf03",
+        "kommando": "rustc --edition 2021 --test src/automix.rs -C debuginfo=0 -o automix-test.exe && ./automix-test.exe",
+        "plattform": "Windows",
+        "daten": "Synthetische TrackInfo-Paare bei 128 BPM, Abstand genau 10 und 10,01 BPM in beide Richtungen sowie ungültige Tempi",
+        "ergebnis": "19 Modultests bestanden. Der BPM-Anteil bewertet den Bereich bis 6 BPM bevorzugt. Die Obergrenze von 10 BPM ist enger konfigurierbar.",
+        "tests": [
+          "tests::recommendation_requires_valid_tempos_within_ten_bpm",
+          "tests::bpm_preference_and_configured_limit_apply_to_possible_transitions",
+          "tests::catalog_pair_scores_only_known_components_and_reports_tempo_limit"
+        ]
+      }
     },
     {
       "spec": 9,
       "id": "FR-004",
-      "status": "offen",
-      "befund": "Offen: vollständiger Pfad und spezifikationsbezogener Nachweis fehlen.",
-      "nachweis": "docs/specs/G01_EXTERNAL_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Der Desktop-Test zeigt 100 Prozent Key bei zwei bestätigten 8A-Labels. Für Nachbarpositionen und relative Tonarten bestehen gesonderte Domänentests. Die Bedienoberfläche ist mit identischen Tonarten geprüft.",
+      "nachweis": "src/controller/set_planning/comparison_tests.rs; src/automix.rs; G01_AUDIT_STATUS.json#g01_spec09_paarvergleich",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P09a.2"
     },
@@ -1906,9 +1919,9 @@
     {
       "spec": 9,
       "id": "FR-011",
-      "status": "offen",
-      "befund": "Offen: vollständiger Pfad und spezifikationsbezogener Nachweis fehlen.",
-      "nachweis": "docs/specs/G01_EXTERNAL_FEATURES_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Der Desktop-Test wählt zwei getaggte MP3-Dateien über die Bedienelemente der modalen Bibliotheksauswahl. Er bestätigt je 100 Prozent für BPM, Key, Energie und Genre. Nach Wechsel des Zieltracks auf WAV bestätigt er das Löschen des alten Ergebnisses und die Anzeige des fehlenden Genres.",
+      "nachweis": "src/controller/set_planning/comparison_tests.rs; src/automix.rs; G01_AUDIT_STATUS.json#g01_spec09_paarvergleich",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P09b.1"
     },
@@ -5860,5 +5873,25 @@
     "gesamtbytes": 78856560,
     "laufzeit_bibliothek_vorhanden": true,
     "offen": "Diese Prüfung erfasst die installierten Modellbytes. Inferenz, Qualität, Latenz und etwaige Distributionsrechte für konkrete Pakete separat nachweisen."
+  },
+  "g01_spec09_paarvergleich": {
+    "plattform": "Windows, Slint-Testbackend, lokale Arbeitskopie",
+    "kommando": "cargo test --locked --bin drdjpro-ui-spike modal_catalog_pair",
+    "umgebung": {
+      "SLINT_EMIT_DEBUG_INFO": "1"
+    },
+    "test": "controller::tests::pair_planning_workflow::modal_catalog_pair_compares_selected_tracks_and_reports_missing_components",
+    "quellen": [
+      "ui/dialog-layer.slint",
+      "ui/set-planning.slint",
+      "src/controller/set_planning/comparison.rs",
+      "src/controller/set_planning/comparison_tests.rs",
+      "src/automix.rs",
+      "src/track_metadata.rs",
+      "src/opus_audio.rs"
+    ],
+    "daten": "Zwei MP3-Fixtures mit Genre Techno/techno, bestätigter Tonart 8A, Energie 7 und Raster 120 BPM. Dritter Track als WAV ohne Genre.",
+    "ergebnis": "Ein Controller-Test bestanden. Die Accessibility-Aktionen öffnen die modale Titelauswahl, wählen jede Bibliothekszeile, setzen Start und Ziel und lösen den Vergleich aus.",
+    "grenze": "Die Prüfung erfasst die manuelle Paarbewertung. Native Sicht- und Hörabnahme, repräsentative Qualitätsmessungen, automatische Deckübergänge und die Erfolgskriterien der Spezifikation bleiben offen."
   }
 }

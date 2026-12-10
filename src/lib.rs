@@ -91,6 +91,7 @@ pub mod audio_contracts {
 mod test_alloc;
 
 mod automix;
+pub use automix::{compare_catalog_pair, PairComparison, PairFeatures};
 
 mod automix_override;
 
