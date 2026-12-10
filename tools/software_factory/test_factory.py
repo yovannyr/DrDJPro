@@ -72,13 +72,9 @@ class FactoryTests(unittest.TestCase):
             factory.validate(data)
 
     def test_all_planned_requirements_match_assignments(self):
-        assigned = {(x.get('spec'), req) for x in self.registry['items'] for req in x['requirements']}
-        declared = {
-            (number, req)
-            for number, path in factory.planned_spec_files(self.registry).items()
-            for req in factory.declared_requirements(path)
-        }
-        self.assertSetEqual(declared, assigned)
+        checked_in = factory.load_registry()
+        self.assertTrue(checked_in == self.registry, "FACTORY_SLICES.json stimmt nicht mit dem Plan überein")
+        factory.validate_coverage(checked_in)
         self.assertEqual(sum(len(x['requirements']) for x in self.nodes.values() if x['id'].startswith('Q')), 200)
 
     def test_pilot_counts_only_specs_in_the_plan(self):
