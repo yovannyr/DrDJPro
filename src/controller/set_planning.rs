@@ -4,6 +4,7 @@ use crate::cancellation::Cancellation;
 use crate::set_planner::{PlanningTrack, Variant};
 mod bridges;
 mod comparison;
+mod playlist;
 
 pub(super) type Task<T> = Box<dyn FnOnce(&Cancellation) -> Result<T, String> + Send>;
 
@@ -83,6 +84,7 @@ pub(super) struct State {
     session: Option<Session>,
     variants: Lane<Vec<Variant>>,
     comparison: Lane<String>,
+    playlist: Lane<playlist::Preview>,
     bridge: bridges::BridgeState,
 }
 
@@ -147,6 +149,7 @@ impl AudioController {
         let panel = view.planning_dialog();
         panel.set_pair_result(Default::default());
         self.wire_comparison(&view);
+        self.wire_playlist(&view);
         panel.set_anchor_label(Default::default());
         panel.set_destination_label(Default::default());
         panel.set_rows(Default::default());
@@ -225,6 +228,7 @@ impl AudioController {
         state.variants.cancel();
         state.bridge.clear();
         state.comparison.cancel();
+        state.playlist.cancel();
         if let Some(s) = state.session.take() {
             s.view.close_dialog(crate::DialogPage::Planning);
         }
@@ -308,6 +312,7 @@ impl AudioController {
             .is_some_and(|s| s.revision != revision || s.crate_id != crate_id)
         {
             state.variants.cancel();
+            state.clear_playlist("The catalog or crate changed. Preview again.");
             state.clear_comparison();
             state.clear_bridge_results("The catalog or crate changed. Search again.");
             if let Some(s) = &mut state.session {
@@ -338,6 +343,7 @@ impl AudioController {
             }
         }
         self.poll_bridges(&mut state);
+        state.poll_playlist();
         if let Some(result) = state.comparison.poll() {
             if let Some(s) = &state.session {
                 s.view

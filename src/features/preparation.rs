@@ -19,8 +19,8 @@ pub mod playlist_manager {
 pub mod smart_playlist {
     pub use crate::smart_playlist::{
         BpmMode, DeletedPlaylist, EnergyFlowPattern, EnergyLevel, KeyCompatibility, KeyMode,
-        MockTrack, PlaylistAnalysis, PlaylistCriteria, PlaylistType, PlaylistViewMode,
-        SmartPlaylist, SmartPlaylistEngine, TrackScore, TransitionPrediction,
+        MockTrack, PlaylistAnalysis, PlaylistCandidate, PlaylistCriteria, PlaylistType,
+        PlaylistViewMode, SmartPlaylist, SmartPlaylistEngine, TrackScore, TransitionPrediction,
         TransitionQualitySummary,
     };
 }

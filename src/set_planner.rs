@@ -26,6 +26,8 @@ pub(crate) struct PlanningRef<'a> {
     pub name: &'a str,
     pub path: &'a Path,
     pub bpm: Option<f64>,
+    pub duration_ms: Option<u64>,
+    pub energy: Option<u8>,
     pub key: Option<CamelotKey>,
     pub entry: Option<Duration>,
     pub exit: Option<Duration>,

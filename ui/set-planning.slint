@@ -11,6 +11,10 @@ export global PlanningDialog {
     callback set-anchor();
     in property <string> pair-result;
     callback compare-pair();
+    in property <[string]> playlist-rows;
+    in property <string> playlist-status;
+    callback preview-playlist(int, int, int);
+    callback invalidate-playlist();
     callback open-hook-marks();
     callback open-package();
     callback open-project();
@@ -35,14 +39,23 @@ export global PlanningDialog {
 
 export component PlanningPanel inherits Rectangle {
     background: DjTheme.app-bg;
-    private property <bool> bridges;
+    private property <int> section;
+    private property <bool> bridges: root.section == 1;
+    private property <bool> playlist: root.section == 2;
+    private property <int> min-tempo: 110;
+    private property <int> max-tempo: 130;
+    private property <int> playlist-limit: 50;
     private property <int> variant-limit: 2;
     private property <string> variant-seed: "1";
     private property <bool> require-bpm: true;
     private property <string> max-bpm: "8";
     private property <bool> require-key: true;
     private property <int> max-semitones: 2;
-    private property <[string]> result-rows: root.bridges ? PlanningDialog.bridge-rows : PlanningDialog.rows;
+    private property <[string]> result-rows: root.playlist ? PlanningDialog.playlist-rows : root.bridges ? PlanningDialog.bridge-rows : PlanningDialog.rows;
+    changed min-tempo => { PlanningDialog.invalidate-playlist(); }
+    changed max-tempo => { PlanningDialog.invalidate-playlist(); }
+    changed playlist-limit => { PlanningDialog.invalidate-playlist(); }
+    changed playlist => { if !root.playlist { PlanningDialog.invalidate-playlist(); } }
     changed bridges => { if !root.bridges { PlanningDialog.stop-bridge(); } }
     changed require-bpm => { PlanningDialog.invalidate-bridges(); }
     changed max-bpm => { PlanningDialog.invalidate-bridges(); }
@@ -52,8 +65,9 @@ export component PlanningPanel inherits Rectangle {
         padding: 14px; spacing: 9px;
         HorizontalLayout {
             spacing: 5px;
-            LibraryButton { text: @tr("Key variants"); active: !root.bridges; clicked => { root.bridges = false; } }
-            LibraryButton { text: @tr("Bridge tracks"); active: root.bridges; clicked => { root.bridges = true; } }
+            LibraryButton { text: @tr("Key variants"); active: root.section == 0; clicked => { root.section = 0; } }
+            LibraryButton { text: @tr("Bridge tracks"); active: root.bridges; clicked => { root.section = 1; } }
+            LibraryButton { text: @tr("Smart playlist"); active: root.playlist; clicked => { root.section = 2; } }
             Rectangle { horizontal-stretch: 1; }
             LibraryButton { text: @tr("Close"); accessible-label: @tr("Close set planning"); clicked => { PlanningDialog.dismiss(); } }
         }
@@ -66,7 +80,18 @@ export component PlanningPanel inherits Rectangle {
             LibraryButton { text: @tr("MIDI scene editor"); clicked => { PlanningDialog.open-midi-scene(); } }
             Rectangle { horizontal-stretch: 1; }
         }
-        HorizontalLayout {
+        if root.playlist : HorizontalLayout {
+            spacing: 5px;
+            Text { text: @tr("BPM"); color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 40; maximum: 240; value <=> root.min-tempo; accessible-label: @tr("Minimum playlist BPM"); width: 75px; }
+            Text { text: "–"; color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 40; maximum: 240; value <=> root.max-tempo; accessible-label: @tr("Maximum playlist BPM"); width: 75px; }
+            Text { text: @tr("Tracks"); color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 1; maximum: 100; value <=> root.playlist-limit; accessible-label: @tr("Maximum playlist tracks"); width: 75px; }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: @tr("Preview active crate"); clicked => { PlanningDialog.preview-playlist(root.min-tempo, root.max-tempo, root.playlist-limit); } }
+        }
+        if !root.playlist : HorizontalLayout {
             spacing: 7px;
             Text { text: root.bridges ? @tr("Start A") : @tr("Anchor track"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Text {
@@ -89,7 +114,7 @@ export component PlanningPanel inherits Rectangle {
             }
             Button { text: @tr("Use selected track"); accessible-label: @tr("Use selected library track as destination"); clicked => { PlanningDialog.set-destination(); } }
         }
-        if !root.bridges : HorizontalLayout {
+        if root.section == 0 : HorizontalLayout {
             spacing: 7px;
             Text { text: @tr("Max semitones"); color: DjTheme.text-primary; vertical-alignment: center; }
             limit := SpinBox {
@@ -122,7 +147,7 @@ export component PlanningPanel inherits Rectangle {
             Button { text: @tr("Find bridges"); clicked => { PlanningDialog.search-bridges(root.require-bpm, root.max-bpm, root.require-key, root.max-semitones); } }
         }
         results := ListView {
-            vertical-stretch: 1; accessible-label: root.bridges ? @tr("Bridge candidates and both transition assessments") : @tr("Transposition variants");
+            vertical-stretch: 1; accessible-label: root.playlist ? @tr("Smart playlist preview") : root.bridges ? @tr("Bridge candidates and both transition assessments") : @tr("Transposition variants");
             for row[i] in root.result-rows : Rectangle {
                 background: root.bridges && i == PlanningDialog.bridge-index ? DjTheme.selection-bg : (mod(i, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
                 height: max(35px, content.preferred-height + 12px);
@@ -155,7 +180,7 @@ export component PlanningPanel inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
         }
         Text {
-            text: root.bridges ? MessageText.display(PlanningDialog.bridge-status) : MessageText.display(PlanningDialog.status); color: DjTheme.text-secondary; wrap: word-wrap;
+            text: root.playlist ? PlanningDialog.playlist-status : root.bridges ? MessageText.display(PlanningDialog.bridge-status) : MessageText.display(PlanningDialog.status); color: DjTheme.text-secondary; wrap: word-wrap;
             accessible-role: text; accessible-label: @tr("Set planning status"); accessible-description: self.text;
         }
     }

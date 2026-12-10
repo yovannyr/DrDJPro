@@ -329,8 +329,10 @@ pub struct SmartPlaylist {
     pub auto_update: bool,
     /// Total duration in seconds.
     pub total_duration_secs: f64,
+    /// False when the displayed selection contains a track with unknown duration.
+    pub duration_complete: bool,
     /// Average energy level.
-    pub avg_energy: EnergyLevel,
+    pub avg_energy: Option<EnergyLevel>,
     /// Key distribution snapshot.
     pub key_distribution: HashMap<String, usize>,
     /// Energy flow snapshot.
@@ -340,9 +342,9 @@ pub struct SmartPlaylist {
 
 #[derive(Debug, Clone, Copy)]
 struct TrackAudio {
-    duration_secs: f64,
+    duration_secs: Option<f64>,
     bpm: f64,
-    energy: EnergyLevel,
+    energy: Option<EnergyLevel>,
     key: Option<CamelotKey>,
 }
 
@@ -360,8 +362,8 @@ impl TrackAudio {
             self.bpm,
             next.bpm,
             compatibility,
-            self.energy,
-            next.energy,
+            self.energy?,
+            next.energy?,
         ))
     }
 }
@@ -385,7 +387,8 @@ impl SmartPlaylist {
             analysis: None,
             auto_update: false,
             total_duration_secs: 0.0,
-            avg_energy: 0.0,
+            duration_complete: true,
+            avg_energy: None,
             key_distribution: HashMap::new(),
             energy_flow: Vec::new(),
             selected_audio: HashMap::new(),
@@ -541,6 +544,22 @@ impl SmartPlaylistEngine {
         criteria: &PlaylistCriteria,
         available_tracks: &[MockTrack],
     ) -> SmartPlaylist {
+        self.generate_from_candidates(id, name, criteria, available_tracks)
+    }
+
+    /// Generate from a catalog snapshot. An unknown rating is eligible only
+    /// when the criteria do not require a minimum rating.
+    pub fn generate_from_candidates<
+        R: Copy + Into<Option<u32>>,
+        E: Copy + Into<Option<f32>>,
+        D: Copy + Into<Option<f64>>,
+    >(
+        &mut self,
+        id: String,
+        name: String,
+        criteria: &PlaylistCriteria,
+        available_tracks: &[PlaylistCandidate<R, E, D>],
+    ) -> SmartPlaylist {
         let mut playlist = SmartPlaylist::new(id, name, criteria.playlist_type, criteria.clone());
         playlist.created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -558,32 +577,15 @@ impl SmartPlaylistEngine {
             .to_lowercase();
         let mut candidates: Vec<_> = available_tracks
             .iter()
-            .filter(|track| {
-                !track.id.trim().is_empty()
-                    && track.bpm.is_finite()
-                    && track.bpm > 0.0
-                    && track.duration_secs.is_finite()
-                    && track.duration_secs > 0.0
-                    && track.duration_secs <= limit
-                    && (0.0..=1.0).contains(&track.energy)
-                    && (search.is_empty() || track.name.to_lowercase().contains(&search))
-            })
             .filter_map(|track| {
-                let scores = track.match_components(criteria);
-                let [bpm, key, energy, genre, mood, rating] = scores;
-                (bpm > 0.0
-                    && key > 0.0
-                    && energy > 0.0
-                    && genre > 0.0
-                    && mood == 1.0
-                    && rating > 0.0)
-                    .then(|| (track, scores, scores.iter().sum::<f32>() / 6.0))
+                let scores = track.eligible_components(criteria, &search)?;
+                Some((track, scores, scores.iter().sum::<f32>() / 6.0))
             })
             .collect();
         candidates.sort_by(|(a, _, sa), (b, _, sb)| sb.total_cmp(sa).then_with(|| a.id.cmp(&b.id)));
         let mut duration_secs = 0.0;
         for (track, scores, _) in candidates {
-            let total = duration_secs + track.duration_secs;
+            let total = duration_secs + track.duration_secs.into().unwrap_or_default();
             if !total.is_finite()
                 || total > limit
                 || playlist.selected_audio.contains_key(&track.id)
@@ -594,9 +596,9 @@ impl SmartPlaylistEngine {
             playlist.selected_audio.insert(
                 track.id.clone(),
                 TrackAudio {
-                    duration_secs: track.duration_secs,
+                    duration_secs: track.duration_secs.into(),
                     bpm: track.bpm,
-                    energy: track.energy,
+                    energy: track.energy.into(),
                     key: CamelotKey::parse(&track.key),
                 },
             );
@@ -641,8 +643,9 @@ impl SmartPlaylistEngine {
             .map(|track| track.track_id.clone())
             .collect();
         playlist.analysis = None;
-        playlist.avg_energy = 0.0;
+        playlist.avg_energy = None;
         playlist.total_duration_secs = 0.0;
+        playlist.duration_complete = playlist.track_ids.is_empty();
         playlist.key_distribution.clear();
         playlist.energy_flow.clear();
         let audio: Option<Vec<_>> = playlist
@@ -653,9 +656,9 @@ impl SmartPlaylistEngine {
         let Some(audio) = audio.filter(|tracks| !tracks.is_empty()) else {
             return;
         };
+        playlist.duration_complete = audio.iter().all(|track| track.duration_secs.is_some());
         for track in &audio {
-            playlist.total_duration_secs += track.duration_secs;
-            playlist.energy_flow.push(track.energy);
+            playlist.total_duration_secs += track.duration_secs.unwrap_or_default();
             if let Some(key) = track.key {
                 *playlist
                     .key_distribution
@@ -663,6 +666,10 @@ impl SmartPlaylistEngine {
                     .or_default() += 1;
             }
         }
+        let Some(energies) = audio.iter().map(|t| t.energy).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        playlist.energy_flow = energies;
         let energy_flow = &playlist.energy_flow;
         let avg_energy = energy_flow.iter().sum::<f32>() / energy_flow.len() as f32;
         let bpm_progression: Vec<_> = audio.iter().map(|track| track.bpm).collect();
@@ -701,7 +708,7 @@ impl SmartPlaylistEngine {
         };
 
         playlist.analysis = Some(analysis);
-        playlist.avg_energy = avg_energy;
+        playlist.avg_energy = Some(avg_energy);
     }
 
     /// Classify the dominant energy flow pattern.
@@ -844,21 +851,62 @@ impl DeletedPlaylist {
 
 // --- Mock track data for testing ---
 
-/// Simplified track representation for generation testing.
+/// Track metadata for playlist generation. Catalogs may omit the rating.
 #[derive(Debug, Clone)]
-pub struct MockTrack {
+pub struct PlaylistCandidate<R = Option<u32>, E = Option<f32>, D = Option<f64>> {
     pub id: String,
     pub name: String,
     pub bpm: f64,
     pub key: String, // Camelot notation, e.g. "8A", "8B"
-    pub energy: EnergyLevel,
+    pub energy: E,
     pub genre: String,
-    pub rating: u32,
+    pub rating: R,
     pub moods: Vec<String>,
-    pub duration_secs: f64,
+    pub duration_secs: D,
 }
 
-impl MockTrack {
+/// Candidate with a known numeric rating.
+pub type MockTrack = PlaylistCandidate<u32, f32, f64>;
+
+impl<R: Copy + Into<Option<u32>>, E: Copy + Into<Option<f32>>, D: Copy + Into<Option<f64>>>
+    PlaylistCandidate<R, E, D>
+{
+    /// Rank an eligible candidate with the same filters and order as generation.
+    pub fn eligible_score(&self, criteria: &PlaylistCriteria) -> Option<f32> {
+        let search = criteria
+            .search_text
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        Some(
+            self.eligible_components(criteria, &search)?
+                .iter()
+                .sum::<f32>()
+                / 6.0,
+        )
+    }
+
+    fn eligible_components(&self, criteria: &PlaylistCriteria, search: &str) -> Option<[f32; 6]> {
+        let valid_duration = match self.duration_secs.into() {
+            Some(d) => {
+                d.is_finite() && d > 0.0 && criteria.max_duration_secs.is_none_or(|max| d <= max)
+            }
+            None => criteria.max_duration_secs.is_none(),
+        };
+        if self.id.trim().is_empty()
+            || !self.bpm.is_finite()
+            || self.bpm <= 0.0
+            || !valid_duration
+            || (!search.is_empty() && !self.name.to_lowercase().contains(search))
+        {
+            return None;
+        }
+        let scores = self.match_components(criteria);
+        let [bpm, key, energy, genre, mood, rating] = scores;
+        (bpm > 0.0 && key > 0.0 && energy > 0.0 && genre > 0.0 && mood == 1.0 && rating > 0.0)
+            .then_some(scores)
+    }
     /// Score this track against the given criteria.
     pub fn score_against(&self, criteria: &PlaylistCriteria) -> TrackScore {
         self.scored_track(self.match_components(criteria))
@@ -889,7 +937,7 @@ impl MockTrack {
         if key_score > 0.8 && CamelotKey::parse(&self.key).is_some() {
             match_reasons.push("Key match".into());
         }
-        if energy_score > 0.8 {
+        if energy_score > 0.8 && self.energy.into().is_some() {
             match_reasons.push("Energy match".into());
         }
 
@@ -946,7 +994,13 @@ impl MockTrack {
     }
 
     fn calculate_energy_score(&self, criteria: &PlaylistCriteria) -> f32 {
-        if self.energy >= criteria.energy_min && self.energy <= criteria.energy_max {
+        let Some(energy) = self.energy.into() else {
+            return f32::from(criteria.energy_min == 0.0 && criteria.energy_max == 1.0);
+        };
+        if (0.0..=1.0).contains(&energy)
+            && energy >= criteria.energy_min
+            && energy <= criteria.energy_max
+        {
             1.0
         } else {
             0.0
@@ -975,13 +1029,16 @@ impl MockTrack {
     }
 
     fn calculate_rating_score(&self, criteria: &PlaylistCriteria) -> f32 {
-        if self.rating > 100 {
+        let Some(rating) = self.rating.into() else {
+            return f32::from(criteria.min_rating.is_none());
+        };
+        if rating > 100 {
             return 0.0;
         }
         match criteria.min_rating {
             Some(min) => {
-                if self.rating >= min {
-                    (self.rating as f32 / 100.0).max(0.5)
+                if rating >= min {
+                    (rating as f32 / 100.0).max(0.5)
                 } else {
                     0.0
                 }
@@ -1425,7 +1482,7 @@ mod tests {
         );
         assert_eq!(playlist.total_duration_secs, 120.0);
         assert_eq!(playlist.energy_flow, [0.3, 0.9]);
-        assert_eq!(playlist.avg_energy, 0.6);
+        assert_eq!(playlist.avg_energy, Some(0.6));
         assert_eq!(playlist.key_distribution["8A"], 2);
         let analysis = playlist.analysis.unwrap();
         assert_eq!(analysis.bpm_progression, [112.0, 130.0]);
@@ -1502,7 +1559,7 @@ mod tests {
         assert!(playlist.track_ids.is_empty());
         assert!(playlist.energy_flow.is_empty());
         assert!(playlist.key_distribution.is_empty());
-        assert_eq!(playlist.avg_energy, 0.0);
+        assert_eq!(playlist.avg_energy, None);
         assert_eq!(playlist.total_duration_secs, 0.0);
     }
 
@@ -1533,6 +1590,45 @@ mod tests {
             );
             assert_eq!(playlist.track_ids, ["ok"]);
             assert_eq!(playlist.track_list[0].rating_score, 1.0);
+        }
+    }
+
+    #[test]
+    fn unknown_catalog_metadata_only_excludes_tracks_under_relevant_filters() {
+        let tracks = [PlaylistCandidate {
+            id: "1".into(),
+            name: "Untagged".into(),
+            bpm: 118.,
+            key: String::new(),
+            energy: None::<f32>,
+            duration_secs: None::<f64>,
+            genre: String::new(),
+            moods: vec![],
+            rating: None::<u32>,
+        }];
+        let mut engine = SmartPlaylistEngine::new();
+        let mut generate = |criteria: PlaylistCriteria| {
+            engine.generate_from_candidates("p".into(), "test".into(), &criteria, &tracks)
+        };
+        let p = generate(PlaylistCriteria::default());
+        assert_eq!(p.track_ids, ["1"]);
+        assert!(!p.duration_complete);
+        assert!(p.avg_energy.is_none() && p.energy_flow.is_empty() && p.analysis.is_none());
+        for criteria in [
+            PlaylistCriteria {
+                energy_min: 0.1,
+                ..Default::default()
+            },
+            PlaylistCriteria {
+                min_rating: Some(0),
+                ..Default::default()
+            },
+            PlaylistCriteria {
+                max_duration_secs: Some(100.),
+                ..Default::default()
+            },
+        ] {
+            assert!(generate(criteria).track_ids.is_empty());
         }
     }
 

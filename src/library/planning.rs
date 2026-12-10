@@ -105,6 +105,8 @@ impl SearchRecord {
                 .unwrap_or_else(|| Path::new(&text.path)),
             key: data.key,
             bpm: tempo(data.bpm),
+            duration_ms: self.duration,
+            energy: self.energy,
             entry_bpm: tempo(data.entry_bpm),
             exit_bpm: tempo(data.exit_bpm),
             entry: cue(data.entry_ns),

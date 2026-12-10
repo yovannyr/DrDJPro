@@ -5210,8 +5210,8 @@
       "spec": 24,
       "id": "FR-024-002",
       "status": "teilweise",
-      "befund": "Teilweise: Crate-Suchtext vorhanden; kombinierte BPM-/Key-/Genre-/Rating-/Energiekriterien nicht belegt.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "befund": "Die Desktop-Vorschau bietet BPM-Unter-/Obergrenze und maximale Titelzahl. Weitere Kriterien und deren Speicherung sind offen.",
+      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24a.1"
     },
@@ -5219,8 +5219,8 @@
       "spec": 24,
       "id": "FR-024-003",
       "status": "teilweise",
-      "befund": "Die Domäne filtert nach BPM, Energie, Genre, allen angeforderten Moods, Name, Mindestbewertung und erforderlicher Tonart. Tests belegen ungültige Ratings, Tonart und Spieldauer. Verlaufsausschluss und Prüfung der realen Datei auf Abspielbarkeit stehen aus.",
-      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
+      "befund": "Die Domäne filtert nach BPM, Energie, Genre, Mood, Name, Mindestbewertung und erforderlicher Tonart. Der Desktop-Test belegt BPM-Filterung für die aktive Crate auch bei fehlender Energie. Verfügbarkeits- und Abspielbarkeitsprüfung an beschädigten Dateien sowie Verlaufsausschluss sind offen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24a.2"
     },
@@ -5264,8 +5264,8 @@
       "spec": 24,
       "id": "FR-024-008",
       "status": "teilweise",
-      "befund": "Die Domäne generiert aus übergebenen Kandidaten eine nach Bewertung und ID geordnete Auswahl. Tests prüfen eindeutige Titel, Anzahl, Spieldauer, Zeitstempel sowie berechnete BPM- und Energiewerte. Die ID kommt vom Aufrufer. Spezifische Sequenzierungsalgorithmen, Desktop und Datenbankspeicherung stehen aus.",
-      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
+      "befund": "Die Setplanung generiert eine flüchtige Crate-Vorschau und zeigt Treffer und Auswahlgrenze an. Geordnete Auswahl, Vollständigkeit des Crate-Scans und Invalidierung sind funktional geprüft. Typabhängige Sequenzierung, dauerhafte Playlist-ID und Speicherung stehen aus.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.1"
     },
@@ -5282,8 +5282,8 @@
       "spec": 24,
       "id": "FR-024-010",
       "status": "teilweise",
-      "befund": "Teilweise: Crate-Namen/-Anzahl vorhanden; generierte Playlist-Metadaten und Energiegraph nicht belegt.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "befund": "Die Desktop-Vorschau zeigt Trefferzahl, Auswahlzahl und Gesamtdauer beziehungsweise fehlende Dauer. Name, Typ, durchschnittliche BPM, Energiegraph, Zeitstempel und Bearbeitung gespeicherter generierter Playlists bleiben offen.",
+      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.2"
     },
@@ -5291,8 +5291,8 @@
       "spec": 24,
       "id": "FR-024-011",
       "status": "teilweise",
-      "befund": "Teilweise: Library-Trackliste und Deckladen vorhanden; geforderte Empfehlungsliste mit Bewertungs- und Übergangsdaten nicht belegt.",
-      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
+      "befund": "Der Desktop-Test belegt zwei sichtbare Titelzeilen der generierten Vorschau und den Ausschluss einer Datei außerhalb der Crate. Weitere Zeilendetails, Sequenznummern und Übergangsindikatoren sind offen.",
+      "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P24b.2"
     },
@@ -5336,17 +5336,17 @@
       "spec": 24,
       "id": "SC-024-001",
       "status": "teilweise",
-      "befund": "Isolierter Windows-Domänenlauf mit 1.000 synthetischen Kandidaten und 1.000 ausgegebenen Titeln unter 3 Sekunden in allen elf Durchläufen. Generieren aus der echten Bibliothek einschließlich Desktop und Persistenz bleibt zu messen.",
-      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator",
+      "befund": "Der historische Domänenlauf mit 1.000 synthetischen Kandidaten unterschritt 3 Sekunden in allen elf Durchläufen. Der spätere Desktop-Test prüft die Bedienung und der separate 1.005-Zeilen-Test die Vollständigkeit. Eine Laufzeitmessung der vollständigen Generierung mit einer realen 1.000-Titel-Bibliothek ist offen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q24",
       "pfadpruefung": {
         "art": "Quellprüfung",
-        "desktop": "src/controller.rs::smart_crate_ui_filters_and_restores_saved_metadata_query",
-        "testquelle": "src/smart_playlist.rs",
-        "teiltest": "cargo test --locked test_mock_track_relative_bpm_scoring",
-        "messung": "Isolierter Domänenlauf durchgeführt, vollständige Desktop-Messung offen.",
-        "abweichung": "Domänenlauf mit synthetischen Kandidaten. Der Desktop-Aufruf, der Katalogadapter, SQLite-Speicherung und Wiederherstellung sowie eine Messung des vollständigen Ablaufs stehen aus."
+        "desktop": "src/controller/set_planning/playlist.rs::preview_playlist",
+        "testquelle": "src/controller/set_planning/playlist_tests.rs",
+        "teiltest": "cargo test --locked --bin drdjpro-ui-spike playlist_preview",
+        "messung": "Historischer isolierter Domänenlauf gemessen; Desktop-Vorschau funktional geprüft; Desktop-Laufzeitmessung offen.",
+        "abweichung": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung misst keine Laufzeit und verwendet keine Dateien. Eine Messung mit 1.000 echten Bibliothekstiteln, SQLite-Speicherung der generierten Playlist, Wiederherstellung, Regeneration nach Neustart und native Bedienabnahme sind offen."
       }
     },
     {
@@ -5937,7 +5937,12 @@
   },
   "g02_d4_livestream": {
     "spec": 15,
-    "anforderungen": ["FR-001", "FR-003", "FR-004", "FR-007"],
+    "anforderungen": [
+      "FR-001",
+      "FR-003",
+      "FR-004",
+      "FR-007"
+    ],
     "quellstand": "0438b6f",
     "quelle": "src/live_streaming.rs",
     "pruefdatum": "2026-12-10",
@@ -6076,7 +6081,13 @@
     "median_us": 832,
     "maximum_us": 1335,
     "umfang": "11 Aufrufe des Generators im Speicher, jeweils 1.000 synthetische Titel in umgekehrter ID-Reihenfolge als Eingabe, 1.000 ausgewählte Titel und 999 auswertbare Übergänge. Fixture-Aufbau und Ergebnis-Assertions liegen außerhalb des Zeitintervalls.",
-    "grenze": "Domänenlauf mit synthetischen Kandidaten. Der Desktop-Aufruf, der Katalogadapter, SQLite-Speicherung und Wiederherstellung sowie eine Messung des vollständigen Ablaufs stehen aus."
+    "grenze": "Quelle und Messung beziehen sich auf den früheren Domänenstand. Der vollständige Ablauf mit Bibliothek, Desktop, SQLite und Wiederherstellung war kein Bestandteil dieses Laufs.",
+    "stand": "Historischer isolierter Domänenlauf vor Anschluss der Katalogvorschau.",
+    "quellcommit": "5087141d28c56aa6e5dcbf171defbeb69e1105e5",
+    "quellen_sha256_lf": {
+      "src/smart_playlist.rs": "ab6a04ab587cefea238f9441a57147f7138444e1e4ee263c1f3c1345bc336f3d",
+      "src/harmonie_wheel.rs": "a6988be3d60db9ed012c8e3e099c321ef8e922d5594dacb98b76fb8e758a8f05"
+    }
   },
   "g01_spec03_bpm_teilmessung": {
     "plattform": "Windows, vorhandene Testprogramme, 2026-12-10",
@@ -6125,13 +6136,41 @@
         "klassisches_testprogramm_sha256": "67c521defbcd059c98beacd1516a33fbe3fdbe8e4fda8f192093fd68957cd940"
       },
       "tracker": {
-        "beats": {"matched": 246, "reference": 249, "predicted": 251, "precision": 0.9800796812749004, "recall": 0.9879518072289156, "f1": 0.984},
-        "downbeats": {"matched": 63, "reference": 63, "predicted": 63, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+        "beats": {
+          "matched": 246,
+          "reference": 249,
+          "predicted": 251,
+          "precision": 0.9800796812749004,
+          "recall": 0.9879518072289156,
+          "f1": 0.984
+        },
+        "downbeats": {
+          "matched": 63,
+          "reference": 63,
+          "predicted": 63,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
       },
       "klassische_projektion": {
         "gemessene_bpm": 132.1,
-        "beats": {"matched": 35, "reference": 249, "predicted": 257, "precision": 0.13618677042801555, "recall": 0.14056224899598393, "f1": 0.1383399209486166},
-        "downbeats": {"matched": 5, "reference": 63, "predicted": 65, "precision": 0.07692307692307693, "recall": 0.07936507936507936, "f1": 0.078125}
+        "beats": {
+          "matched": 35,
+          "reference": 249,
+          "predicted": 257,
+          "precision": 0.13618677042801555,
+          "recall": 0.14056224899598393,
+          "f1": 0.1383399209486166
+        },
+        "downbeats": {
+          "matched": 5,
+          "reference": 63,
+          "predicted": 65,
+          "precision": 0.07692307692307693,
+          "recall": 0.07936507936507936,
+          "f1": 0.078125
+        }
       },
       "grenze": "Ein einzelnes Stück, optionaler Tracker offline über denselben Tracker-Typ wie src/import_inference.rs. Die klassische Vergleichsreihe projiziert den BPM-Wert ab Zeit null im 4/4-Takt. Sie misst keinen klassischen Beatereignisdetektor und kein manuell ausgerichtetes Grid.",
       "vollstaendige_abnahme": false
@@ -6186,5 +6225,36 @@
       "berichtete_unbekannte_dauer_s": 43.5,
       "grenze": "Lokale Tonartsegmente in drei Kunstliedern. Die Quote ist keine Trefferquote für globale Tonarten nach Spec 6 SC-001."
     }
+  },
+  "g01_spec24_crate_vorschau": {
+    "plattform": "Windows NT 10.0.26300.0, Slint-Testbackend auf 1280 × 800, lokaler Rust-Debug-Test.",
+    "quellen_sha256_lf": {
+      "src/smart_playlist.rs": "f145f49a5a21237f91da51aec7847cbb07a7e63fecf58bcf65b1c6aa7b5007ff",
+      "src/features/preparation.rs": "57b4f395b1b3dc66723332571f0072ec18b8fc9d5d5413b43fc5ff3ae6773167",
+      "src/library/planning.rs": "04110ea45f3dd5343524fa22a5dc3c5d716662938201d51a7cefcb367de494f4",
+      "src/set_planner.rs": "cf3aadc628a873422986802e045ffeaf870db2ec84a955c0cddcf0e66cc92cfa",
+      "src/controller/set_planning.rs": "b1555a7fed321bfb6e98fb88f32e3f9126b9b8ca8aa039e92205470877cd6e15",
+      "src/controller/set_planning/playlist.rs": "7ddc07ac638933918f9e372fddd0d965308c2515cfbbf308ba18c54d28f1ea52",
+      "src/controller/set_planning/playlist_tests.rs": "943bda63ce5a4dc0e66f0cbc62488e76ebfb22a2014c7d6c13ac1953b0c7e2ae",
+      "ui/set-planning.slint": "e8838a2738deaafe2be308728f863442388c6fd8722c0a4e0f8e5f4c16d368be"
+    },
+    "umgebung": {
+      "SLINT_EMIT_DEBUG_INFO": "1"
+    },
+    "pruefungen": [
+      {
+        "kommando": "cargo test --locked --bin drdjpro-ui-spike controller::tests::smart_playlist_workflow::modal_crate_playlist_preview_filters_real_files_and_invalidates_changed_catalog -- --exact",
+        "ausgefuehrt": "cargo test --locked --bin drdjpro-ui-spike playlist_preview",
+        "daten": "Drei importierte Dateien, davon eine getaggte MP3 (CrateOpener) und ein WAV in der aktiven Crate sowie ein zweites WAV außerhalb. Alle drei haben ein bestätigtes Raster mit 120 BPM. Das WAV der Crate besitzt weder bestätigte noch geschätzte Energie.",
+        "ergebnis": "1/1 bestanden. Accessibility-Aktionen öffnen Prepare → Set planning → Smart playlist → Preview active crate. Zwei Titel sind im Modal sichtbar. Nach Änderung auf 150 BPM verwirft der Controller die Vorschau, die neue Vorschau im Bereich 110 bis 130 BPM zeigt nur das WAV. Ein Cratewechsel verwirft die Ergebnisse wieder."
+      },
+      {
+        "kommando": "cargo test --locked --bin drdjpro-ui-spike controller::set_planning::playlist::tests::preview_visits_late_crate_members_and_reports_result_limit -- --exact",
+        "ausgefuehrt": "target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe --exact controller::set_planning::playlist::tests::preview_visits_late_crate_members_and_reports_result_limit",
+        "daten": "1.005 synthetische Crate-Zeilen. Die ersten 1.002 liegen außerhalb der BPM-Grenzen, die letzten drei passen. Ergebnislimit 1. Energie, Dauer und Tonart unbekannt.",
+        "ergebnis": "1/1 bestanden. Die Vorschau meldet einen von drei geeigneten Titeln und 1.005 geprüfte Crate-Einträge. Sie weist die fehlende Dauer aus. Ein bereits ausgelöster Abbruch liefert einen Fehler."
+      }
+    ],
+    "grenze": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung misst keine Laufzeit und verwendet keine Dateien. Eine Messung mit 1.000 echten Bibliothekstiteln, SQLite-Speicherung der generierten Playlist, Wiederherstellung, Regeneration nach Neustart und native Bedienabnahme sind offen."
   }
 }

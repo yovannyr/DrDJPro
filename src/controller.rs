@@ -9795,6 +9795,10 @@ mod tests {
         use super::*;
         include!("controller/set_planning/comparison_tests.rs");
     }
+    mod smart_playlist_workflow {
+        use super::*;
+        include!("controller/set_planning/playlist_tests.rs");
+    }
     mod gig_workflow {
         use super::*;
         include!("controller/gig_tests.rs");
