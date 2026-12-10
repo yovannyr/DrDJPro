@@ -574,9 +574,9 @@
     {
       "spec": 3,
       "id": "SC-001",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Bei Candombe 46 beträgt die Abweichung 0,521 BPM zum aus den menschlichen Beatzeiten abgeleiteten Median-Tempo. Die Korpusquote von 95 % steht aus.",
+      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec03_bpm_teilmessung/sc001",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q03"
     },
@@ -628,9 +628,9 @@
     {
       "spec": 3,
       "id": "SC-007",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Der TapTempoManager erreicht bei einem simulierten 500-ms-Intervall 120 BPM innerhalb der geforderten ±1 BPM. Weitere Tempi und UI-Eingaben sind offen.",
+      "nachweis": "docs/specs/G01_SPEC03_BPM_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec03_bpm_teilmessung/sc007",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q03"
     },
@@ -1259,8 +1259,8 @@
       "spec": 6,
       "id": "SC-001",
       "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "befund": "Vier synthetische Profile wurden korrekt zugeordnet. Die historische A06-Messung betrifft lokale Tonartsegmente. Für globale Tonarten auf Pop-, Elektronik- und Rockaufnahmen fehlt ein Korpuslauf.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_vorpruefung",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -1294,9 +1294,9 @@
     {
       "spec": 6,
       "id": "SC-005",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Fünf einzelne Regelbeispiele des Harmonie-Rads bestanden. Der 95-%-Nachweis über eine unabhängige Referenzmatrix bleibt offen.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -6028,5 +6028,88 @@
     "maximum_us": 1335,
     "umfang": "11 Aufrufe des Generators im Speicher, jeweils 1.000 synthetische Titel in umgekehrter ID-Reihenfolge als Eingabe, 1.000 ausgewählte Titel und 999 auswertbare Übergänge. Fixture-Aufbau und Ergebnis-Assertions liegen außerhalb des Zeitintervalls.",
     "grenze": "Domänenlauf mit synthetischen Kandidaten. Der Desktop-Aufruf, der Katalogadapter, SQLite-Speicherung und Wiederherstellung sowie eine Messung des vollständigen Ablaufs stehen aus."
+  },
+  "g01_spec03_bpm_teilmessung": {
+    "plattform": "Windows, vorhandene Testprogramme, 2026-12-10",
+    "sc001": {
+      "datenquelle": "Martín Rocamora und Luis Jure, Uruguayan candombe drumming v1.0, zavala.muniz.2014_46, CC BY 4.0, https://doi.org/10.60895/redata/AY9CGZ",
+      "dateien": [
+        {
+          "pfad": "target/ml-b/46.flac",
+          "rolle": "Aufnahme, 116,627 Sekunden, 44100 Hz",
+          "sha256": "3820de665c0dadabbecad9eceb3b35d243b32ac636b26723109409837dac5d30"
+        },
+        {
+          "pfad": "target/ml-b/46.beats",
+          "rolle": "Menschliche Beatzeiten (Sekunden) und Position im Takt",
+          "sha256": "d1f1597e2dc3fc9e9a5808084f524dfd25e4995b166b7b378158486ce592f68d"
+        }
+      ],
+      "testprogramm_sha256": "319f68001b316cffb89d9c22aa666368f9bcb07932fd45e1bc79f67d8135098e",
+      "quelle_test": {
+        "quelle": "src/audio_analyzer.rs",
+        "sha256_lf": "118ec98aeac594708a8000cfdc45efbfeb567457027839edc7cb215dd75b389b"
+      },
+      "kommando_powershell": [
+        "$env:DRDJ_BEAT_EVAL_FILES=(Resolve-Path target/ml-b/46.flac).Path",
+        "& ./target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe --ignored --exact audio_analyzer::tests::report_classical_bpm_for_beat_evaluation --nocapture"
+      ],
+      "referenzmethode": "Erste Spalte aller 249 Annotationen in zeitlicher Reihenfolge. Referenz-BPM = 60 / Median der 248 aufeinanderfolgenden Zeitdifferenzen. Die Aufnahme besitzt natürliche Temposchwankungen.",
+      "referenz_bpm": 131.57894736842016,
+      "geschaetzte_bpm": 132.1,
+      "absolute_abweichung_bpm_gerundet": 0.521,
+      "ergebnis": "Die einzige geprüfte Aufnahme liegt innerhalb ±2 BPM. Der erfolgreiche Programmtest prüft die Analysegültigkeit; der Vergleich mit den annotierten Zeiten erfolgte separat.",
+      "grenze": "Ein Candombe-Stück. Die geforderten 95 % in einem repräsentativen Korpus sind offen. Das vorhandene Werkzeug tools/beat_score.py akzeptiert 70 ms und prüft nicht die 50-ms-Grenze von SC-004."
+    },
+    "sc007": {
+      "testprogramm_sha256": "b30ceb627d53be775a69685bd40f3208cd405268d5562310a2f8d7daadd4bd05",
+      "quelle_test": {
+        "quelle": "src/tap_tempo.rs",
+        "sha256_lf": "275d8b62cd160177e2bfce93dff692b7aede426c573327451d6bd5e037641edd"
+      },
+      "kommando_powershell": "& ./target/debug/deps/drdjpro_ui_spike-7f4d2ec510c5e7e6.exe --exact tap_tempo::tests::tap_tempo_calculates_bpm --nocapture",
+      "referenzmethode": "Zwei simulierte Taps im Abstand von genau 500 ms; Referenz 60000/500 = 120 BPM.",
+      "ergebnis": "Ein Test bestanden; geprüfter Betrag der Abweichung von 120 BPM unter 1e-9.",
+      "grenze": "Ein deterministisches Intervall im TapTempoManager. Weitere Tempi, längere Tapfolgen, Bedienoberfläche und Nutzereingaben sind in dieser Messung offen."
+    }
+  },
+  "g01_spec06_tonart_teilpruefung": {
+    "plattform": "Windows, vorhandene Testprogramme, 2026-12-10",
+    "sc005": {
+      "testprogramm_sha256": "b30ceb627d53be775a69685bd40f3208cd405268d5562310a2f8d7daadd4bd05",
+      "quelle_test": {
+        "quelle": "src/harmonie_wheel.rs",
+        "sha256_lf": "a6988be3d60db9ed012c8e3e099c321ef8e922d5594dacb98b76fb8e758a8f05"
+      },
+      "kommando_powershell": "& ./target/debug/deps/drdjpro_ui_spike-7f4d2ec510c5e7e6.exe harmonie_wheel::tests::key_compatibility_ --nocapture",
+      "referenzmethode": "Fünf im Domänentest festgelegte Schlüsselpaare und erwartete Ergebnisse für gleiche, benachbarte, relative, entfernte und inkompatible Tonarten.",
+      "ergebnis": "Fünf von fünf Einzeltests bestanden.",
+      "grenze": "Feste Beispiele aus den Implementierungstests. Eine unabhängig kuratierte Theorie-Referenzmatrix und der Nachweis von 95 % bleiben offen."
+    },
+    "sc001_vorpruefung": {
+      "testprogramm_sha256": "319f68001b316cffb89d9c22aa666368f9bcb07932fd45e1bc79f67d8135098e",
+      "quelle_test": {
+        "quelle": "src/audio_analyzer.rs",
+        "sha256_lf": "118ec98aeac594708a8000cfdc45efbfeb567457027839edc7cb215dd75b389b"
+      },
+      "kommando_powershell": "& ./target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe --exact audio_analyzer::tests::detects_key_from_profile --nocapture",
+      "referenzmethode": "Vier synthetische, nach Dur/Moll und Tonhöhe rotierte Krumhansl-Kessler-Profile; erwartete Camelot-Werte 8B, 10B, 8A und 4A.",
+      "ergebnis": "Ein Domänentest mit vier Profilzuordnungen bestanden.",
+      "grenze": "Es wurden keine unabhängigen globalen Tonartannotationen von Pop-, Elektronik- und Rockaufnahmen ausgewertet. Das 85-%-Ziel bleibt offen."
+    },
+    "historischer_vergleich": {
+      "bericht": {
+        "quelle": "docs/specs/33-passage-harmony/A06_ABNAHME.md",
+        "sha256_lf": "e0f5c1b342cdbe8e558440736b0fd61784fb6d5237f5a850ca621181c92a049f"
+      },
+      "messstatus": "Historischer A06-Bericht; in diesem Durchgang keine erneute Messung mit SWD-Audio.",
+      "datensatz": "Schubert Winterreise Dataset 2.1, HU33, D 911 Nr. 2, 11 und 22. Lokale Tonarten von Annotator 1. https://zenodo.org/records/10839767",
+      "rechte": "Die Datenquelle nennt CC BY 3.0. Für die SC06-Audiodateien nennt sie eine gesonderte Weitergabebeschränkung bei veränderten Fassungen. Die historische Auswertung verwendet HU33.",
+      "berichtete_dauer_s": 421.12,
+      "berichtete_korrekte_dauer_s": 285.26,
+      "berichteter_anteil_prozent": 67.74,
+      "berichtete_unbekannte_dauer_s": 43.5,
+      "grenze": "Lokale Tonartsegmente in drei Kunstliedern. Die Quote ist keine Trefferquote für globale Tonarten nach Spec 6 SC-001."
+    }
   }
 }
