@@ -9787,6 +9787,10 @@ mod dvs_tests {
 }
 #[cfg(test)]
 mod tests {
+    mod sync_qualification {
+        use super::*;
+        include!("controller/sync_qualification_tests.rs");
+    }
     mod pair_planning_workflow {
         use super::*;
         include!("controller/set_planning/comparison_tests.rs");

@@ -3816,9 +3816,9 @@
     {
       "spec": 17,
       "id": "SC-003",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC17_SYNC_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Die 30-minütige Offline-Wiedergabe blieb in beiden Synchronisationsrichtungen innerhalb von ±10 ms. Im gerenderten Stereosignal lag der größte Betrag bei 0,250 ms. Die Langzeitmessung mit Audiointerface und realer Audiouhr steht aus.",
+      "nachweis": "docs/specs/G01_SPEC17_SYNC_AUDIT.md; src/controller/sync_qualification_tests.rs; G01_AUDIT_STATUS.json#g_bas_3_zeitbasis/offline_deck_sync_30_minuten",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q17"
     },
@@ -5820,9 +5820,58 @@
         "A": 0.0,
         "B": 5.3e-05
       },
-      "ergebnis": "Bestanden in beiden Synchronisationsrichtungen. Das 30-Minuten-Kriterium bleibt offen."
+      "ergebnis": "Bestanden in beiden Synchronisationsrichtungen. Diese frühere Teilmessung umfasst 119,988 Sekunden je Richtung."
     },
-    "offen": "Messung der Callback-Deadlines und der Langzeitdrift bei laufender Mehrdeck-Wiedergabe. Die Modulprüfungen decken diese Hardware-Messungen und die vollständige Engine-Anbindung nicht ab."
+    "offen": "Callback-Deadlines und Langzeitdrift mit realer Audiouhr und Audiointerface bei laufender Mehrdeck-Wiedergabe. Die 30-Minuten-Messung mit synthetischen Klicks belegt den Offline-Mixer bei 8000 Hz.",
+    "offline_deck_sync_30_minuten": {
+      "bezug": "G-BAS-3, Spec 17 SC-003; Offline-Anteil",
+      "plattform": "Windows, Slint-Testbackend und Rodio-Stereomixer mit simuliertem Kontrolltakt",
+      "quelle": "src/controller/sync_qualification_tests.rs",
+      "sha256_lf": "f141db679748dcc07746191ca3c7a4ae43da5e30c9c6f4280ca09ba07a727f17",
+      "test": "controller::tests::sync_qualification::continuous_sync_thirty_minutes_pcm_within_ten_milliseconds",
+      "kommando": "cargo test --locked --bin drdjpro-ui-spike continuous_sync_thirty_minutes_pcm_within_ten_milliseconds -- --ignored --nocapture",
+      "umgebung": {
+        "SLINT_EMIT_DEBUG_INFO": "1"
+      },
+      "eingabe": "Zwei synthetische Stereo-WAV-Spuren bei 8000 Hz. Deck A gibt 4-ms-Klicks bei 120 BPM nur links aus, Deck B bei 121,2 BPM nur rechts. Die Raster starten bei null. Die Kontrolluhr folgt der Zahl der gerenderten Frames.",
+      "methode": "Ab Sync-Aktivierung werden für 1800 Sekunden je Richtung die Klickpositionen im gemischten PCM paarweise verglichen. 0,125 ms je Ausgabeframe. Ein Nachlauf ermöglicht die Zuordnung des letzten Beats. Zusätzlich wird alle 33 ms sowie am Messende die Rasterabweichung vor dem nächsten Stellbefehl erfasst.",
+      "grenzwert_ms": 10,
+      "gerenderte_messdauer_s_je_richtung": 1800,
+      "richtungen": [
+        {
+          "folgt": "A",
+          "master": "B",
+          "erwartete_beats": 3636,
+          "gemessene_beats": 3636,
+          "pcm_abstand_mit_groesstem_betrag_ms": -0.25,
+          "zeitpunkt_pcm_s": 1.452,
+          "rastermessungen": 54546,
+          "rasterabstand_mit_groesstem_betrag_ms": -0.045,
+          "zeitpunkt_raster_s": 0.033,
+          "pcm_grenzverletzungen": 0,
+          "raster_grenzverletzungen": 0,
+          "zuordnungsfehler": 0,
+          "master_kadenzfehler": 0
+        },
+        {
+          "folgt": "B",
+          "master": "A",
+          "erwartete_beats": 3600,
+          "gemessene_beats": 3600,
+          "pcm_abstand_mit_groesstem_betrag_ms": -0.25,
+          "zeitpunkt_pcm_s": 7.467,
+          "rastermessungen": 54546,
+          "rasterabstand_mit_groesstem_betrag_ms": -0.185,
+          "zeitpunkt_raster_s": 1797.147,
+          "pcm_grenzverletzungen": 0,
+          "raster_grenzverletzungen": 0,
+          "zuordnungsfehler": 0,
+          "master_kadenzfehler": 0
+        }
+      ],
+      "ergebnis": "Ein ignorierter Qualifikationstest gezielt ausgeführt und bestanden. Die Dauer des finalen Testlaufs betrug 131,24 Sekunden reale Zeit.",
+      "offen": "Callback-Deadlines und Langzeitdrift bei Echtzeitwiedergabe über ein physisches Audiointerface; repräsentatives Musikmaterial und weitere Abtastraten."
+    }
   },
   "g02_d4_streaming": {
     "spec": 5,
