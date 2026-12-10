@@ -5791,7 +5791,20 @@
         "ergebnis": "bestanden"
       }
     ],
-    "offen": "Nicht abgedeckt sind einheitliche Verträge über alle Worker, Produktionszugänge, echte Betriebssystem-Credential-Abnahme und die vollständige G-BAS-2-Abnahme."
+    "betriebssystem_neustart": {
+      "commit": "0438b6f182a9f9af34056241c91acb9f3bf86958",
+      "quelle": "src/credentials.rs",
+      "test": "credentials::tests::native_restart_uses_os_key_in_independent_process",
+      "kindprozess_test": "credentials::tests::native_restart_child",
+      "szenario": "Ein temporärer persistenter Vault speichert ein Testgeheimnis. Ein zweiter Prozess öffnet dieselbe Datenbank und liest den Wert mit dem OS-Schlüsselspeicher zurück.",
+      "plattformen": {
+        "Windows Credential Manager": "https://github.com/yovannyr/DrDJPro/actions/runs/48550456074/job/149165744550#step:28:1",
+        "macOS Keychain (arm64)": "https://github.com/yovannyr/DrDJPro/actions/runs/48550456074/job/149165744020#step:28:1",
+        "Linux Secret Service (entsperrter GNOME-Schlüsselbund)": "https://github.com/yovannyr/DrDJPro/actions/runs/48550456074/job/149165744607#step:29:1"
+      },
+      "ergebnis": "Auf allen drei CI-Runnern melden die Protokolle den Eltern- und den Kindprozesstest jeweils einzeln als bestanden."
+    },
+    "offen": "Einheitliche Verträge über alle Worker, Produktionszugänge und die vollständige G-BAS-2-Abnahme bleiben offen."
   },
   "g_bas_3_zeitbasis": {
     "plattform": "Windows, 2026-12-10",
