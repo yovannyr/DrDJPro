@@ -1259,8 +1259,8 @@
       "spec": 6,
       "id": "SC-001",
       "status": "offen",
-      "befund": "Vier synthetische Profile korrekt, im ersten FMAK-Diagnoselauf 0/3 exakte globale Tonarten bei vollständigen CC-BY-Rockaufnahmen. Repräsentative genreübergreifende Validierung steht aus.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_vorpruefung; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose",
+      "befund": "Reale Rock-Diagnose 0/3 exakte globale Tonarten mit beiden Versionen. Separater vorab festgelegter Holdout 1/3 mit beiden Versionen; eine ursprüngliche Enthaltung wurde zu einer falschen Tonart. Genreübergreifende Gesamtprüfung steht aus.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_vorpruefung; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_holdout_peak",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -1277,8 +1277,8 @@
       "spec": 6,
       "id": "SC-003",
       "status": "offen",
-      "befund": "Der reguläre globale Analysepfad liefert je Aufnahme eine Tonart, aber keinen numerischen Konfidenzwert. Der Anteil mit Konfidenz >70 % ist damit nicht auswertbar.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose",
+      "befund": "Der globale Analysepfad liefert keine numerische Tonartkonfidenz. Der spektrale Eingangsfilter und die Anzahl ausgegebener Tonarten erlauben keine Prüfung des geforderten Konfidenzanteils.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_holdout_peak",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -6289,6 +6289,29 @@
         "ergebnis": "Die primäre Obergrenze von 432/576 entspricht 75 %. Selbst mit nachträglich optimaler Zuordnung bleiben mindestens 144 Paare falsch. Keine Auslegung erreicht 548/576. Die Einzelfalltests ersetzen diese Prüfung nicht."
       },
       "anzeigeklasse_danach": {
+        "native_teilmessung_performance": {
+          "datum": "2026-12-11",
+          "build": {
+            "plattform": "Windows",
+            "artefakt": "target/debug/drdjpro-ui-spike.exe",
+            "dateizeit_lokal": "2026-12-11 10:02:12",
+            "bytes": 104860672,
+            "sha256": "c62e49871db530fc84531b77ee1260ea10c8e8fa31b9d3f4f49b526bcccbea5f"
+          },
+          "testaufbau": "Isolierte Bibliothek und zwei generierte viersekündige WAVs. Beim ersten Laden erzeugte Windows für die Testeinträge 1/2 mit unpräfixierten Pfaden zusätzliche Bibliotheks-IDs mit kanonischen Pfaden; deren leere Tonarten ergaben Key unknown. Im isolierten SQLite-Klon wurden die DJ-Labels 8A und 9A den tatsächlich geladenen kanonischen IDs 3 und 4 zugeordnet. Beide Decks wurden beim Neustart mit diesen Tracks pausiert wiederhergestellt.",
+          "fenstergroessen_px": [
+            [
+              1282,
+              892
+            ],
+            [
+              852,
+              892
+            ]
+          ],
+          "beobachtung": "In der sichtbaren Performance-Ansicht stand zwischen Menü und globalem Quantize bei beiden Fenstergrößen in Grün zweizeilig „A → B · Perfect“ und „↑7 / ↓5 semitones“. Beide Zeilen waren ohne Überdeckung lesbar. Das Menü View ließ sich bei beiden Breiten öffnen; am schmalen Fenster kennzeichnete ein Häkchen Performance. Global Quantize ließ sich dort aus- und wieder einschalten. Beide Deckanzeigen folgten, die Relation blieb sichtbar.",
+          "grenze": "Ein Tonartenpaar im englischen Performance-Layout auf einem Windows-Desktop. Bei 852 Pixeln Breite kürzte die App unterhalb der Kopfzeile Tracktitel, BPM-Text und deckbezogene Quantize-Beschriftungen ab. Die gesonderte native Teilmessung erweitert den zuvor dokumentierten automatisierten Nachweis um genau diese Beobachtungen."
+        },
         "datum": "2026-12-11",
         "vorgaenger": "vollmatrix (2026-12-10, vor Einführung der vierstufigen Anzeige). Ihre Obergrenzen gelten für die damaligen Ausgabewerte.",
         "anforderung": "FR-009, SC-005; Schwelle 95 % bzw. mindestens 548 von 576 geordneten Paaren.",
@@ -6556,6 +6579,195 @@
       "ergebnis": "0/3 exakte Tonarten in realen Rockaufnahmen. Referenzkriterium ist Übereinstimmung von Tonika und Modus; enharmonische Schreibweisen sind dieselbe Tonart. Im früheren synthetischen Test waren vier vorgegebene Chroma-Profile korrekt. Die echten Aufnahmen durchlaufen zusätzlich MP3-Dekodierung und Chroma-Extraktion. Die Stichprobe zeigt Fehlfälle, erlaubt aber weder eine Ursachenlokalisierung noch eine Aussage zur genreübergreifenden 85-%-Quote.",
       "konfidenz": "Die globale Schätzung liefert nur Tonart bzw. unbekannt. Das 70-%-Konfidenzkriterium für mindestens 80 % der Titel ist mit diesem Resultat nicht messbar.",
       "validierung_geplant": "Vorab reservierter, in dieser Untersuchung weder analysierter noch zur Parameterauswahl genutzter separater FMAK-Satz: 003941 Miss Chain and the Broken Heels – My Gang (Garage), 003853 Loch Lomond – Witchy (Folk), 007481 BrokeMC – Seeing You Out (Hip-Hop). Drei andere Interpreten, prüfbare FMAK-Einträge; CC BY 4.0 für 003941 und 003853, CC BY 3.0 US für 007481 laut raw_tracks.csv. Nach Einfrieren des nächsten Analyzerstands alle drei einmal im selben Pfad auswerten, Ergebnisse vor Referenzvergleich protokollieren und unbekannte als Fehler zählen. Für die spätere SC-001-Abnahme zusätzlich vor dem Lauf je Genre Pop/Elektronik/Rock eine größere, lizenzgeprüfte und vom Diagnose-/Holdoutset nach Aufnahme und Künstler disjunkte Stichprobe festlegen. Diese Reservierung ist kein Abnahmelauf."
+    },
+    "sc001_sc003_fmak_holdout_peak": {
+      "blindreservierung_sc001_v1": {
+        "status": "Am 11.12.2026 vorab reserviert. Für diese 17 IDs wurden weder Audio geladen noch Vorhersagen oder Tonartlabel ausgewertet. Fehlerquoten und Freigabe bleiben offen.",
+        "quellen": "FMAK 1.0, ausschließlich track_id der unter primaerquellen identifizierten Label-CSV. FMA-Archiv https://os.unil.cloud.switch.ch/fma/fma_metadata.zip: vollständige Mitglieder fma_metadata/tracks.csv (CRC32 5e6f68ec) und fma_metadata/raw_tracks.csv (CRC32 6511ae2b), Länge und CRC32 nach Dekompression geprüft.",
+        "filter": "Auf numerischer track_id verbinden. Offizielles track.genre_top muss Pop, Electronic oder Rock sein. Positive artist.id in tracks.csv und raw_tracks.csv muss übereinstimmen. license_url aus raw_tracks.csv muss eine Creative-Commons-Lizenz BY oder CC0 bezeichnen; länderspezifische BY-Fassungen sind zugelassen.",
+        "ausgeschlossene_kuenstler_ids": [
+          960,
+          965,
+          1036,
+          1037,
+          1353,
+          1953,
+          5208
+        ],
+        "ausschlussgrund": "Alle Aufnahmen der sechs bisherigen Interpreten sowie von Juanitos (5208), dessen Tonartlabel in der früheren Kandidatenliste sichtbar waren.",
+        "auswahlregel": "Rang je Track = SHA-256 der UTF-8-Zeichenfolge SC001-FMA-v1|<genre_top>|<track_id dezimal ohne führende Nullen>. Pro Künstler und Genre den kleinsten Digest behalten, innerhalb des Genres nach Digest aufsteigend ordnen. Genres nach verfügbarer Künstleranzahl aufsteigend, bei Gleichstand nach Genrename. Zehn Runden mit höchstens einem bisher ungenutzten Künstler pro Genre und Runde. Der vorab vorgesehene Abgleich überlappender Künstler war bei diesen Daten entbehrlich.",
+        "population_tracks_kuenstler": {
+          "Pop": [
+            1,
+            1
+          ],
+          "Electronic": [
+            42,
+            12
+          ],
+          "Rock": [
+            12,
+            6
+          ]
+        },
+        "reservierte_fma_ids_in_rangfolge": {
+          "Pop": [
+            "086634"
+          ],
+          "Electronic": [
+            "085602",
+            "121209",
+            "045101",
+            "047073",
+            "071515",
+            "071504",
+            "112369",
+            "107483",
+            "071511",
+            "093351"
+          ],
+          "Rock": [
+            "098077",
+            "086901",
+            "112313",
+            "040989",
+            "042044",
+            "123563"
+          ]
+        },
+        "manifest_sha256": "c2d7e09a8da3e89ad9611ae9e3b6c40135c48bf0fab434c7509fdd618f9953b8",
+        "grenze": "Alle 5489 annotierten IDs hatten vollständige Metadaten, 3065 jedoch kein offizielles Hauptgenre. Genre- und Lizenzfilter beschränken die Grundgesamtheit. Gleichgewichtet ist nur je der erste Track pro Genre (drei insgesamt). Die erweiterte Auswahl umfasst 17 verschiedene Künstler-IDs in ungleichen Anteilen."
+      },
+      "arbeitsstand": "Kandidat auf ebdfd648693017e69100d669506868b18c812d9c mit geänderter globaler Chroma-Extraktion. Windows, temporäre headless Rust-Runner, rustc 1.99.1, opt-level=2 und vorhandene Release-Abhängigkeiten; AudioAnalyzer::analyze_cancellable mit Standard-Cancellation ohne optionale ML-Importfeatures. Baseline wie im vorherigen Diagnosebericht. Kein Release- oder Desktop-Abnahmenachweis.",
+      "primaerquellen": {
+        "annotation": "FMAK 1.0, Stella Wong, Mitwirkender Gandalf Hernandez; globale Expertenannotation je FMA-ID. https://doi.org/10.5281/zenodo.10719860",
+        "label_csv": "https://zenodo.org/records/10719860/files/fma_keys_metadata.csv?download=1",
+        "label_csv_sha256": "7ec4bd22eb5ff7958fbf9d8c44869f955fc6b50b67896b229665b3b92e80190d",
+        "audio": "https://zenodo.org/records/10719860/files/000-019.zip",
+        "metadaten": "FMA, Michael Defferrard, Kirell Benzi, Pierre Vandergheynst und Xavier Bresson. https://github.com/mdeff/fma . Lizenz und Namensnennung je unverändertem MP3 aus raw_tracks.csv in https://os.unil.cloud.switch.ch/fma/fma_metadata.zip ."
+      },
+      "aufteilung": "Drei vorab reservierte andere Künstler und Aufnahmen. Feste Reihenfolge 003941, 003853, 007481. Garage, Folk und Hip-Hop. Nach Festlegung des Kandidaten einmal mit beiden Runnern ausgewertet. Globale Tonika und Modus müssen exakt übereinstimmen, enharmonische Schreibweisen sind gleichwertig, Enthaltung zählt als Fehler.",
+      "aufruf": "python holdout_once.py <Kandidat>/keybench.exe 4462244a6e56fe00a8ca0eb36227afcdddc36bd9791ba58e1b6236887870ed84 <neues-Ausgabeverzeichnis> ; das Skript prüft die Binär- und Labeldateihashes, lädt nur die drei Mitglieder per begrenztem HTTP 206 mit Header-, CRC32- und Längenprüfung, schreibt blind-results.json und deckt danach die Referenzen auf.",
+      "holdout_runner_sha256": "c7f2ee01847c06cba5a580114341bf3ac02d42b5156a571c25e789e0e38d3dbb",
+      "blind_results_sha256": "43d84a3f875ac97a33b694574e2885eefa22a1409d3b69b4bae58f29c28073fd",
+      "baseline_exe_sha256": "82b92c39dada87090e8ec53603e20c455f15038e7c0711c2118bd5c762a3e7b5",
+      "kandidat_exe_sha256": "4462244a6e56fe00a8ca0eb36227afcdddc36bd9791ba58e1b6236887870ed84",
+      "kandidat_quellen_sha256_dateibytes": {
+        "audio_analyzer/phrase_spectrum.rs": "a7d883356e869fad23a5c8729466442586db4430a0d3049aef1280e5d2a29615",
+        "audio_analyzer/track_energy.rs": "182ce4c654a5eb5387eee49deb2380b3cf12d17bcb729865db41b5a5b1b42b6a",
+        "audio_analyzer.rs": "c226584640624c94e03fd1cd2440d8a95a677a701200f99cfa4f77a4c25850fa",
+        "cancellation.rs": "006468a9d00618fb02f7a7a7034817dfaabf62359b78b67b06d0ff0424ddbbbd",
+        "main.rs": "92a4bba91ca8fcd709f6690cb8a765d8eb59ccf677c88b68ceefb88c892a2001",
+        "media_input.rs": "a77f2a6b03b3e9d9f452482697166ece2ca5b4d57a3ac4474e702b7675b0196a",
+        "opus_audio.rs": "8ef44162ae72c9bca764c158d562f40c9c74457769e15cd6d8452cc4c63f969b",
+        "spectrum.rs": "adb5c4a58e5808b66380594bb7f04e8a92026a773ded95f7e950eec333728614"
+      },
+      "holdout": [
+        {
+          "fma_id": "003941",
+          "interpret": "Miss Chain and the Broken Heels",
+          "titel": "My Gang",
+          "track_url": "http://freemusicarchive.org/music/Miss_Chain_and_the_Broken_Heels/Live_at_WFMU_on_Joe_Belocks_Show_8142008/20090227123958144",
+          "lizenz": "http://creativecommons.org/licenses/by/4.0/",
+          "datei": {
+            "sha256": "65b932eeef5b02954f55acba3d88284e982692bf4f38c27d939d051e9325a0b7",
+            "crc32": "39f75331",
+            "bytes": 3086648
+          },
+          "soll": "12B",
+          "referenz": "E Major",
+          "vorher": "12B",
+          "nachher": "12B",
+          "dekodiert_ms": 96391,
+          "laufzeit_vorher_ms": 489,
+          "laufzeit_nachher_ms": 456
+        },
+        {
+          "fma_id": "003853",
+          "interpret": "Loch Lomond",
+          "titel": "Witchy",
+          "track_url": "",
+          "lizenz": "http://creativecommons.org/licenses/by/4.0/",
+          "datei": {
+            "sha256": "2bff11b90921d2b2594eb7a7dc0f95b20c6128963b011cbd9ca0c253c598d9fa",
+            "crc32": "540dd673",
+            "bytes": 4403357
+          },
+          "soll": "10B",
+          "referenz": "D Major",
+          "vorher": "11B",
+          "nachher": "11B",
+          "dekodiert_ms": 275069,
+          "laufzeit_vorher_ms": 1419,
+          "laufzeit_nachher_ms": 1236
+        },
+        {
+          "fma_id": "007481",
+          "interpret": "BrokeMC",
+          "titel": "Seeing You Out",
+          "track_url": "http://freemusicarchive.org/music/BrokeMC/Seeing_Things/Seeing_You_Out",
+          "lizenz": "http://creativecommons.org/licenses/by/3.0/us/",
+          "datei": {
+            "sha256": "0156101314caf979a95ef0e963408a8a8e5124a04aa97913732304fc4a2b07f2",
+            "crc32": "26cf2a61",
+            "bytes": 1987491
+          },
+          "soll": "2A",
+          "referenz": "D# minor",
+          "vorher": "",
+          "nachher": "3A",
+          "dekodiert_ms": 124081,
+          "laufzeit_vorher_ms": 623,
+          "laufzeit_nachher_ms": 938
+        }
+      ],
+      "holdout_ergebnis": "Exakt korrekt vorher 1/3 und nachher 1/3; unbekannt vorher 1/3 und nachher 0/3; ausdrücklich falsche Meldungen vorher 1/3 und nachher 2/3. Bei 007481 wurde eine Enthaltung zu einer falschen Tonart. Alle Dekodierungen ohne Korruptionsmarkierung. Zeiten sind je ein lokaler Einzelwert.",
+      "diagnose_wiederholung": {
+        "fma_ids": [
+          "003863",
+          "003956",
+          "005153"
+        ],
+        "soll": [
+          "4A",
+          "10A",
+          "5B"
+        ],
+        "vorher": [
+          "10B",
+          "11A",
+          "12B"
+        ],
+        "nachher": [
+          "9A",
+          "1B",
+          "11B"
+        ],
+        "nachher_laufzeit_ms": [
+          993,
+          653,
+          759
+        ],
+        "exakte_treffer": "0/3 vor und nach der Änderung, dieselben Quelldateien wie im früheren Diagnosebericht."
+      },
+      "signalregression": "Acht stärkste lokale Spektralspitzen müssen zusammen mindestens 27 % der Leistung im Frequenzband tragen. Breitbandige Impulsfolgen liefern beim Kandidaten keine Tonart bei 4, 22,05, 44,1, 48 und 96 kHz. Leise C-Dur-Kadenz I–IV–V–I und a-Moll-Kadenz i–iv–V–i ergeben bei 44,1 kHz 8B bzw. 8A. Tests audio_analyzer::tests::global_chroma_rejects_broadband_impulses_across_rates und audio_analyzer::tests::global_chroma_preserves_quiet_major_and_minor_cadences.",
+      "grenze": "Das Unterdrücken einer falschen Tonart bei synthetischen Impulsen und die beiden Kadenztests belegen keine Verbesserung der Genauigkeit auf Musik. Die repräsentative, genrestratifizierte Gesamtprüfung für SC-001 steht aus. Die 27 % sind ein spektraler Eingangsfilter; eine numerische Konfidenz der ausgegebenen Tonart für SC-003 wird weiterhin nicht geliefert.",
+      "signaltest_lauf": {
+        "kommando_powershell": "& ./target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe global_chroma_ --nocapture",
+        "testprogramm_sha256": "2ae929b0ffc55e27a7e9c92a2b037633ba43b7933886cb1f45776d0123b0adaf",
+        "ergebnis": "2 bestanden, 0 fehlgeschlagen, 759 herausgefiltert, 0,08 s."
+      },
+      "abschlusspruefung": {
+        "datum": "2026-12-11",
+        "umgebung": "Windows, SLINT_EMIT_DEBUG_INFO=1",
+        "workspace": "cargo test --jobs 1 --workspace --locked -- --test-threads=1",
+        "bestanden": 2718,
+        "fehlgeschlagen": 0,
+        "ignoriert": 34,
+        "clippy": "cargo clippy --jobs 1 --workspace --locked --all-targets -- -D warnings",
+        "clippy_exitcode": 0,
+        "wiederholung": "Der erste Workspace-Lauf meldete Windows-Zugriffsfehler 5 in CrashStore::set_status bei der Startup-Konsentprüfung. Der unveränderte Test bestand elf direkte Wiederholungen und den anschließenden vollständigen Lauf."
+      }
     }
   },
   "g01_spec24_crate_vorschau": {

@@ -1,4 +1,5 @@
 mod phrase_spectrum;
+use crate::local_harmony::{peak_chroma, KEY_PEAK_CONCENTRATION};
 use phrase_spectrum::PhraseSpectrum;
 
 use ebur128::{EbuR128, Mode};
@@ -41,9 +42,6 @@ const MIN_ANALYSIS_SECONDS: f64 = 8.0;
 /// FFT-Größe und Schrittweite der Chroma-Analyse (bei 44,1 kHz: ca. 2,7 Hz pro Bin).
 const CHROMA_FFT_SIZE: usize = 16384;
 const CHROMA_HOP: usize = 8192;
-/// Frequenzbereich, der in die Chroma-Berechnung einfließt.
-const CHROMA_MIN_HZ: f64 = 100.0;
-const CHROMA_MAX_HZ: f64 = 3500.0;
 /// Frames unterhalb dieses RMS-Pegels (ca. -60 dBFS) gelten als Stille und werden übersprungen.
 const CHROMA_SILENCE_RMS: f32 = 1e-3;
 /// Mindest-Korrelation, ab der ein Key akzeptiert wird.
@@ -169,8 +167,10 @@ impl EnvelopeBuilder {
 struct ChromaBuilder {
     fft: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
-    /// Tonhöhenklasse je FFT-Bin (None = außerhalb des Frequenzbereichs).
-    bin_pitch_class: Vec<Option<usize>>,
+    hz_per_bin: f32,
+    data: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    power: Vec<f32>,
     buffer: Vec<f32>,
     chroma: [f64; 12],
     phrases: PhraseSpectrum,
@@ -188,23 +188,13 @@ impl ChromaBuilder {
             })
             .collect();
 
-        let bin_hz = sample_rate as f64 / CHROMA_FFT_SIZE as f64;
-        let bin_pitch_class = (0..CHROMA_FFT_SIZE / 2)
-            .map(|k| {
-                let f = k as f64 * bin_hz;
-                if !(CHROMA_MIN_HZ..=CHROMA_MAX_HZ).contains(&f) {
-                    return None;
-                }
-                // MIDI-Note 69 = A4 = 440 Hz; Tonhöhenklasse = MIDI mod 12 (C = 0).
-                let midi = 69.0 + 12.0 * (f / 440.0).log2();
-                Some((midi.round() as i64).rem_euclid(12) as usize)
-            })
-            .collect();
-
         Self {
+            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
+            data: vec![Complex::default(); CHROMA_FFT_SIZE],
+            power: vec![0.; CHROMA_FFT_SIZE / 2 + 1],
+            hz_per_bin: sample_rate as f32 / CHROMA_FFT_SIZE as f32,
             fft,
             window,
-            bin_pitch_class,
             buffer: Vec::with_capacity(CHROMA_FFT_SIZE + CHROMA_HOP),
             chroma: [0.0; 12],
             phrases: PhraseSpectrum::new(sample_rate),
@@ -228,27 +218,18 @@ impl ChromaBuilder {
             return;
         }
 
-        let mut data: Vec<Complex<f32>> = block
-            .iter()
-            .zip(&self.window)
-            .map(|(&s, &w)| Complex::new(s * w, 0.0))
-            .collect();
-        self.fft.process(&mut data);
-        self.phrases.push(Some(&data));
-
-        // Wurzel-komprimierte Magnituden: verhindert, dass einzelne laute Bass-Peaks dominieren.
-        let mut frame = [0.0_f64; 12];
-        for (k, pc) in self.bin_pitch_class.iter().enumerate() {
-            if let Some(pc) = pc {
-                frame[*pc] += (data[k].norm() as f64).sqrt();
-            }
+        for ((bin, sample), weight) in self.data.iter_mut().zip(block).zip(&self.window) {
+            *bin = Complex::new(sample * weight, 0.);
         }
-
-        // Pro Frame normalisieren, damit laute Passagen nicht überproportional zählen.
-        let total: f64 = frame.iter().sum();
-        if total > 0.0 {
-            for (chroma, frame) in self.chroma.iter_mut().zip(frame) {
-                *chroma += frame / total;
+        self.fft
+            .process_with_scratch(&mut self.data, &mut self.scratch);
+        for (power, bin) in self.power.iter_mut().zip(&self.data) {
+            *power = bin.norm_sqr();
+        }
+        self.phrases.push(Some(&self.power));
+        if let Some(frame) = peak_chroma(&self.power, self.hz_per_bin, KEY_PEAK_CONCENTRATION) {
+            for (sum, pitch) in self.chroma.iter_mut().zip(frame) {
+                *sum += f64::from(pitch);
             }
         }
     }
@@ -1095,6 +1076,47 @@ mod tests {
     #[test]
     fn flat_chroma_has_no_key() {
         assert!(estimate_key(&[1.0; 12]).is_none());
+    }
+
+    #[test]
+    fn global_chroma_rejects_broadband_impulses_across_rates() {
+        for rate in [4_000, 22_050, 44_100, 48_000, 96_000] {
+            let mut builder = ChromaBuilder::new(rate);
+            for i in 0..4 * CHROMA_FFT_SIZE {
+                builder.push_frame(if i % CHROMA_FFT_SIZE == CHROMA_HOP / 2 {
+                    1.
+                } else {
+                    0.
+                });
+            }
+            assert_eq!(estimate_key(&builder.chroma), None, "{rate} Hz");
+        }
+    }
+
+    #[test]
+    fn global_chroma_preserves_quiet_major_and_minor_cadences() {
+        let rate = 44_100;
+        // I–IV–V–I and i–iv–V–i, with a softer third and a second harmonic.
+        for (root, third, sub_third, key) in [(60, 4, 4, "8B"), (57, 3, 3, "8A")] {
+            let mut builder = ChromaBuilder::new(rate);
+            for (step, middle, beats) in
+                [(0, third, 2), (5, sub_third, 1), (7, 4, 1), (0, third, 2)]
+            {
+                let hz = [0, middle, 7].map(|interval| {
+                    440. * 2_f64.powf(f64::from(root + step + interval - 69) / 12.)
+                });
+                for n in 0..beats * CHROMA_FFT_SIZE {
+                    let phase = std::f64::consts::TAU * n as f64 / f64::from(rate);
+                    let sample: f64 = hz
+                        .iter()
+                        .zip([1., 0.55, 0.8])
+                        .map(|(f, gain)| gain * ((phase * f).sin() + 0.15 * (2. * phase * f).sin()))
+                        .sum();
+                    builder.push_frame((0.006 * sample) as f32);
+                }
+            }
+            assert_eq!(estimate_key(&builder.chroma).as_deref(), Some(key));
+        }
     }
 
     #[test]

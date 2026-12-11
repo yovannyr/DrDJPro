@@ -4,6 +4,8 @@ use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use std::sync::Arc;
 
 pub(super) type Chroma = [f32; 12];
+/// Fraction of in-band power required in the eight strongest local peaks for key analysis.
+pub(crate) const KEY_PEAK_CONCENTRATION: f32 = 0.27;
 
 /// The two real channel signals share one complex FFT. Summing the mirrored bin powers
 /// recovers both channels' spectral energy, including opposite-phase stereo.
@@ -92,7 +94,11 @@ impl Spectrum {
         for (i, energy) in self.power.iter_mut().enumerate().skip(1) {
             *energy = self.data[i].norm_sqr() + self.data[n - i].norm_sqr();
         }
-        if let Some(chroma) = peak_chroma(&self.power, self.rate as f32 / n as f32, 0.27) {
+        if let Some(chroma) = peak_chroma(
+            &self.power,
+            self.rate as f32 / n as f32,
+            KEY_PEAK_CONCENTRATION,
+        ) {
             for (sum, pitch) in self.chroma.iter_mut().zip(chroma) {
                 *sum += pitch * count as f32;
             }
@@ -130,8 +136,14 @@ pub(crate) fn peak_chroma(
     hz_per_bin: f32,
     minimum_concentration: f32,
 ) -> Option<[f32; 12]> {
-    let first = (65. / hz_per_bin).ceil() as usize;
-    let last = (2500. / hz_per_bin).floor() as usize;
+    if !hz_per_bin.is_finite() || hz_per_bin <= 0. || power.len() < 3 {
+        return None;
+    }
+    let first = ((65. / hz_per_bin).ceil() as usize).max(1);
+    let last = ((2500. / hz_per_bin).floor() as usize).min(power.len() - 2);
+    if first > last {
+        return None;
+    }
     let total = power[first..=last].iter().sum::<f32>();
     let mut peaks = [(0.0, 0); 8];
     for i in first..=last {
