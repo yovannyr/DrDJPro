@@ -1,0 +1,24 @@
+import { DjTheme } from "theme.slint";
+
+export enum KeyRating { unknown, perfect, good, fair, poor }
+export struct KeyRelationView { rating: KeyRating, up: int, down: int }
+
+export component KeyRelationLabel inherits Text {
+    in property <KeyRelationView> relation;
+    in property <string> prefix;
+    in property <bool> stacked;
+    private property <string> grade: relation.rating == KeyRating.perfect ? @tr("Perfect")
+        : relation.rating == KeyRating.good ? @tr("Good")
+        : relation.rating == KeyRating.fair ? @tr("Fair")
+        : relation.rating == KeyRating.poor ? @tr("Poor") : @tr("Key unknown");
+    text: prefix + " · " + grade + (relation.rating == KeyRating.unknown ? ""
+        : (stacked ? "\n" : " · ") + @tr("↑{} / ↓{} semitones", relation.up, relation.down));
+    color: relation.rating == KeyRating.perfect ? DjTheme.play-green
+        : relation.rating == KeyRating.good ? DjTheme.focus-border
+        : relation.rating == KeyRating.fair ? DjTheme.warning
+        : relation.rating == KeyRating.poor ? DjTheme.error : DjTheme.text-secondary;
+    accessible-role: text;
+    accessible-description: self.text;
+    vertical-alignment: center;
+    overflow: elide;
+}

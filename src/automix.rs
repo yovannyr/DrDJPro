@@ -655,6 +655,9 @@ fn parse_cam(key: &str) -> Option<(u8, char)> {
         let number = key.strip_suffix('B')?;
         (number, 'B')
     };
+    if number.starts_with('0') || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let number = number.parse::<u8>().ok()?;
     (1..=12).contains(&number).then_some((number, side))
 }
@@ -920,6 +923,7 @@ mod tests {
 
     #[test]
     fn key_compatibility() {
+        assert_eq!(parse_cam("+1A"), None);
         assert!(is_key_compatible("8A", "8A"));
         assert!(is_key_compatible("8A", "9A"));
         assert!(is_key_compatible("8A", "7A"));

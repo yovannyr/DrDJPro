@@ -1,3 +1,4 @@
+import { KeyRelationLabel, KeyRelationView } from "key-relation.slint";
 import { MessageText } from "message-text.slint";
 import { CheckBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
@@ -10,6 +11,8 @@ export global PlanningDialog {
     in property <string> status;
     callback set-anchor();
     in property <string> pair-result;
+    in property <KeyRelationView> pair-key-relation;
+    in property <bool> pair-finished;
     callback compare-pair();
     in property <[string]> playlist-rows;
     in property <string> playlist-status;
@@ -132,6 +135,7 @@ export component PlanningPanel inherits Rectangle {
                 clicked => { PlanningDialog.search-variants(limit.value, seed.text); }
             }
         }
+        if root.bridges && PlanningDialog.pair-finished : KeyRelationLabel { prefix: "A → C"; relation: PlanningDialog.pair-key-relation; accessible-label: @tr("Planned key compatibility"); }
         if root.bridges : HorizontalLayout {
             spacing: 6px;
             Button { text: @tr("Compare A and C"); clicked => { PlanningDialog.compare-pair(); } }

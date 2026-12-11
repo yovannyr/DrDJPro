@@ -77,6 +77,23 @@ fn modal_catalog_pair_compares_selected_tracks_and_reports_missing_components() 
     choose(0, false);
     choose(1, true);
     let full = compare();
+    assert!(panel.get_pair_finished());
+    assert_eq!(
+        panel.get_pair_key_relation().rating,
+        crate::KeyRating::Perfect
+    );
+    assert_eq!(panel.get_pair_key_relation().up, 0);
+    let planned_label = || {
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+            &ui,
+            "Planned key compatibility",
+        )
+        .next()
+        .unwrap()
+        .accessible_description()
+        .unwrap()
+    };
+    assert!(planned_label().contains("Perfect"));
     for expected in [
         "100% (4/4)",
         "BPM 100%",
@@ -88,7 +105,130 @@ fn modal_catalog_pair_compares_selected_tracks_and_reports_missing_components() 
     }
     choose(2, true);
     assert!(panel.get_pair_result().is_empty());
+    assert!(!panel.get_pair_finished());
     let partial = compare();
+    assert_eq!(
+        panel.get_pair_key_relation().rating,
+        crate::KeyRating::Unknown
+    );
+    assert!(planned_label().contains("Key unknown"));
     assert!(partial.contains("Genre unavailable"), "{partial}");
     assert!(!partial.contains("(4/4)"), "{partial}");
+}
+
+#[test]
+fn live_deck_key_relation_follows_loaded_tracks_labels_and_layout() {
+    use crate::{
+        audio_analyzer::AudioAnalyzer, track_metadata::MusicLabels, KeyRating, LayoutMode,
+    };
+    use i_slint_backend_testing::ElementHandle;
+    i_slint_backend_testing::init_no_event_loop();
+    let db = tempfile::tempdir().unwrap();
+    let files = [wav_file(200, 4096), wav_file(300, 4096)];
+    let paths = files.each_ref().map(|f| f.path().canonicalize().unwrap());
+    let ui = AppWindow::new().unwrap();
+    ui.window().set_size(slint::LogicalSize::new(850., 860.));
+    ui.show().unwrap();
+    let (mixer, _sink) = rodio::mixer::mixer(2, 48_000);
+    let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+    let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+    c.restore_library(Ok(db.path().join("live-keys.sqlite")), paths.to_vec());
+    finish_storage(&c);
+    finish_import(&c);
+    finish_storage(&c);
+    let ids = paths
+        .each_ref()
+        .map(|p| c.library.borrow().track_id_for_path(p).unwrap());
+    let set_label = |index: usize, key: &str| {
+        c.library
+            .borrow_mut()
+            .set_music_labels(ids[index], MusicLabels::parse(key, "").unwrap())
+            .unwrap();
+    };
+    let mut analysis = AudioAnalyzer::analyze_file(&paths[1]).unwrap();
+    analysis.musical_key = "2B".into();
+    c.library
+        .borrow_mut()
+        .set_analysis(ids[1], &paths[1], analysis.clone())
+        .unwrap();
+    set_label(0, "8B");
+    engine.load_a(&paths[0]).unwrap();
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Unknown);
+    engine.load_b(&paths[1]).unwrap();
+    c.refresh();
+    assert_eq!(ui.get_right_musical_key(), "2B");
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Fair);
+    assert_eq!(ui.get_deck_key_relation().up, 6);
+    set_label(1, "9B");
+    c.refresh();
+    let current = ui.get_deck_key_relation();
+    assert_eq!(ui.get_right_musical_key(), "9B");
+    assert_eq!(
+        (current.rating, current.up, current.down),
+        (KeyRating::Perfect, 7, 5)
+    );
+    for layout in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+    ] {
+        ui.set_view_mode(layout);
+        for width in [850., 1050., 1280.] {
+            ui.window().set_size(slint::LogicalSize::new(width, 860.));
+            slint::platform::update_timers_and_animations();
+            let el = ElementHandle::find_by_accessible_label(&ui, "Deck key compatibility")
+                .next()
+                .unwrap();
+            assert!(el.accessible_description().unwrap().contains("Perfect"));
+            let menu = ElementHandle::find_by_element_id(&ui, "AppWindow::menu-bar")
+                .next()
+                .unwrap();
+            let quantize = ElementHandle::find_by_accessible_label(&ui, "Global Quantize")
+                .next()
+                .unwrap();
+            let visible = |e: &ElementHandle| {
+                e.size().width > 0.
+                    && e.absolute_position().x >= 0.
+                    && e.absolute_position().x + e.size().width <= width + 1.
+            };
+            assert!(
+                visible(&el) && visible(&quantize) && visible(&menu),
+                "header at {width}px"
+            );
+            assert!(el.size().width >= 136. && el.size().height >= 32.);
+            assert!(el.accessible_description().unwrap().contains("\n↑7 / ↓5"));
+            assert!(
+                menu.absolute_position().x + menu.size().width <= el.absolute_position().x + 1.
+            );
+            assert!(
+                el.absolute_position().x + el.size().width <= quantize.absolute_position().x + 1.
+            );
+            let middle = el.absolute_position().y + el.size().height / 2.;
+            for neighbor in [&menu, &quantize] {
+                assert!((neighbor.absolute_position().y
+                    ..=neighbor.absolute_position().y + neighbor.size().height)
+                    .contains(&middle));
+            }
+        }
+    }
+    set_label(1, "");
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Fair);
+    analysis.is_corrupt = true;
+    c.library
+        .borrow_mut()
+        .set_analysis(ids[1], &paths[1], analysis)
+        .unwrap();
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Unknown);
+    set_label(1, "10B");
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Good);
+    set_label(1, "3B");
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Poor);
+    engine.eject(DeckId::A);
+    c.refresh();
+    assert_eq!(ui.get_deck_key_relation().rating, KeyRating::Unknown);
 }

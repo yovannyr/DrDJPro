@@ -29,11 +29,71 @@ pub struct CamelotKey {
     pub mode: KeyMode,
 }
 
+/// Four compatibility classes specified by FR-009.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HarmonicRating {
+    Perfect,
+    Good,
+    Fair,
+    Poor,
+}
+
+/// Directed pitch interval and undirected distance on the Camelot wheel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyRelation {
+    /// FR-009 relationship class.
+    pub rating: HarmonicRating,
+    /// Number of steps along the shorter route around the 12-position wheel.
+    pub wheel_distance: u8,
+    /// Chromatic interval upwards from the first tonic to the second, modulo 12.
+    pub semitones_up: u8,
+}
+
+impl KeyRelation {
+    /// Chromatic interval downwards between the same tonics, modulo 12.
+    pub fn semitones_down(self) -> u8 {
+        (12 - self.semitones_up % 12) % 12
+    }
+}
+
 impl CamelotKey {
+    /// Chromatic pitch class, with C = 0. 8B is C major; 8A is A minor.
+    pub fn tonic(self) -> Option<u8> {
+        (1..=12).contains(&self.number).then(|| {
+            let minor_offset = if self.mode == KeyMode::Minor { 3 } else { 0 };
+            ((i16::from(self.number) - 8) * 7 - minor_offset).rem_euclid(12) as u8
+        })
+    }
+
+    /// FR-009: wheel steps require the same mode; the chromatic tritone is Fair.
+    /// This follows the formal requirement where Story 3 instead describes a Poor tritone.
+    pub fn relationship_to(self, other: Self) -> Option<KeyRelation> {
+        let semitones_up = (other.tonic()? + 12 - self.tonic()?) % 12;
+        let delta = self.number.abs_diff(other.number);
+        let wheel_distance = delta.min(12 - delta);
+        let same_mode = self.mode == other.mode;
+        let rating = match (wheel_distance, same_mode) {
+            (0, _) | (1, true) => HarmonicRating::Perfect,
+            (2, true) => HarmonicRating::Good,
+            (3, true) => HarmonicRating::Fair,
+            _ if semitones_up == 6 => HarmonicRating::Fair,
+            _ => HarmonicRating::Poor,
+        };
+        Some(KeyRelation {
+            rating,
+            wheel_distance,
+            semitones_up,
+        })
+    }
+
     /// Parse a Camelot key string.
     pub fn parse(key: &str) -> Option<Self> {
         let (number, suffix) = key.split_at_checked(key.len().checked_sub(1)?)?;
-        if number.is_empty() || number.len() > 2 || number.starts_with('0') {
+        if number.is_empty()
+            || number.len() > 2
+            || number.starts_with('0')
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let num = number.parse::<u8>().ok()?;
@@ -453,6 +513,7 @@ mod tests {
 
     #[test]
     fn parse_camelot_key() {
+        assert_eq!(CamelotKey::parse("+1A"), None);
         assert_eq!(
             CamelotKey::parse("8A"),
             Some(CamelotKey {

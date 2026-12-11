@@ -9026,6 +9026,7 @@ impl AudioController {
         ui.set_right_can_match_tempo(self.tempo_match_target(DeckId::B).is_ok());
         ui.set_left_busy(!self.can_control_deck(DeckId::A));
         ui.set_right_busy(!self.can_control_deck(DeckId::B));
+        let mut deck_keys = [None; 2];
         for id in [DeckId::A, DeckId::B] {
             let s = self.engine.borrow().snapshot(id);
             let index = Self::grid_index(id);
@@ -9040,16 +9041,13 @@ impl AudioController {
                                 && !track.metadata.title.is_empty())
                             .then(|| track.metadata.title.clone()),
                             track.metadata.artist.clone(),
-                            track
-                                .metadata
-                                .analysis
-                                .as_ref()
-                                .map_or_else(String::new, |analysis| analysis.musical_key.clone()),
+                            track.effective_key(),
                         )
                     })
             });
-            let (imported_title, artist, musical_key) =
-                metadata.unwrap_or_else(|| (None, String::new(), String::new()));
+            let (imported_title, artist, musical_key) = metadata.unwrap_or_default();
+            deck_keys[index] = musical_key;
+            let musical_key = musical_key.map(|key| key.to_string()).unwrap_or_default();
             self.refresh_section_jump(&ui, id, &s);
             let title = imported_title.as_deref().unwrap_or(&s.title);
             let desired = s.detail.as_ref().map_or(s.requested_speed, |source| {
@@ -9610,8 +9608,13 @@ impl AudioController {
                 }
             }
         }
+        let relation = crate::KeyRelationView::between_keys(deck_keys[0], deck_keys[1]);
+        if ui.get_deck_key_relation() != relation {
+            ui.set_deck_key_relation(relation);
+        }
     }
 }
+
 fn color_model(colors: &[crate::waveform_color::Rgb]) -> ModelRc<slint::Color> {
     let colors: Vec<_> = colors
         .iter()

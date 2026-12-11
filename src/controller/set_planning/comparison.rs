@@ -5,6 +5,7 @@ impl State {
     pub(super) fn clear_comparison(&mut self) {
         self.comparison.cancel();
         if let Some(session) = &self.session {
+            session.view.planning_dialog().set_pair_finished(false);
             session
                 .view
                 .planning_dialog()
@@ -37,6 +38,7 @@ impl AudioController {
             panel.set_pair_result("Choose two different tracks.".into());
             return;
         }
+        panel.set_pair_key_relation(crate::KeyRelationView::between_keys(a.key, b.key));
         let library = self.library.borrow();
         let snapshot = |pin: &PlanningTrack| {
             let track = library
@@ -83,7 +85,7 @@ impl AudioController {
                 ""
             };
             Ok(format!(
-                "Compatibility {} ({known}/4) · BPM {} · Key {} · Energy {} · Genre {}{limit}",
+                "Compatibility {} ({known}/4) · BPM {} · Auto-Mix Key {} · Energy {} · Genre {}{limit}",
                 percent(scores.overall),
                 percent(scores.bpm),
                 percent(scores.key),

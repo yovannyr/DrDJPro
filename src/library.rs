@@ -442,6 +442,13 @@ impl SearchIndex {
 }
 
 impl Track {
+    pub(crate) fn effective_key(&self) -> Option<drdjpro_ui_spike::analysis::keys::CamelotKey> {
+        self.metadata.music_labels.key().or_else(|| {
+            let analysis = self.metadata.analysis.as_ref().filter(|a| !a.is_corrupt)?;
+            drdjpro_ui_spike::analysis::keys::CamelotKey::parse(&analysis.musical_key)
+        })
+    }
+
     pub(crate) fn estimated_energy(&self) -> Option<u8> {
         self.metadata
             .analysis

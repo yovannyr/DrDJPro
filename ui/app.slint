@@ -1,3 +1,5 @@
+import { KeyRelationLabel, KeyRelationView } from "key-relation.slint";
+export { KeyRating, KeyRelationView } from "key-relation.slint";
 import { DialogLayer, DialogPage } from "dialog-layer.slint";
 export { DialogPage } from "dialog-layer.slint";
 export { MessageText, LocalizedDetail } from "message-text.slint";
@@ -587,6 +589,7 @@ export component AppWindow inherits Window {
     in property <string> right-title: @tr("DEMO TRACK");
     in property <string> left-artist;
     in property <string> right-artist;
+    in property <KeyRelationView> deck-key-relation;
     in property <string> left-musical-key;
     in property <string> right-musical-key;
     in property <image> left-cover-image;
@@ -1200,7 +1203,12 @@ export component AppWindow inherits Window {
                 opening => { root.release-active-hot-cue-key(); }
                 activate(action) => { root.menu-dispatch(action); }
             }
-            Rectangle { horizontal-stretch: 1; }
+            KeyRelationLabel {
+                horizontal-stretch: 1; min-width: 136px; height: 32px;
+                stacked: true; font-size: 11px; horizontal-alignment: center;
+                prefix: "A → B"; relation: root.deck-key-relation;
+                accessible-label: @tr("Deck key compatibility");
+            }
             CheckBox { text: @tr("QUANTIZE"); accessible-label: @tr("Global Quantize"); accessible-description: @tr("Enable selected cue and auto-loop quantization on both decks; disabling cancels queued cue triggers and retains deck preferences"); checked <=> root.quantize-enabled; enabled: root.quantize-preferences-ready; toggled => { root.quantize-mode-changed(); } }
         }
         if root.audio-startup-warning != "" : Rectangle {

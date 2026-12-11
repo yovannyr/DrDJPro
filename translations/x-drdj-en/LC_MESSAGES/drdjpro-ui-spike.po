@@ -4217,3 +4217,27 @@ msgstr "Performance"
 
 msgid "C/D read-only placeholders"
 msgstr "C/D read-only placeholders"
+
+msgid "Perfect"
+msgstr "Perfect"
+
+msgid "Good"
+msgstr "Good"
+
+msgid "Fair"
+msgstr "Fair"
+
+msgid "Poor"
+msgstr "Poor"
+
+msgid "↑{} / ↓{} semitones"
+msgstr "↑{} / ↓{} semitones"
+
+msgid "Deck key compatibility"
+msgstr "Deck key compatibility"
+
+msgid "Planned key compatibility"
+msgstr "Planned key compatibility"
+
+msgid "Compare A and C"
+msgstr "Compare A and C"

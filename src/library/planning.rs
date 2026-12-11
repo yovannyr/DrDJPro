@@ -23,11 +23,7 @@ pub(super) struct PlanningData {
 impl PlanningData {
     pub(super) fn from_track(track: &Track) -> Self {
         let analysis = track.metadata.analysis.as_ref().filter(|a| !a.is_corrupt);
-        let key = track
-            .metadata
-            .music_labels
-            .key()
-            .or_else(|| analysis.and_then(|a| CamelotKey::parse(&a.musical_key)));
+        let key = track.effective_key();
         let bpm = track
             .grid
             .as_ref()

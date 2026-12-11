@@ -1,6 +1,30 @@
 //! Shared production UI contract for the desktop executable and integration tests.
 //! Startup, controllers and audio composition remain in the executable.
 slint::include_modules!();
+
+impl KeyRelationView {
+    /// Construct the class and directed intervals shared by the live decks and set planning.
+    pub fn between_keys(
+        a: Option<crate::analysis::keys::CamelotKey>,
+        b: Option<crate::analysis::keys::CamelotKey>,
+    ) -> crate::KeyRelationView {
+        use crate::analysis::keys::HarmonicRating;
+        let Some(relation) = a.zip(b).and_then(|(a, b)| a.relationship_to(b)) else {
+            return Default::default();
+        };
+        crate::KeyRelationView {
+            rating: match relation.rating {
+                HarmonicRating::Perfect => crate::KeyRating::Perfect,
+                HarmonicRating::Good => crate::KeyRating::Good,
+                HarmonicRating::Fair => crate::KeyRating::Fair,
+                HarmonicRating::Poor => crate::KeyRating::Poor,
+            },
+            up: i32::from(relation.semitones_up),
+            down: i32::from(relation.semitones_down()),
+        }
+    }
+}
+
 mod ai_oauth;
 pub mod ai_registry;
 pub mod ai_router;
@@ -47,8 +71,8 @@ pub mod analysis {
     /// Camelot keys, compatibility and user corrections shared by analysis clients.
     pub mod keys {
         pub use crate::harmonie_wheel::{
-            CamelotKey, HarmonieWheel, KeyAnalysis, KeyCompatibility, KeyCompatibilityResult,
-            KeyMode,
+            CamelotKey, HarmonicRating, HarmonieWheel, KeyAnalysis, KeyCompatibility,
+            KeyCompatibilityResult, KeyMode, KeyRelation,
         };
     }
     /// Per-track confidence, analysis history and manual override ownership.

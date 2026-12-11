@@ -4217,3 +4217,27 @@ msgstr "Performance"
 
 msgid "C/D read-only placeholders"
 msgstr "C/D nur als Platzhalter, schreibgeschützt"
+
+msgid "Perfect"
+msgstr "Perfekt"
+
+msgid "Good"
+msgstr "Gut"
+
+msgid "Fair"
+msgstr "Mäßig"
+
+msgid "Poor"
+msgstr "Schlecht"
+
+msgid "↑{} / ↓{} semitones"
+msgstr "↑{} / ↓{} Halbtöne"
+
+msgid "Deck key compatibility"
+msgstr "Tonartkompatibilität der Decks"
+
+msgid "Planned key compatibility"
+msgstr "Tonartkompatibilität der geplanten Tracks"
+
+msgid "Compare A and C"
+msgstr "A und C vergleichen"

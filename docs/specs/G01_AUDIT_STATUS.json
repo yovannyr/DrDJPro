@@ -1168,18 +1168,18 @@
     {
       "spec": 6,
       "id": "FR-008",
-      "status": "offen",
-      "befund": "Live-Kompatibilitätsanzeige zwischen Deck-Tonarten nicht nachgewiesen.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Die gemeinsame Anzeige A → B folgt den geladenen Tracks, bestätigten Labels und gültigen Analysewerten. Laden, Labelwechsel, beschädigte Analyse und Auswerfen wurden im Slint-Testbackend geprüft. Die Layoutvermessung umfasst Classic und Modern.",
+      "nachweis": "examples/qualify_camelot.rs; src/controller/set_planning/comparison_tests.rs; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005/anzeigeklasse_danach",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P06a.3"
     },
     {
       "spec": 6,
       "id": "FR-009",
-      "status": "offen",
-      "befund": "Die geforderten vier Kompatibilitätsstufen sind nicht als vollständige Regelmatrix nachgewiesen; Regelkonflikte in [D1](G01_DECISIONS_AND_MEASUREMENT.md) klären.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Die vier angezeigten Klassen entsprechen bei 576/576 geordneten Paaren der formalen FR-009-Lesart: gleichmodige Wheel-Schritte und Tritonus Fair. Story 3, Szenario 4 fordert beim Tritonus Poor; diese abweichende Auslegung ergibt 528/576.",
+      "nachweis": "examples/qualify_camelot.rs; src/controller/set_planning/comparison_tests.rs; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005/anzeigeklasse_danach",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P06b.1"
     },
@@ -1195,9 +1195,9 @@
     {
       "spec": 6,
       "id": "FR-011",
-      "status": "offen",
-      "befund": "Anzeigen musikalischer Beziehungen sind nicht als Bedienfunktion nachgewiesen.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Deckanzeige und Paarvergleich zeigen die Klasse und die chromatischen Intervalle auf- und abwärts. Beide Intervallwerte entsprechen bei 576/576 Paaren der Referenz. Ausgeschriebene Beziehungsnamen wie reine Quinte oder relative Molltonart bleiben offen.",
+      "nachweis": "examples/qualify_camelot.rs; src/controller/set_planning/comparison_tests.rs; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005/anzeigeklasse_danach",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P06b.1"
     },
@@ -1259,17 +1259,17 @@
       "spec": 6,
       "id": "SC-001",
       "status": "offen",
-      "befund": "Vier synthetische Profile wurden korrekt zugeordnet. Die historische A06-Messung betrifft lokale Tonartsegmente. Für globale Tonarten auf Pop-, Elektronik- und Rockaufnahmen fehlt ein Korpuslauf.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_vorpruefung",
+      "befund": "Vier synthetische Profile korrekt, im ersten FMAK-Diagnoselauf 0/3 exakte globale Tonarten bei vollständigen CC-BY-Rockaufnahmen. Repräsentative genreübergreifende Validierung steht aus.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_vorpruefung; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
     {
       "spec": 6,
       "id": "SC-002",
-      "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "status": "teilweise",
+      "befund": "Historisches Windows-Release 0.1.0 (9acdd7f): drei globale Bibliotheksanalysen einer selbst erzeugten vierminütigen C-Dur-WAV lieferten 8B und lagen einschließlich Speicherung bei 2,809 bis 3,347 Sekunden. Der Vergleich im Debug-Test dauerte 28,79 Sekunden. Eine repräsentative Messreihe mit typischen Musiktiteln auf aktuellem Release steht aus.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung.sc002_release_vier_minuten",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -1277,8 +1277,8 @@
       "spec": 6,
       "id": "SC-003",
       "status": "offen",
-      "befund": "Spezifischer Mess-, Laufzeit-, Hardware- oder Nutzernachweis noch nicht als vollständig belegt.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md",
+      "befund": "Der reguläre globale Analysepfad liefert je Aufnahme eine Tonart, aber keinen numerischen Konfidenzwert. Der Anteil mit Konfidenz >70 % ist damit nicht auswertbar.",
+      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc001_sc003_fmak_rock_diagnose",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -1295,8 +1295,8 @@
       "spec": 6,
       "id": "SC-005",
       "status": "teilweise",
-      "befund": "Fünf einzelne Regelbeispiele des Harmonie-Rads bestanden. Der 95-%-Nachweis über eine unabhängige Referenzmatrix bleibt offen.",
-      "nachweis": "docs/specs/G01_SPEC06_KEY_AUDIT.md; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005",
+      "befund": "Das Messziel von mindestens 548/576 richtigen Klassen (95 %) wurde unter der formalen FR-009-Lesart erreicht: 576/576 richtige angezeigte Klassen. Die Gegenmessung für den widersprechenden Story-Tritonus ergibt 528/576. Die frühere 75-%-Obergrenze betrifft die damalige rein numerische Anzeige.",
+      "nachweis": "examples/qualify_camelot.rs; src/controller/set_planning/comparison_tests.rs; G01_AUDIT_STATUS.json#g01_spec06_tonart_teilpruefung/sc005/anzeigeklasse_danach",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q06"
     },
@@ -5935,6 +5935,21 @@
     "ergebnis": "Bestanden mit synthetisch kodiertem Stereosignal für Rückwärtslauf und Nadelsprung.",
     "offen": "Physische Vinyl-/CD-Timecodes, Audioeingang und Ausgangslatenz unter Last separat prüfen. Die Herkunftsangabe zur Software belegt keine Rechte an kommerziellen Tonträgern."
   },
+  "g02_d4_video": {
+    "spec": 8,
+    "anforderungen": [
+      "FR-001",
+      "SC-001",
+      "SC-008"
+    ],
+    "quellstand": "79378fe",
+    "quelle": "src/video_engine.rs",
+    "pruefdatum": "2026-12-10",
+    "kommando": "cargo test --locked --lib video_engine::tests::video_engine_playback_sequence -- --exact",
+    "eingabe": "Leere Datei test_video.mp4 in einem temporären Verzeichnis.",
+    "beobachtet": "Der Test erreicht Playing und Synced. VideoEngine::load setzt H.264, 1920 × 1080, 30 fps und 300 Sekunden als feste Metadaten. Für diesen Zustand wurde kein Videoframe dekodiert.",
+    "offen": "Produktiven Decoder und seine Distributionsbedingungen für MP4, WebM und MOV festlegen. Pro Container einen rechtmäßig verwendbaren Referenzclip mit bekanntem Codec und Bildinhalt dekodieren. Zeit bis zum ersten dargestellten Bild und 1080p-Durchsatz am vorgesehenen Gerät messen."
+  },
   "g02_d4_livestream": {
     "spec": 15,
     "anforderungen": [
@@ -6198,7 +6213,146 @@
       "kommando_powershell": "& ./target/debug/deps/drdjpro_ui_spike-7f4d2ec510c5e7e6.exe harmonie_wheel::tests::key_compatibility_ --nocapture",
       "referenzmethode": "Fünf im Domänentest festgelegte Schlüsselpaare und erwartete Ergebnisse für gleiche, benachbarte, relative, entfernte und inkompatible Tonarten.",
       "ergebnis": "Fünf von fünf Einzeltests bestanden.",
-      "grenze": "Feste Beispiele aus den Implementierungstests. Eine unabhängig kuratierte Theorie-Referenzmatrix und der Nachweis von 95 % bleiben offen."
+      "grenze": "Die fünf früheren Einzelbeispiele und die anschließende Vollmatrix der numerischen Anzeige bleiben als historische Messungen erhalten. Die spätere Messung vergleicht die ausdrücklich angezeigte Klasse mit der Referenz.",
+      "vollmatrix": {
+        "datum": "2026-12-10",
+        "plattform": "Windows, lokale Arbeitskopie",
+        "status": "95-%-Ziel im gemessenen Desktoppfad verfehlt",
+        "ziel_prozent": 95,
+        "ziel_mindestens_richtige_geordnete_paare": 548,
+        "nenner": 576,
+        "quelle": "examples/qualify_camelot.rs",
+        "sha256_lf": "11cefcd1cb8852a2833590286488abcfffefd37c7626b4d6eb27fb93d48e8dc1",
+        "testprogramm_sha256": "8f35255a5ab9695214e1fbdc8cae4ae96b33ae8fc73b7b7b83b7d650c45d8356",
+        "kommando": "cargo run --locked --example qualify_camelot",
+        "einzelpaare": "cargo run --locked --example qualify_camelot -- --pairs",
+        "prozess_exit": 1,
+        "umfang": "24×24 geordnete Camelot-Paare pro Auslegung einschließlich Selbstpaaren und beider Richtungen; mit --pairs 2304 Beobachtungen über vier Auslegungen. Explizite Tonikatabelle in chromatischer Reihenfolge, zyklische Wheel-Distanz, tatsächliches Intervall von sechs Halbtönen für Tritonus.",
+        "notation": "24 von 24 Camelot-Codes entsprachen bei Umlauf, Tonika und Modus der expliziten Referenz; enharmonische Schreibweisen sind zugelassen.",
+        "desktoppfad": "src/controller/set_planning/comparison.rs zeigt den ganzzahlig formatierten Key-Prozentwert aus compare_catalog_pair in src/automix.rs. Für die laufenden Decks wurde kein separater vierstufiger Live-Indikator gefunden.",
+        "vergleichspfade": "HarmonieWheel::get_compatibility (auch von Smart-Playlist-Übergängen verwendet) und MusicalKey::compatibility_score im optionalen Wheel-Modell werden ebenfalls vollständig vermessen. Die Brückensuche in src/set_planner.rs hat eine eigene numerische Funktion; sie ist nicht Teil dieser Matrix.",
+        "referenz": "FR-009 gibt Perfect für dieselbe Tonart, relative Tonarten und ±1 Wheel-Schritt vor; Good für ±2, Fair für ±3 und Tritonus, sonst Poor. Die primäre Lesart verwendet Wheel-Schritte im selben Modus. Story 3, Szenario 4 nennt für den Tritonus dagegen Poor. Zusätzlich wird eine Lesart mit modusübergreifenden Wheel-Schritten geprüft.",
+        "methode": "Pro beobachtetem Ausgabewert werden alle Sollklassen gezählt. Die Summe des häufigsten Sollwerts je Ausgabe ist eine optimistische Obergrenze für jede feste Abbildung dieser Ausgaben auf die vier Klassen. Dies ist keine gemessene Ist-Trefferquote. Gleiche Werte erlauben keine Unterscheidung der darin zusammengefassten Sollklassen.",
+        "varianten": [
+          {
+            "wheel_schritte": "gleicher Modus",
+            "tritonussoll": "Fair",
+            "katalog_obergrenze": 432,
+            "wheel_domaene_obergrenze": 432,
+            "optionales_wheel_obergrenze": 468
+          },
+          {
+            "wheel_schritte": "gleicher Modus",
+            "tritonussoll": "Poor",
+            "katalog_obergrenze": 480,
+            "wheel_domaene_obergrenze": 480,
+            "optionales_wheel_obergrenze": 516
+          },
+          {
+            "wheel_schritte": "auch modusübergreifend",
+            "tritonussoll": "Fair",
+            "katalog_obergrenze": 312,
+            "wheel_domaene_obergrenze": 312,
+            "optionales_wheel_obergrenze": 348
+          },
+          {
+            "wheel_schritte": "auch modusübergreifend",
+            "tritonussoll": "Poor",
+            "katalog_obergrenze": 360,
+            "wheel_domaene_obergrenze": 360,
+            "optionales_wheel_obergrenze": 396
+          }
+        ],
+        "desktoppfad_primaer": [
+          {
+            "key_prozent": 100,
+            "soll": {
+              "Perfect": 24
+            }
+          },
+          {
+            "key_prozent": 80,
+            "soll": {
+              "Perfect": 72
+            }
+          },
+          {
+            "key_prozent": 50,
+            "soll": {
+              "Good": 48,
+              "Fair": 96,
+              "Poor": 336
+            }
+          }
+        ],
+        "beispiele": "8B→10B (Good), 8B→11B (Fair), 8B→2B (Tritonus: Fair nach FR-009) und 8B→3B (Poor) zeigen alle 50 % im Setplanungs-Paarvergleich.",
+        "ergebnis": "Die primäre Obergrenze von 432/576 entspricht 75 %. Selbst mit nachträglich optimaler Zuordnung bleiben mindestens 144 Paare falsch. Keine Auslegung erreicht 548/576. Die Einzelfalltests ersetzen diese Prüfung nicht."
+      },
+      "anzeigeklasse_danach": {
+        "datum": "2026-12-11",
+        "vorgaenger": "vollmatrix (2026-12-10, vor Einführung der vierstufigen Anzeige). Ihre Obergrenzen gelten für die damaligen Ausgabewerte.",
+        "anforderung": "FR-009, SC-005; Schwelle 95 % bzw. mindestens 548 von 576 geordneten Paaren.",
+        "formales_messziel_erreicht": true,
+        "produktionspfad": [
+          "src/harmonie_wheel.rs: CamelotKey::relationship_to",
+          "src/lib.rs: KeyRelationView::between_keys",
+          "src/controller.rs: Deck A → B",
+          "src/controller/set_planning/comparison.rs: Pins A → C",
+          "ui/key-relation.slint: übersetzte Klassenanzeige"
+        ],
+        "methode": "Das Example liest KeyRelationView::between_keys(...).rating sowie up/down. Beide UI-Pfade verwenden denselben typisierten Wert. Referenz: separate 24-Tonarten-Tabelle, zyklische Wheel-Distanz, tatsächliches Tonikaintervall, vollständiges kartesisches Produkt einschließlich beider Richtungen und Selbstpaaren. Die bestehenden Auto-Mix-Prozentwerte werden separat ausgewiesen.",
+        "klassengrenzen": "Perfect für dieselbe Tonart, relatives Dur/Moll und gleichmodige Wheel-Nachbarn ±1. Good für gleichmodige ±2, Fair für gleichmodige ±3 oder sechs chromatische Halbtöne, sonst Poor. Die Ursachen Wheel-Distanz und chromatisches Tonikaintervall werden getrennt bestimmt.",
+        "quelle": "examples/qualify_camelot.rs",
+        "sha256_lf": "186bf63df80ba210d608f9cd12bb7f7f93a22773f783de8be89f09dea73def14",
+        "example_exe_sha256": "aeeeb4f958b37ff08175e29179065e5b156dbe6b9c40df304d5b2f6b3d083660",
+        "kommando": "cargo run --locked --jobs 1 --example qualify_camelot",
+        "einzelpaare": "cargo run --locked --jobs 1 --example qualify_camelot -- --pairs",
+        "exitcode": 0,
+        "nenner_je_variante": 576,
+        "klassen_richtig_formal": 576,
+        "intervalle_richtig_auf_und_ab": 576,
+        "notation_richtig": 24,
+        "notation_nenner": 24,
+        "gegenmessungen": [
+          {
+            "schritte": "gleichmodig",
+            "tritonussoll": "Poor (Story 3)",
+            "klassen_richtig": 528
+          },
+          {
+            "schritte": "modusübergreifend",
+            "tritonussoll": "Fair",
+            "klassen_richtig": 456
+          },
+          {
+            "schritte": "modusübergreifend",
+            "tritonussoll": "Poor",
+            "klassen_richtig": 408
+          }
+        ],
+        "ui_testquelle": "src/controller/set_planning/comparison_tests.rs",
+        "ui_testquelle_sha256_lf": "9cb18a8e85bf0253e4c3c895f6445bdf3d98cb4ccd0ff12eb020c738d98cb9de",
+        "ui_kommando": "cargo test --locked --jobs 1 --bin drdjpro-ui-spike pair_planning_workflow",
+        "ui_ergebnis": "2/2 bestanden im Testprogramm drdjpro_ui_spike-839a231b7aea1ff9.exe mit Filter pair_planning_workflow --test-threads=1. Modal-Picker und Pins A/C, tatsächliche Deckmetadaten, bestätigte Labels vor Analyse, Fallback, fehlende Tonart, korrupte Analyse und Auswerfen. Classic, Modern und Performance bei jeweils 850, 1050 und 1280 px Breite und 860 px Höhe: zweizeilige Deckanzeige zwischen Menü und Quantize ohne Überlappung.",
+        "prepare_kommando": "cargo test --locked --jobs 1 --bin drdjpro-ui-spike prepare_rows_expose_all_real_metadata_and_analysis_fields",
+        "prepare_ergebnis": "1/1 bestanden mit den ursprünglichen Sichtbarkeitskriterien für die Prepare-Tabelle.",
+        "iterationen": "Die erste adaptive Kopfzeile erzeugte eine Slint-Layoutwarnung und bestand die Geometrieprüfung nicht. Eine zusätzliche 18-px-Zeile bestand zunächst die Deckprüfungen in Classic und Modern, verdrängte aber die Prepare-Tabelle. Der Workspace-Test prepare_rows_expose_all_real_metadata_and_analysis_fields schlug an der unteren Fenstergrenze fehl. Die finale Deckanzeige nutzt den bisherigen Zwischenraum in der 32-px-Menüleiste. Der Parser weist auch +1A zurück.",
+        "weitere_pruefungen": [
+          "Striktes Clippy mit -D warnings bestanden (koordinierender Lauf).",
+          "cargo fmt --all -- --check bestanden."
+        ],
+        "grenzen": "Die Matrix bestätigt FR-009 unter der angegebenen Lesart. Die widersprechende Story-Auslegung, eine gesonderte native Sichtprüfung und ausgeschriebene musiktheoretische Beziehungsnamen bleiben offen. Die drei Layouts wurden mit dem Slint-Testbackend geprüft. Die alternativen Domänen-/Wheel-Modelle und der numerische Auto-Mix-Keywert bleiben in der Messung gesondert sichtbar.",
+        "abschlusspruefung": {
+          "datum": "2026-12-11",
+          "umgebung": "Windows, SLINT_EMIT_DEBUG_INFO=1",
+          "workspace": "cargo test --jobs 1 --workspace --locked -- --test-threads=1",
+          "bestanden": 2716,
+          "fehlgeschlagen": 0,
+          "ignoriert": 34,
+          "clippy": "cargo clippy --jobs 1 --workspace --locked --all-targets -- -D warnings",
+          "clippy_exitcode": 0
+        }
+      }
     },
     "sc001_vorpruefung": {
       "testprogramm_sha256": "319f68001b316cffb89d9c22aa666368f9bcb07932fd45e1bc79f67d8135098e",
@@ -6224,6 +6378,184 @@
       "berichteter_anteil_prozent": 67.74,
       "berichtete_unbekannte_dauer_s": 43.5,
       "grenze": "Lokale Tonartsegmente in drei Kunstliedern. Die Quote ist keine Trefferquote für globale Tonarten nach Spec 6 SC-001."
+    },
+    "sc002_release_vier_minuten": {
+      "datum": "2026-12-11",
+      "ziel": "Globale Tonartanalyse eines typischen Vier-Minuten-Tracks in höchstens 15 Sekunden.",
+      "plattform": "Windows NT 10.0.26300.0, x86_64; Intel64 Family 6 Model 141 Stepping 1; 16 logische Prozessoren, Winit-Software-Backend.",
+      "gemessener_build": {
+        "paket": "drdjpro-ui-spike 0.1.0",
+        "commit": "9acdd7fbc9e3df3eac23e74b02a981e35ab2beb8",
+        "target": "x86_64-pc-windows-msvc",
+        "profil": "release",
+        "exe_sha256": "eb635c9e03f1618fc007643ba2af3f135fe9f2edea56b6d3f6569aed1f2a0469",
+        "exe_bytes": 55636992,
+        "exe_mtime_utc": "2026-11-29T22:53:13Z",
+        "provenienz": "DRDJ_BUILD_COMMIT, DRDJ_BUILD_TARGET und DRDJ_BUILD_PROFILE im Buildskript-Output. Der Commit-Hash wurde zusätzlich im PE-Binärprogramm gefunden."
+      },
+      "fixture": {
+        "rechte": "Eigenes synthetisches Signal, keine Drittaufnahme.",
+        "format": "WAV, 16-bit signed PCM little-endian, 44.100 Hz, 2 identische Kanäle, 10.584.000 Frames, 240 Sekunden, 42.336.044 Bytes.",
+        "tonart_soll": "C-Dur (8B)",
+        "sha256": "cbda8ed1a5f018797c9ba77a990fd3890e9340709d95ea93f5e2a7c01b1ef03c",
+        "erzeugung": "Python-Standardbibliothek (math, wave). Für die vier MIDI-Dreiklänge (48,52,55), (53,57,60), (55,59,62), (48,52,55) nacheinander je 88200 Frames erzeugen. Je Akkord lokale Zeit t=i/44100 für i=0..88199; Frequenz jedes Tons f=440*2**((n-69)/12). Sample=round(6500*min(1.0,t/0.02,(2.0-t)/0.02)*sum(sin(2*pi*f*t) für die drei Frequenzen)). Jeden Wert als signed int16 little-endian links und rechts schreiben. Den achtsekündigen PCM-Zyklus exakt 30-mal hintereinander mit Python wave im Standard-RIFF/PCM-Header speichern (2 Kanäle, Samplebreite 2, Rate 44100)."
+      },
+      "reproduktion": [
+        "Pro Durchlauf eine neue, leere Testbibliothek wählen (DRDJ_LIBRARY_PATH auf einen eigenen absoluten SQLite-Dateipfad setzen). Release-App mit --gui und der WAV als beiden Deck-Argumenten starten. Prüfen, dass der Katalog einen Titel und track_analysis noch keinen Eintrag enthält.",
+        "In der normalen Bibliothek die Schaltfläche Analyze Files (Accessibility-Name Analyze all library files) auslösen. Monotone Zeitmessung unmittelbar vor der Standardaktion starten. Eine SQLite-Verbindung im Nur-Lese-Modus alle 25 ms auf den ersten zum Testtitel gehörenden track_analysis.result-Datensatz prüfen und beim ersten lesbaren Ergebnis stoppen.",
+        "Aus dem JSON die Felder musical_key, analyzed_ms und is_corrupt auslesen. Für Wiederholungen mit einer frischen Bibliothek beginnen. Programmstart, Laden der Decks und Katalogimport liegen vor der Zeitmessung."
+      ],
+      "zeitintervall": "Bedienaktion bis zum lesbaren gespeicherten Vollanalyse-Ergebnis. Enthält Decoder, Analyse mit globaler Tonart und weiteren Katalogmerkmalen sowie Persistenz/Polling. Keine isolierte DSP-Messung.",
+      "release_sekunden": [
+        3.347273,
+        3.065072,
+        2.809204
+      ],
+      "median_s": 3.065072,
+      "maximum_s": 3.347273,
+      "von_3_unter_15s": 3,
+      "ergebnis": "In jedem der drei frischen Kataloge: musical_key=8B, analyzed_ms=240000, is_corrupt=false. Die vollständige vierminütige Aufnahme wurde mit erwarteter Tonart analysiert.",
+      "separater_debuglauf": {
+        "kommando": "DRDJ_BEAT_EVAL_FILES auf dieselbe WAV setzen und den vorhandenen Debug-Test audio_analyzer::tests::report_classical_bpm_for_beat_evaluation mit --ignored --exact --nocapture ausführen.",
+        "dauer_test_s": 28.79,
+        "dauer_prozess_s": 29.3658815,
+        "grenze": "Kompletter AudioAnalyzer-Aufruf über den Test, ohne Bibliotheks-UI und SQLite. Der Test gibt BPM aus und bestätigt eine gültige Analyse; der Tonartwert stammt aus den drei separaten Release-Läufen."
+      },
+      "quellvergleich": {
+        "arbeitskopie_head": "0438b6f182a9f9af34056241c91acb9f3bf86958",
+        "arbeitskopie_enthaelt_lokale_aenderungen": true,
+        "dateien": {
+          "src/audio_analyzer.rs": {
+            "release_sha256_lf": "118ec98aeac594708a8000cfdc45efbfeb567457027839edc7cb215dd75b389b",
+            "arbeitskopie_sha256_lf": "118ec98aeac594708a8000cfdc45efbfeb567457027839edc7cb215dd75b389b",
+            "gleich": true
+          },
+          "src/audio_analyzer/phrase_spectrum.rs": {
+            "release_sha256_lf": "740a72c12c3e722d5141a4ced4749af1293becca3bbb224a3f84a1095fc4a09c",
+            "arbeitskopie_sha256_lf": "740a72c12c3e722d5141a4ced4749af1293becca3bbb224a3f84a1095fc4a09c",
+            "gleich": true
+          },
+          "src/library_store.rs": {
+            "release_sha256_lf": "16b04ee13d756f4fd8407b1f8749a2b688b65384482779e71f5de331d201ff87",
+            "arbeitskopie_sha256_lf": "16b04ee13d756f4fd8407b1f8749a2b688b65384482779e71f5de331d201ff87",
+            "gleich": true
+          },
+          "src/controller.rs": {
+            "release_sha256_lf": "838afe546a6f4614b16cba8d5599ad5167dc1cc0bc5412b20d323467194b23e7",
+            "arbeitskopie_sha256_lf": "852746a201ea51c1d7acae7943a77977f2ed6c8453bc155a388cdc3947b95f73",
+            "gleich": false
+          },
+          "src/library.rs": {
+            "release_sha256_lf": "7a0d1d84269dbf7654779d27a5a491f88fe2cc42538f516b05b4188422c96d46",
+            "arbeitskopie_sha256_lf": "6f2b13739118e19f891f817d9a0b0add4132daed236110920e3357642064ebd9",
+            "gleich": false
+          },
+          "src/harmonie_wheel.rs": {
+            "release_sha256_lf": "a6988be3d60db9ed012c8e3e099c321ef8e922d5594dacb98b76fb8e758a8f05",
+            "arbeitskopie_sha256_lf": "5b52155918b12b4bb6c4c8d8543cebd0fbcae545f4ec2fc720abb1e94851e9f5",
+            "gleich": false
+          },
+          "src/opus_audio.rs": {
+            "release_sha256_lf": "e7b86f00679aa9980f7522cf009dd884adda85c220de8f3865b5fbab6be42c5e",
+            "arbeitskopie_sha256_lf": "8ef44162ae72c9bca764c158d562f40c9c74457769e15cd6d8452cc4c63f969b",
+            "gleich": false
+          },
+          "Cargo.toml": {
+            "release_sha256_lf": "1fca6bbb9913d975ddbb9e9d07cf884a228326415d55f8923670c6aa512d45ba",
+            "arbeitskopie_sha256_lf": "78703f4fe3beb563a4e9a6d7cc586a58256f200bfd77691c83787e2cf8841867",
+            "gleich": false
+          },
+          "Cargo.lock": {
+            "release_sha256_lf": "c53c4a7be9e3f4108e9f45e7cf81c2750ef6a85a23a19174b0ddc8d4bce7fba3",
+            "arbeitskopie_sha256_lf": "a3d2ebeac6a3d892c8d310241c6e7fa8bc5599133d4c501bed814122dd4e0168",
+            "gleich": false
+          }
+        },
+        "befund": "Der globale Analysator src/audio_analyzer.rs einschließlich ChromaBuilder und estimate_key sowie der Einstieg AudioController::start_analysis sind zwischen historischem Release-Commit und geprüfter Arbeitskopie inhaltlich gleich. Der Controller insgesamt, Bibliothekscode, Harmonie-Wheel, Opus-Modul und Cargo-Dateien unterscheiden sich. Der historische Binärlauf bestätigt keine Laufzeit eines neu gebauten aktuellen Releases."
+      },
+      "grenze": "Eine monofone Kanalkopie eines synthetischen harmonischen Testsignals in einer Stereo-Datei auf einem Windows-System. Keine repräsentative Stichprobe typischer vierminütiger Musiktitel oder weiterer Plattformen."
+    },
+    "sc001_sc003_fmak_rock_diagnose": {
+      "quelle": "FMAK 1.0, Stella Wong mit Gandalf Hernandez. Expertinnen-/Expertenannotation von globaler Tonika und Modus je FMA-ID. https://doi.org/10.5281/zenodo.10719860",
+      "label_csv": "https://zenodo.org/records/10719860/files/fma_keys_metadata.csv?download=1",
+      "label_csv_sha256": "7ec4bd22eb5ff7958fbf9d8c44869f955fc6b50b67896b229665b3b92e80190d",
+      "audioarchiv": "https://zenodo.org/records/10719860/files/000-019.zip",
+      "lizenznachweis": "FMA raw_tracks.csv: track_id, artist_name, track_title, license_url und track_url. Originalmetadaten: https://os.unil.cloud.switch.ch/fma/fma_metadata.zip ; Datensatz von Michael Defferrard, Kirell Benzi, Pierre Vandergheynst und Xavier Bresson: https://github.com/mdeff/fma . Alle drei unveränderten Aufnahmen CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ .",
+      "integritaet": "Für jeden Zugriff HTTP 206 und exakte Content-Range vor Lesen erzwungen, maximal 8.000.000 Bytes je Anfrage. Einzelne ZIP-Mitglieder über zentrale Dateitabelle und lokalen Dateinamen geprüft. Deflate-Ende, Länge, CRC32 und MP3-ID3 verifiziert; Künstler/Titel mit ffprobe gegengeprüft. 005153 enthält im Artist-Tag den Schreibfehler Unihabitable Mansions. Maßgeblich sind FMA-ID, Katalog und Dateiprüfsumme.",
+      "arbeitsstand": "Windows, HEAD 0438b6f182a9f9af34056241c91acb9f3bf86958. Temporärer Konsolenrunner mit rustc 1.99.1, --edition=2021 -C opt-level=2 -C debuginfo=0 und vorhandenen Release-rlibs opus_pure, symphonia, ebur128, rustfft, serde, drdj_proto. Quellmodule bytegleich mit dem damaligen Checkout, einschließlich lokal geänderter opus_audio.rs für die negative Opus-Signaturprüfung. Nur für unbenutzte Opus-Metadatenroutinen stellt der Runner die Tag-Struktur und Textfunktion bereit.",
+      "datei_sha256": {
+        "audio_analyzer.rs": "a41bdf66331dafd5453dcbd73806428aaaeeec6053efd7235e2c1a2c64cd5836",
+        "cancellation.rs": "006468a9d00618fb02f7a7a7034817dfaabf62359b78b67b06d0ff0424ddbbbd",
+        "keybench.exe": "82b92c39dada87090e8ec53603e20c455f15038e7c0711c2118bd5c762a3e7b5",
+        "main.rs": "bb44bf7fafc70efd5134d5107ed75ff3f47b4226387d4ceec59da9c426466d0a",
+        "media_input.rs": "a77f2a6b03b3e9d9f452482697166ece2ca5b4d57a3ac4474e702b7675b0196a",
+        "opus_audio.rs": "8ef44162ae72c9bca764c158d562f40c9c74457769e15cd6d8452cc4c63f969b",
+        "audio_analyzer/phrase_spectrum.rs": "1fc96173d33504ca2387e393881a2445cab0ca97487c01d6447f10120f8a2129",
+        "audio_analyzer/track_energy.rs": "182ce4c654a5eb5387eee49deb2380b3cf12d17bcb729865db41b5a5b1b42b6a"
+      },
+      "messablauf": "Pro MP3 im lokalen temporären Verzeichnis AudioAnalyzer::analyze_cancellable(path, &Cancellation::default()) aufrufen. Zwei Durchgänge als getrennte Prozesse, jeweils Reihenfolge 003863, 003956, 005153. Laufzeit nur um den vollständigen Analyseaufruf. Optionale ML-Importfeatures deaktiviert. Alle sechs Ergebnisse is_corrupt=false, beide Durchgänge lieferten dieselbe Tonart. Ohne Desktop, Import und SQLite.",
+      "tracks": [
+        {
+          "fma_id": "3863",
+          "interpret": "Los Fancy Free",
+          "titel": "Ja Ja Ja",
+          "track_url": "http://freemusicarchive.org/music/Los_Fancy_Free/Live_at_WFMU_on_Liz_Bs_Show_on_7142008/Ja_Ja_Ja",
+          "lizenz": "http://creativecommons.org/licenses/by/4.0/",
+          "datei": "003863.mp3",
+          "bytes": 7782652,
+          "crc32": "b7039a6c",
+          "sha256": "ca09d37500171e5083b930c1013618e3a804f70d0e50ebf85fbe277c4e3561b1",
+          "referenz": "F minor",
+          "soll": "4A",
+          "ist": "10B",
+          "dekodiert_ms": 243147,
+          "laufzeiten_ms": [
+            1078,
+            1068
+          ]
+        },
+        {
+          "fma_id": "3956",
+          "interpret": "Miss Derringer",
+          "titel": "Better Run Away From Me",
+          "track_url": "http://freemusicarchive.org/music/Miss_Derringer/Live_at_WFMU_of_Joe_Belocks_Show_6192008/Better_Run_Away_From_Me",
+          "lizenz": "http://creativecommons.org/licenses/by/4.0/",
+          "datei": "003956.mp3",
+          "bytes": 5070848,
+          "crc32": "7858fd5a",
+          "sha256": "0726cbb2aa7544e5b6dfdaef66d80f0ad9203878d08116a26067602f7e8e09df",
+          "referenz": "B minor",
+          "soll": "10A",
+          "ist": "11A",
+          "dekodiert_ms": 158406,
+          "laufzeiten_ms": [
+            649,
+            702
+          ]
+        },
+        {
+          "fma_id": "5153",
+          "interpret": "Uninhabitable Mansions",
+          "titel": "Do You Have A Strategy",
+          "track_url": "http://freemusicarchive.org/music/Uninhabitable_Mansions/Live_at_WFMU_on_Scott_McDowells_Show_on_9102008/Do_You_Have_A_Strategy",
+          "lizenz": "http://creativecommons.org/licenses/by/4.0/",
+          "datei": "005153.mp3",
+          "bytes": 6123194,
+          "crc32": "949eef59",
+          "sha256": "83bb2c9054e98b0fa6a20de1c55c8d9f6e091f5ec7dcfea7956d4f3543ff4639",
+          "referenz": "D# Major",
+          "soll": "5B",
+          "ist": "12B",
+          "dekodiert_ms": 191268,
+          "laufzeiten_ms": [
+            808,
+            780
+          ]
+        }
+      ],
+      "ergebnis": "0/3 exakte Tonarten in realen Rockaufnahmen. Referenzkriterium ist Übereinstimmung von Tonika und Modus; enharmonische Schreibweisen sind dieselbe Tonart. Im früheren synthetischen Test waren vier vorgegebene Chroma-Profile korrekt. Die echten Aufnahmen durchlaufen zusätzlich MP3-Dekodierung und Chroma-Extraktion. Die Stichprobe zeigt Fehlfälle, erlaubt aber weder eine Ursachenlokalisierung noch eine Aussage zur genreübergreifenden 85-%-Quote.",
+      "konfidenz": "Die globale Schätzung liefert nur Tonart bzw. unbekannt. Das 70-%-Konfidenzkriterium für mindestens 80 % der Titel ist mit diesem Resultat nicht messbar.",
+      "validierung_geplant": "Vorab reservierter, in dieser Untersuchung weder analysierter noch zur Parameterauswahl genutzter separater FMAK-Satz: 003941 Miss Chain and the Broken Heels – My Gang (Garage), 003853 Loch Lomond – Witchy (Folk), 007481 BrokeMC – Seeing You Out (Hip-Hop). Drei andere Interpreten, prüfbare FMAK-Einträge; CC BY 4.0 für 003941 und 003853, CC BY 3.0 US für 007481 laut raw_tracks.csv. Nach Einfrieren des nächsten Analyzerstands alle drei einmal im selben Pfad auswerten, Ergebnisse vor Referenzvergleich protokollieren und unbekannte als Fehler zählen. Für die spätere SC-001-Abnahme zusätzlich vor dem Lauf je Genre Pop/Elektronik/Rock eine größere, lizenzgeprüfte und vom Diagnose-/Holdoutset nach Aufnahme und Künstler disjunkte Stichprobe festlegen. Diese Reservierung ist kein Abnahmelauf."
     }
   },
   "g01_spec24_crate_vorschau": {
@@ -6256,21 +6588,6 @@
       }
     ],
     "grenze": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung verwendet synthetische Zeilen und misst keine Laufzeit. Den separaten gemessenen Bedienpfad mit 1.000 Dateien belegt g01_spec24_vorschau_laufzeit_1000. SQLite-Speicherung der erzeugten Playlist, Wiederherstellung und native Bedienabnahme sind offen."
-  },
-  "g02_d4_video": {
-    "spec": 8,
-    "anforderungen": [
-      "FR-001",
-      "SC-001",
-      "SC-008"
-    ],
-    "quellstand": "79378fe",
-    "quelle": "src/video_engine.rs",
-    "pruefdatum": "2026-12-10",
-    "kommando": "cargo test --locked --lib video_engine::tests::video_engine_playback_sequence -- --exact",
-    "eingabe": "Leere Datei test_video.mp4 in einem temporären Verzeichnis.",
-    "beobachtet": "Der Test erreicht Playing und Synced. VideoEngine::load setzt H.264, 1920 × 1080, 30 fps und 300 Sekunden als feste Metadaten. Für diesen Zustand wurde kein Videoframe dekodiert.",
-    "offen": "Produktiven Decoder und seine Distributionsbedingungen für MP4, WebM und MOV festlegen. Pro Container einen rechtmäßig verwendbaren Referenzclip mit bekanntem Codec und Bildinhalt dekodieren. Zeit bis zum ersten dargestellten Bild und 1080p-Durchsatz am vorgesehenen Gerät messen."
   },
   "g01_spec24_vorschau_laufzeit_1000": {
     "anforderung": "Spec 24 SC-024-001, Generierung unter 3 Sekunden bei 1.000 Bibliothekstiteln.",

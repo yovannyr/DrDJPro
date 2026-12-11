@@ -147,6 +147,7 @@ impl AudioController {
         }
         let view = self.ui.upgrade().ok_or("Main window closed.")?;
         let panel = view.planning_dialog();
+        panel.set_pair_finished(false);
         panel.set_pair_result(Default::default());
         self.wire_comparison(&view);
         self.wire_playlist(&view);
@@ -346,6 +347,7 @@ impl AudioController {
         state.poll_playlist();
         if let Some(result) = state.comparison.poll() {
             if let Some(s) = &state.session {
+                s.view.planning_dialog().set_pair_finished(result.is_ok());
                 s.view
                     .planning_dialog()
                     .set_pair_result(result.unwrap_or_else(|e| e).into());
