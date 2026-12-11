@@ -5336,17 +5336,17 @@
       "spec": 24,
       "id": "SC-024-001",
       "status": "teilweise",
-      "befund": "Der historische Domänenlauf mit 1.000 synthetischen Kandidaten unterschritt 3 Sekunden in allen elf Durchläufen. Der spätere Desktop-Test prüft die Bedienung und der separate 1.005-Zeilen-Test die Vollständigkeit. Eine Laufzeitmessung der vollständigen Generierung mit einer realen 1.000-Titel-Bibliothek ist offen.",
-      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau",
+      "befund": "Windows-Slint-Vorschau erreicht das Zeitkriterium in 14 von 14 Durchläufen mit 1.000 eindeutigen importierten WAV-Titeln in einer SQLite-Crate. Alle 1.000 wurden berücksichtigt, die 50 angezeigten Titel in ihrer Reihenfolge geprüft. Das Maximum von der Buttonaktion bis zur vollständig verfügbaren Ergebnisliste beträgt 74,220 ms. Die dauerhafte Erzeugung einschließlich Speichern ist offen.",
+      "nachweis": "src/smart_playlist.rs; G01_AUDIT_STATUS.json#g01_spec24_generator; G01_AUDIT_STATUS.json#g01_spec24_crate_vorschau; G01_AUDIT_STATUS.json#g01_spec24_vorschau_laufzeit_1000",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "Q24",
       "pfadpruefung": {
-        "art": "Quellprüfung",
+        "art": "Gemessener Desktop-Vorschaulauf im Slint-Testbackend",
         "desktop": "src/controller/set_planning/playlist.rs::preview_playlist",
         "testquelle": "src/controller/set_planning/playlist_tests.rs",
-        "teiltest": "cargo test --locked --bin drdjpro-ui-spike playlist_preview",
-        "messung": "Historischer isolierter Domänenlauf gemessen; Desktop-Vorschau funktional geprüft; Desktop-Laufzeitmessung offen.",
-        "abweichung": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung misst keine Laufzeit und verwendet keine Dateien. Eine Messung mit 1.000 echten Bibliothekstiteln, SQLite-Speicherung der generierten Playlist, Wiederherstellung, Regeneration nach Neustart und native Bedienabnahme sind offen."
+        "teiltest": "cargo test --jobs 1 --locked --bin drdjpro-ui-spike controller::tests::smart_playlist_workflow::measure_modal_playlist_preview_with_1000_catalog_tracks -- --ignored --exact --nocapture --test-threads=1",
+        "messung": "Zwei Testläufe mit je sieben Messungen. Alle unter 3 Sekunden.",
+        "abweichung": "Gemessen ist die flüchtige Vorschau im Windows-Slint-Testbackend. Datenimport, Auswahl der Crate, Speichern der erzeugten Playlist, Wiederherstellung und native Darstellung liegen außerhalb des Zeitintervalls."
       }
     },
     {
@@ -6255,7 +6255,7 @@
         "ergebnis": "1/1 bestanden. Die Vorschau meldet einen von drei geeigneten Titeln und 1.005 geprüfte Crate-Einträge. Sie weist die fehlende Dauer aus. Ein bereits ausgelöster Abbruch liefert einen Fehler."
       }
     ],
-    "grenze": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung misst keine Laufzeit und verwendet keine Dateien. Eine Messung mit 1.000 echten Bibliothekstiteln, SQLite-Speicherung der generierten Playlist, Wiederherstellung, Regeneration nach Neustart und native Bedienabnahme sind offen."
+    "grenze": "Funktionale Nachweise für eine flüchtige BPM-gefilterte Vorschau. Die 1.005-Zeilen-Prüfung verwendet synthetische Zeilen und misst keine Laufzeit. Den separaten gemessenen Bedienpfad mit 1.000 Dateien belegt g01_spec24_vorschau_laufzeit_1000. SQLite-Speicherung der erzeugten Playlist, Wiederherstellung und native Bedienabnahme sind offen."
   },
   "g02_d4_video": {
     "spec": 8,
@@ -6271,5 +6271,53 @@
     "eingabe": "Leere Datei test_video.mp4 in einem temporären Verzeichnis.",
     "beobachtet": "Der Test erreicht Playing und Synced. VideoEngine::load setzt H.264, 1920 × 1080, 30 fps und 300 Sekunden als feste Metadaten. Für diesen Zustand wurde kein Videoframe dekodiert.",
     "offen": "Produktiven Decoder und seine Distributionsbedingungen für MP4, WebM und MOV festlegen. Pro Container einen rechtmäßig verwendbaren Referenzclip mit bekanntem Codec und Bildinhalt dekodieren. Zeit bis zum ersten dargestellten Bild und 1080p-Durchsatz am vorgesehenen Gerät messen."
+  },
+  "g01_spec24_vorschau_laufzeit_1000": {
+    "anforderung": "Spec 24 SC-024-001, Generierung unter 3 Sekunden bei 1.000 Bibliothekstiteln.",
+    "plattform": "Windows NT 10.0.26300.0; 16 logische Prozessoren, Intel64 Family 6 Model 141 Stepping 1; rustc 1.99.1; Debug-Testprofil; Slint-Testbackend 1280 × 800.",
+    "umgebung": {
+      "SLINT_EMIT_DEBUG_INFO": "1"
+    },
+    "testquelle": "src/controller/set_planning/playlist_tests.rs",
+    "quellen_sha256_lf": {
+      "src/controller/set_planning/playlist_tests.rs": "b5e1b62952048b8ec0b6769ae3716aedbab27223e82c662a0b00702f3b139b99"
+    },
+    "testbinaer_sha256": "ff1fa1c76cac6f50112ef55da3b08ce4f90b85fef8e504684227369dfd1b8ce2",
+    "kommando": "cargo test --jobs 1 --locked --bin drdjpro-ui-spike controller::tests::smart_playlist_workflow::measure_modal_playlist_preview_with_1000_catalog_tracks -- --ignored --exact --nocapture --test-threads=1",
+    "direkt_ausgefuehrt": "target/debug/deps/drdjpro_ui_spike-839a231b7aea1ff9.exe --ignored --exact controller::tests::smart_playlist_workflow::measure_modal_playlist_preview_with_1000_catalog_tracks --nocapture --test-threads=1",
+    "daten": "1.000 unterschiedliche, gültige 10-ms-Mono-PCM-WAVs bei 48 kHz mit jeweils eigenem Dateinamen und erstem Sample. Nach Import: 1.000 eindeutige Katalog-IDs im Speicher und per SELECT COUNT(DISTINCT t.id) aus der Verknüpfung von tracks, crate_tracks und track_grids in SQLite bestätigt. Alle Titel liegen in der aktiven Crate und haben bestätigte Raster von 110 bis 129 BPM.",
+    "zeitintervall": "Start vor der Accessibility-Standardaktion des sichtbaren Buttons Preview active crate. Der Controller wird im 33-ms-Takt bedient. Ende nach Erhalt des abgeschlossenen Status und Auslesen aller 50 Ergebniszeilen. Auswahl entspricht der Standardgrenze 50; Reihenfolge und Titel aller Zeilen, 1.000 geeignete und 1.000 geprüfte Titel in jedem Durchlauf gegen Erwartungen geprüft.",
+    "messungen": [
+      {
+        "ausfuehrung": "Direkter Testlauf",
+        "mikrosekunden": [
+          73880,
+          72298,
+          70986,
+          71398,
+          71232,
+          71643,
+          70692
+        ],
+        "median_us": 71398,
+        "maximum_us": 73880
+      },
+      {
+        "ausfuehrung": "Unabhängige Wiederholung mit derselben Testbinärdatei",
+        "mikrosekunden": [
+          74220,
+          72187,
+          70456,
+          70588,
+          71616,
+          71544,
+          71199
+        ],
+        "median_us": 71544,
+        "maximum_us": 74220
+      }
+    ],
+    "ergebnis": "Beide Testläufe bestanden. Alle 14 Vorschauzeiten lagen unter 3.000.000 µs, größter Wert 74.220 µs.",
+    "grenze": "Gemessen ist die flüchtige Vorschau im Windows-Slint-Testbackend. Datenimport, Auswahl der Crate, Speichern der erzeugten Playlist, Wiederherstellung und native Darstellung liegen außerhalb des Zeitintervalls."
   }
 }
