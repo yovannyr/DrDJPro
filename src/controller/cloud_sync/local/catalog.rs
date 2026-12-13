@@ -1,8 +1,8 @@
 use super::super::provider::{Change, Document};
 use super::{err, params, Backend, Connection, Digest, OptionalExtension, Path, Sha256};
 use crate::cancellation::Cancellation;
-use crate::library::import_review::Stamp;
 use crate::library::cloud_tracks::Document as LocalDocument;
+use crate::library::import_review::Stamp;
 use crate::library_store::cloud_clock;
 use std::path::PathBuf;
 mod projection;
@@ -116,16 +116,23 @@ impl Backend {
         }
         let id = self.account()?;
         let key = params![self.scope, id, kind, item];
-        let saved: Option<(Option<String>, Option<String>, i64, bool)> = self.db.query_row(
-            "SELECT fingerprint,incoming,changed_ms,pending IS NOT NULL FROM sync_queue
+        let saved: Option<(Option<String>, Option<String>, i64, bool)> = self
+            .db
+            .query_row(
+                "SELECT fingerprint,incoming,changed_ms,pending IS NOT NULL FROM sync_queue
              WHERE scope=? AND account=? AND kind=? AND item=?",
-            key, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional().map_err(err)?;
+                key,
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(err)?;
         let fingerprint = digest(&payload);
         if let Some((previous, incoming, clock, pending)) = saved {
             let unchanged = previous.as_deref() == Some(fingerprint.as_str());
             let removal = matches!(kind, "library" | "playlists") && payload == "null";
             if let Some(remote) = incoming {
-                if remote == "null" && matches!(kind, "library" | "playlists") && payload != "null" {
+                if remote == "null" && matches!(kind, "library" | "playlists") && payload != "null"
+                {
                     // A tombstone wins, but confirmation must refer to the latest local edit.
                     // Preserve the server revision and clock, never enqueue a resurrection.
                     if !unchanged {
@@ -146,7 +153,8 @@ impl Backend {
             // Reflecting a downloaded grid can change the projected library BPM
             // without a local tag edit. Refresh its comparison baseline, never
             // replay older data under the same device/time or discard an inbox item.
-            if !pending && !removal && (previous.is_none() || edit_ms.is_none_or(|ms| ms <= clock)) {
+            if !pending && !removal && (previous.is_none() || edit_ms.is_none_or(|ms| ms <= clock))
+            {
                 self.db.execute("UPDATE sync_queue SET fingerprint=?5 WHERE scope=?1 AND account=?2 AND kind=?3 AND item=?4",
                     params![self.scope,id,kind,item,fingerprint]).map_err(err)?;
                 return Ok(());
@@ -333,10 +341,15 @@ impl Backend {
         Ok(batch)
     }
     fn refresh_removal(&self, kind: &str, item: &str, fingerprint: &str) -> Result<(), String> {
-        let changed = self.db.execute("UPDATE sync_queue SET fingerprint=?5, pending=NULL
+        let changed = self
+            .db
+            .execute(
+                "UPDATE sync_queue SET fingerprint=?5, pending=NULL
             WHERE scope=?1 AND account=?2 AND kind=?3 AND item=?4
             AND incoming='null' AND fingerprint IS NOT ?5",
-            params![self.scope, self.account()?, kind, item, fingerprint]).map_err(err)?;
+                params![self.scope, self.account()?, kind, item, fingerprint],
+            )
+            .map_err(err)?;
         if changed != 0 {
             self.mark_deletion_conflict(kind, item)?;
         }
@@ -344,10 +357,14 @@ impl Backend {
     }
 
     fn mark_deletion_conflict(&self, kind: &str, item: &str) -> Result<(), String> {
-        self.db.execute("INSERT OR REPLACE INTO deletion_conflicts
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO deletion_conflicts
             SELECT scope,account,kind,item,revision FROM sync_queue
             WHERE scope=? AND account=? AND kind=? AND item=? AND incoming='null'",
-            params![self.scope, self.account()?, kind, item]).map_err(err)?;
+                params![self.scope, self.account()?, kind, item],
+            )
+            .map_err(err)?;
         Ok(())
     }
 
@@ -371,8 +388,12 @@ impl Backend {
             }
         }
         if kind == "playlists" && projection::is_page(&doc.item, &doc.payload)? {
-            self.db.execute("INSERT OR IGNORE INTO playlist_parts VALUES(?,?,?,?)",
-                params![self.scope,id,doc.item,doc.payload]).map_err(err)?;
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO playlist_parts VALUES(?,?,?,?)",
+                    params![self.scope, id, doc.item, doc.payload],
+                )
+                .map_err(err)?;
             self.db.execute("INSERT INTO sync_queue(scope,account,kind,item,fingerprint,changed_ms,revision)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,account,kind,item) DO UPDATE SET
                 fingerprint=excluded.fingerprint,pending=NULL,incoming=NULL,seed=0,
@@ -389,14 +410,16 @@ impl Backend {
                 .map(|s| projection::same(kind, &doc.payload, &s.payload, Default::default()))
                 .transpose()?
                 .unwrap_or(false);
-        let absent = matches!(kind, "library" | "playlists") && doc.payload == "null"
+        let absent = matches!(kind, "library" | "playlists")
+            && doc.payload == "null"
             && saved.as_ref().is_none_or(|v| v.0.is_none());
         let incoming = (!same && !absent).then_some(&doc.payload);
         self.db.execute("INSERT INTO sync_queue(scope,account,kind,item,changed_ms,incoming,revision)
             VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,account,kind,item) DO UPDATE SET pending=NULL,seed=0,
             changed_ms=excluded.changed_ms,incoming=excluded.incoming,revision=excluded.revision",
             params![self.scope,id,kind,doc.item,doc.changed_ms,incoming,doc.revision]).map_err(err)?;
-        if matches!(kind, "library" | "playlists") && doc.payload == "null"
+        if matches!(kind, "library" | "playlists")
+            && doc.payload == "null"
             && sent.is_some_and(|change| !change.seed && change.payload != "null")
         {
             self.mark_deletion_conflict(kind, &doc.item)?;

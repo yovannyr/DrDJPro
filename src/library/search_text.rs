@@ -91,7 +91,9 @@ pub(super) fn metadata(track: &Track, history: Option<&HistoryEntry>) -> Box<str
         let prefix = if m.duration_exact { "" } else { "~" };
         fields.value(format_args!("{ms} ms"));
         fields.value(format_args!("{minutes}:{seconds:02}"));
-        fields.value(format_args!("{prefix}{minutes:02}:{seconds:02}.{hundredths:02}"));
+        fields.value(format_args!(
+            "{prefix}{minutes:02}:{seconds:02}.{hundredths:02}"
+        ));
     }
     if let Some(key) = m.music_labels.key() {
         fields.key(key);
@@ -134,7 +136,8 @@ pub(super) fn metadata(track: &Track, history: Option<&HistoryEntry>) -> Box<str
                 ));
                 fields.value(format_args!(
                     "{}",
-                    date.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z")
+                    date.with_timezone(&chrono::Local)
+                        .format("%Y-%m-%d %H:%M:%S %:z")
                 ));
             }
         }

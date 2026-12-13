@@ -83,11 +83,21 @@ impl Config {
         let (x, y, visible) = match index {
             0 => (self.x, self.y, self.show_track),
             1 => (2, 2, true),
-            2 => (self.x, self.y.saturating_add(self.size).saturating_add(2).min(95), true),
+            2 => (
+                self.x,
+                self.y.saturating_add(self.size).saturating_add(2).min(95),
+                true,
+            ),
             3 => (76, 4, self.show_viewers),
             _ => (self.x, 62, self.show_chat),
         };
-        Placement { x, y, size: self.size, opacity: 100, visible }
+        Placement {
+            x,
+            y,
+            size: self.size,
+            opacity: 100,
+            visible,
+        }
     }
 
     pub fn format(&self) -> (u32, u32, u32, u32) {
@@ -133,7 +143,9 @@ impl Config {
             || self.x > 95
             || self.y > 95
             || !(1..=12).contains(&self.size)
-            || self.layers.is_some_and(|layers| layers.iter().any(|p| !p.valid()))
+            || self
+                .layers
+                .is_some_and(|layers| layers.iter().any(|p| !p.valid()))
             || [
                 &self.title,
                 &self.description,
@@ -158,8 +170,13 @@ pub(crate) fn logo_path(raw: &str) -> Result<&std::path::Path, String> {
     if !path.is_absolute()
         || raw.starts_with(r"\\")
         || raw.starts_with("//")
-        || path.extension().and_then(|s| s.to_str()).is_none_or(|s| !s.eq_ignore_ascii_case("png"))
-        || path.symlink_metadata().map_or(true, |m| !m.is_file() || m.len() > 4 << 20)
+        || path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_none_or(|s| !s.eq_ignore_ascii_case("png"))
+        || path
+            .symlink_metadata()
+            .map_or(true, |m| !m.is_file() || m.len() > 4 << 20)
     {
         return Err(error.into());
     }
@@ -169,7 +186,8 @@ pub(crate) fn logo_path(raw: &str) -> Result<&std::path::Path, String> {
         .map_err(|_| error)?;
     let width = u32::from_be_bytes(header[16..20].try_into().map_err(|_| error)?);
     let height = u32::from_be_bytes(header[20..24].try_into().map_err(|_| error)?);
-    if &header[..8] != b"\x89PNG\r\n\x1a\n" || &header[12..16] != b"IHDR"
+    if &header[..8] != b"\x89PNG\r\n\x1a\n"
+        || &header[12..16] != b"IHDR"
         || !(1..=16_777_216).contains(&width.saturating_mul(height))
     {
         return Err(error.into());

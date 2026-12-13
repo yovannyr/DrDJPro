@@ -38,12 +38,16 @@ pub(super) struct EditClock {
 impl EditClock {
     pub(super) fn record(&mut self, document: Document, revision: u64) {
         if !self.reflecting {
-            self.entries.insert(document, (revision, chrono::Utc::now().timestamp_millis()));
+            self.entries
+                .insert(document, (revision, chrono::Utc::now().timestamp_millis()));
         }
     }
 
     pub(super) fn snapshot(&self) -> Vec<(Document, i64)> {
-        self.entries.iter().map(|(&doc, &(_, ms))| (doc, ms)).collect()
+        self.entries
+            .iter()
+            .map(|(&doc, &(_, ms))| (doc, ms))
+            .collect()
     }
 
     pub(super) fn acknowledge(&mut self, revision: u64) {
@@ -55,7 +59,11 @@ impl EditClock {
 pub(crate) enum Edit {
     Tags(Vec<i32>),
     Grid(i32),
-    Remove { id: i32, path: PathBuf, marker: Option<String> },
+    Remove {
+        id: i32,
+        path: PathBuf,
+        marker: Option<String>,
+    },
 }
 
 impl Library {
@@ -85,7 +93,10 @@ impl Library {
 
     pub(crate) fn can_add_cloud_tracks(&self, count: usize) -> bool {
         count <= super::MAX_TRACKS - self.len()
-            && self.last_id.checked_add(count as i32).is_some_and(|id| id < i32::MAX)
+            && self
+                .last_id
+                .checked_add(count as i32)
+                .is_some_and(|id| id < i32::MAX)
     }
 
     pub(crate) fn apply_cloud_track(
@@ -99,8 +110,10 @@ impl Library {
         if self.track_id_for_path(&path) != id {
             return Err("The recording changed. Synchronize again.".into());
         }
-        let energy = id.and_then(|id| self.track_by_id(id))
-            .and_then(|track| track.metadata.music_labels.energy()).map(u32::from);
+        let energy = id
+            .and_then(|id| self.track_by_id(id))
+            .and_then(|track| track.metadata.music_labels.energy())
+            .map(u32::from);
         let labels = MusicLabels::from_stored(key.as_deref(), energy)?;
         if id.is_none() {
             self.import_source_track(path.clone(), false, Default::default(), false)?;
@@ -150,7 +163,9 @@ impl Library {
         let last = self.tracks.len();
         let chunks = Arc::make_mut(&mut self.search_records);
         let last_chunk = Arc::make_mut(&mut chunks[last / super::SEARCH_RECORD_CHUNK]);
-        let moved = last_chunk.pop().expect("search records parallel the library");
+        let moved = last_chunk
+            .pop()
+            .expect("search records parallel the library");
         if last_chunk.is_empty() {
             chunks.pop();
         }
@@ -169,7 +184,9 @@ impl Library {
             entry.tracks.remove(&id);
             if let Some(bits) = self.scope_bits.get_mut(&entry.id) {
                 let words = Arc::make_mut(bits);
-                let moved = words.get(last / 64).is_some_and(|w| w & (1 << (last % 64)) != 0);
+                let moved = words
+                    .get(last / 64)
+                    .is_some_and(|w| w & (1 << (last % 64)) != 0);
                 if let Some(word) = words.get_mut(last / 64) {
                     *word &= !(1 << (last % 64));
                 }

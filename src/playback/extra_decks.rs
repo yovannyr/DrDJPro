@@ -33,10 +33,20 @@ impl Channel {
 /// Pad commands are resolved on the control thread, before publishing renderer state.
 pub(crate) enum PadAction<'a> {
     Cue(Duration),
-    Jump { grid: &'a BeatGrid, beats: i32 },
+    Jump {
+        grid: &'a BeatGrid,
+        beats: i32,
+    },
     ToggleLoop(Duration, Duration),
-    Hold { grid: &'a BeatGrid, slot: usize, slice: bool },
-    Release { slot: usize, slice: bool },
+    Hold {
+        grid: &'a BeatGrid,
+        slot: usize,
+        slice: bool,
+    },
+    Release {
+        slot: usize,
+        slice: bool,
+    },
 }
 
 struct Track {
@@ -57,8 +67,12 @@ impl Track {
             return Ok(());
         }
         let region = self.loop_region(start, end)?;
-        let seek = SeekFrame { time: frame_time(region.start, rate), frame: region.start };
-        self.render.publish(rate, self.playing, Some(region), Some(seek));
+        let seek = SeekFrame {
+            time: frame_time(region.start, rate),
+            frame: region.start,
+        };
+        self.render
+            .publish(rate, self.playing, Some(region), Some(seek));
         self.saved = Some((start, end, region));
         Ok(())
     }
@@ -71,15 +85,26 @@ impl Track {
         }
         let frames = self.pcm.samples.frames();
         let first = frame_at(start, rate);
-        let last = if end == duration { frames } else { frame_at(end, rate) };
+        let last = if end == duration {
+            frames
+        } else {
+            frame_at(end, rate)
+        };
         FrameLoop::new(first, last, frames)
     }
 
     fn pad_seek(&mut self, time: Duration) {
         let rate = self.pcm.samples.sample_rate();
         let end = self.pcm.duration();
-        let frame = if time == end { self.pcm.samples.frames() } else { frame_at(time, rate) };
-        let seek = SeekFrame { time: frame_time(frame, rate).min(end), frame };
+        let frame = if time == end {
+            self.pcm.samples.frames()
+        } else {
+            frame_at(time, rate)
+        };
+        let seek = SeekFrame {
+            time: frame_time(frame, rate).min(end),
+            frame,
+        };
         self.saved = None;
         self.render.publish(rate, self.playing, None, Some(seek));
     }
@@ -104,7 +129,9 @@ impl ExtraDecks {
                 settings: Cell::new([Channel::default(); 2]),
                 mix: std::array::from_fn(|_| crate::cue_bus::DeckMixControl::new()),
                 eq: std::array::from_fn(|_| crate::mixer_dsp::EqControl::new(rate)),
-                clip_latches: std::array::from_fn(|_| Arc::new(crate::peak_meter::ClipLatch::default())),
+                clip_latches: std::array::from_fn(|_| {
+                    Arc::new(crate::peak_meter::ClipLatch::default())
+                }),
                 inputs: [a, b],
                 tracks: Default::default(),
             },
@@ -149,7 +176,10 @@ impl DualDeckEngine {
 
     /// Like A/B, a pre-fader overload stays visible until explicitly cleared.
     pub(crate) fn extra_clipped(&self, i: usize) -> bool {
-        self.extra.clip_latches.get(i).is_some_and(|clip| clip.active())
+        self.extra
+            .clip_latches
+            .get(i)
+            .is_some_and(|clip| clip.active())
     }
 
     pub(crate) fn clear_extra_clip(&self, i: usize) {
@@ -244,7 +274,12 @@ impl DualDeckEngine {
             time: Duration::ZERO,
             frame: 0,
         });
-        t.render.publish(t.pcm.samples.sample_rate(), play, t.saved.map(|s| s.2), seek);
+        t.render.publish(
+            t.pcm.samples.sample_rate(),
+            play,
+            t.saved.map(|s| s.2),
+            seek,
+        );
         t.render.output_enabled.store(play, Ordering::Release);
         t.playing = play;
         Ok(())
@@ -269,7 +304,12 @@ impl DualDeckEngine {
         i: usize,
         slot: usize,
     ) -> Result<Option<(Duration, Duration)>, String> {
-        let mut state = self.extra.tracks.get(i).ok_or("Unknown mixer channel")?.borrow_mut();
+        let mut state = self
+            .extra
+            .tracks
+            .get(i)
+            .ok_or("Unknown mixer channel")?
+            .borrow_mut();
         let track = state.as_mut().ok_or("Load a track first")?;
         let position = track.render.position().min(track.pcm.duration());
         if let Some((_, start)) = track.pending_loop.filter(|(pad, _)| *pad == slot) {
@@ -285,15 +325,31 @@ impl DualDeckEngine {
 
     /// Active held-pad token and original saved times for the C/D pad indicators.
     pub(crate) fn extra_pad_state(&self, index: usize) -> (usize, Option<(Duration, Duration)>) {
-        self.extra.tracks.get(index).and_then(|state| {
-            let state = state.borrow();
-            let t = state.as_ref()?;
-            Some((t.render.active_pad_token(), t.saved.map(|(start, end, _)| (start, end))))
-        }).unwrap_or_default()
+        self.extra
+            .tracks
+            .get(index)
+            .and_then(|state| {
+                let state = state.borrow();
+                let t = state.as_ref()?;
+                Some((
+                    t.render.active_pad_token(),
+                    t.saved.map(|(start, end, _)| (start, end)),
+                ))
+            })
+            .unwrap_or_default()
     }
 
-    pub(crate) fn extra_pad_action(&self, index: usize, action: PadAction<'_>) -> Result<(), String> {
-        let mut state = self.extra.tracks.get(index).ok_or("Unknown mixer channel")?.borrow_mut();
+    pub(crate) fn extra_pad_action(
+        &self,
+        index: usize,
+        action: PadAction<'_>,
+    ) -> Result<(), String> {
+        let mut state = self
+            .extra
+            .tracks
+            .get(index)
+            .ok_or("Unknown mixer channel")?
+            .borrow_mut();
         let t = state.as_mut().ok_or("Load a track first")?;
         if !self.extra.mode.get() && !matches!(&action, PadAction::Release { .. }) {
             return Err("Switch to four-deck mode first".into());
@@ -324,9 +380,14 @@ impl DualDeckEngine {
                     return Err("Play the deck and release other transport effects first".into());
                 }
                 let region = grid.pad_region(
-                    position, t.pcm.samples.sample_rate(), t.pcm.samples.frames(), slot, slice,
+                    position,
+                    t.pcm.samples.sample_rate(),
+                    t.pcm.samples.frames(),
+                    slot,
+                    slice,
                 )?;
-                t.render.held_pad(slot + if slice { 9 } else { 1 }, Some(region));
+                t.render
+                    .held_pad(slot + if slice { 9 } else { 1 }, Some(region));
             }
             PadAction::Release { slot, slice } => {
                 t.render.held_pad(slot + if slice { 9 } else { 1 }, None);

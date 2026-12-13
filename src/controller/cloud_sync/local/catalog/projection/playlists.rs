@@ -29,7 +29,9 @@ fn hashes(keys: &[String]) -> bool {
     let mut seen = HashSet::with_capacity(keys.len());
     keys.iter().all(|key| {
         key.len() == 64
-            && key.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
             && seen.insert(key)
     })
 }
@@ -57,7 +59,13 @@ pub(super) fn document(
         let payload = encode(&Part { part })?;
         let item = part_key(&payload);
         if let Some(stamp) = enqueue {
-            backend.observe_document("playlists", &item, payload, LocalSource::default(), Some(stamp))?;
+            backend.observe_document(
+                "playlists",
+                &item,
+                payload,
+                LocalSource::default(),
+                Some(stamp),
+            )?;
         }
         pages.push(item);
     }
@@ -145,9 +153,10 @@ fn resolve(
         Head::Paged(index) => index,
     };
     let account = backend.account()?;
-    let mut get = backend.db.prepare(
-        "SELECT payload FROM playlist_parts WHERE scope=? AND account=? AND item=?",
-    ).map_err(err)?;
+    let mut get = backend
+        .db
+        .prepare("SELECT payload FROM playlist_parts WHERE scope=? AND account=? AND item=?")
+        .map_err(err)?;
     let mut tracks = Vec::with_capacity(index.total);
     for key in index.pages {
         cancel.check()?;
@@ -165,7 +174,11 @@ fn resolve(
     if !hashes(&tracks) {
         return Err("A recording appears in multiple playlist pages".into());
     }
-    Ok(Playlist { name: index.name, tracks, query: None })
+    Ok(Playlist {
+        name: index.name,
+        tracks,
+        query: None,
+    })
 }
 
 pub(crate) enum Change {
@@ -182,29 +195,37 @@ impl Change {
     pub(super) fn apply(self, library: &mut Library) -> Result<(), String> {
         match self {
             Self::Remove(id) => library.delete_crate(id),
-            Self::Replace { target, name, query, ids } => {
-                library.apply_synced_crate(target, &name, query.as_deref(), ids)
-            }
+            Self::Replace {
+                target,
+                name,
+                query,
+                ids,
+            } => library.apply_synced_crate(target, &name, query.as_deref(), ids),
         }
     }
 }
 
-const ORDERED_MEMBERS: &str =
-    "SELECT m.track_id FROM crate_tracks m LEFT JOIN crate_set_order o
+const ORDERED_MEMBERS: &str = "SELECT m.track_id FROM crate_tracks m LEFT JOIN crate_set_order o
      ON m.crate_id=o.crate_id AND m.track_id=o.track_id WHERE m.crate_id=?
      ORDER BY o.position IS NULL,o.position,m.track_id LIMIT ?";
 
 // A pending deletion needs a local comparison, not portable audio identifiers.
 // The prefix distinguishes this guard from any SHA-256 of a wire document.
 fn removal_guard(db: &Connection, id: i32) -> Result<String, String> {
-    let (name, query): (String, Option<String>) = db.query_row(
-        "SELECT name,smart_query FROM crates WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?)),
-    ).map_err(err)?;
+    let (name, query): (String, Option<String>) = db
+        .query_row(
+            "SELECT name,smart_query FROM crates WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
     let mut hash = Sha256::new();
     hash.update(encode(&(id, name, query))?.as_bytes());
     hash.update([0]);
     let mut members = db.prepare(ORDERED_MEMBERS).map_err(err)?;
-    let ids = members.query_map(params![id, -1], |r| r.get::<_, i32>(0)).map_err(err)?;
+    let ids = members
+        .query_map(params![id, -1], |r| r.get::<_, i32>(0))
+        .map_err(err)?;
     for member in ids {
         hash.update(member.map_err(err)?.to_be_bytes());
     }
@@ -220,13 +241,17 @@ pub(super) fn read(
     scope: Option<&str>,
 ) -> Result<Option<Playlist>, String> {
     let mut list = db
-        .query_row("SELECT name,smart_query FROM crates WHERE id=?", [id], |r| {
-            Ok(Playlist {
-                name: r.get(0)?,
-                query: r.get(1)?,
-                tracks: Vec::new(),
-            })
-        })
+        .query_row(
+            "SELECT name,smart_query FROM crates WHERE id=?",
+            [id],
+            |r| {
+                Ok(Playlist {
+                    name: r.get(0)?,
+                    query: r.get(1)?,
+                    tracks: Vec::new(),
+                })
+            },
+        )
         .map_err(err)?;
     if list.query.is_some() {
         return Ok(Some(list));
@@ -264,14 +289,25 @@ pub(super) fn read(
 
 impl Backend {
     pub(super) fn capture_playlist_removal(
-        &self, db: &Connection, id: i32, item: &str,
+        &self,
+        db: &Connection,
+        id: i32,
+        item: &str,
     ) -> Result<bool, String> {
         let account = self.account()?;
-        let Some(previous) = self.db.prepare(
-            "SELECT coalesce(fingerprint,'') FROM sync_queue
+        let Some(previous) = self
+            .db
+            .prepare(
+                "SELECT coalesce(fingerprint,'') FROM sync_queue
              WHERE scope=? AND account=? AND kind='playlists' AND item=? AND incoming='null'",
-        ).map_err(err)?.query_row(params![self.scope, account, item], |r| r.get::<_, String>(0))
-            .optional().map_err(err)? else {
+            )
+            .map_err(err)?
+            .query_row(params![self.scope, account, item], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()
+            .map_err(err)?
+        else {
             return Ok(false);
         };
         let guard = removal_guard(db, id)?;
@@ -283,11 +319,13 @@ impl Backend {
         if !previous.starts_with("local:") {
             if let Some(list) = read(db, &self.db, id, None)? {
                 if previous == digest(&document(self, list, None)?) {
-                    self.db.execute(
-                        "UPDATE sync_queue SET fingerprint=?4 WHERE scope=?1 AND account=?2
+                    self.db
+                        .execute(
+                            "UPDATE sync_queue SET fingerprint=?4 WHERE scope=?1 AND account=?2
                          AND kind='playlists' AND item=?3 AND incoming='null'",
-                        params![self.scope, account, item, guard],
-                    ).map_err(err)?;
+                            params![self.scope, account, item, guard],
+                        )
+                        .map_err(err)?;
                     return Ok(true);
                 }
             }
@@ -298,16 +336,25 @@ impl Backend {
 
     /// Resolve exactly one recording, reusing cached digests only for unchanged files.
     pub(super) fn playlist_recording(
-        &self, db: &Connection, key: &str, cancel: &Cancellation,
+        &self,
+        db: &Connection,
+        key: &str,
+        cancel: &Cancellation,
     ) -> Result<(i32, PathBuf), String> {
         cancel.check()?;
-        let id: i32 = self.db.prepare(
-            "SELECT min(id) FROM sync_files WHERE scope=? AND item=? HAVING count(*)=1",
-        ).map_err(err)?.query_row(params![self.scope, key], |r| r.get(0))
-            .optional().map_err(err)?
+        let id: i32 = self
+            .db
+            .prepare("SELECT min(id) FROM sync_files WHERE scope=? AND item=? HAVING count(*)=1")
+            .map_err(err)?
+            .query_row(params![self.scope, key], |r| r.get(0))
+            .optional()
+            .map_err(err)?
             .ok_or("Recording missing or ambiguous. Import it and sync again.")?;
-        let path: String = db.prepare("SELECT path FROM tracks WHERE id=?")
-            .map_err(err)?.query_row([id], |r| r.get(0)).map_err(err)?;
+        let path: String = db
+            .prepare("SELECT path FROM tracks WHERE id=?")
+            .map_err(err)?
+            .query_row([id], |r| r.get(0))
+            .map_err(err)?;
         if self.key_for_file(id, Path::new(&path), cancel)?.0 != key {
             return Err("Playlist recording changed. Synchronize again.".into());
         }

@@ -13,7 +13,9 @@ fn bpm_at(
     tempo: Option<crate::tempo::TempoEstimate>,
     speed: f64,
 ) -> Option<f64> {
-    let base = grid.map(|g| g.bpm_at_position(position)).or_else(|| tempo.map(|t| t.bpm))?;
+    let base = grid
+        .map(|g| g.bpm_at_position(position))
+        .or_else(|| tempo.map(|t| t.bpm))?;
     let bpm = base * speed;
     (bpm.is_finite() && bpm > 0.).then_some(bpm)
 }
@@ -45,7 +47,10 @@ impl AudioController {
                     panel.set_status(Default::default());
                 }
                 Err(e) => {
-                    panel.set_master(c.engaged_follower().map_or(2, |f| i32::from(f == DeckId::A)));
+                    panel.set_master(
+                        c.engaged_follower()
+                            .map_or(2, |f| i32::from(f == DeckId::A)),
+                    );
                     panel.set_status(e.into());
                 }
             }
@@ -79,7 +84,9 @@ impl AudioController {
             if let Some(c) = weak.upgrade() {
                 if let Some(ui) = c.ui.upgrade() {
                     let p = ui.global::<TempoSync>();
-                    let target = c.engaged_follower().unwrap_or_else(|| c.selected_follower(p.get_master()));
+                    let target = c
+                        .engaged_follower()
+                        .unwrap_or_else(|| c.selected_follower(p.get_master()));
                     let result = c.toggle_sync(target);
                     p.set_status(result.err().unwrap_or_default().into());
                     c.tempo_sync_drawn.set(None);
@@ -177,6 +184,8 @@ impl AudioController {
             .map(|(v, _, _)| v);
         panel.set_has_phase(phase.is_some());
         panel.set_phase(phase.unwrap_or_default().clamp(-0.5, 0.5) as f32);
-        panel.set_phase_value(phase.map_or_else(|| "—".into(), |v| format!("{:+.1}°", v * 360.).into()));
+        panel.set_phase_value(
+            phase.map_or_else(|| "—".into(), |v| format!("{:+.1}°", v * 360.).into()),
+        );
     }
 }

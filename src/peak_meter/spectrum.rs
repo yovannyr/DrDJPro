@@ -102,7 +102,8 @@ impl Writer {
         }
         if channel + 1 == channels {
             // Atomically publish both channels, then advance the frame cursor.
-            let bits = u64::from(self.pair[0].to_bits()) | (u64::from(self.pair[1].to_bits()) << 32);
+            let bits =
+                u64::from(self.pair[0].to_bits()) | (u64::from(self.pair[1].to_bits()) << 32);
             ring.slots[self.end as usize % CAPACITY].store(bits, Ordering::Release);
             self.end = self.end.wrapping_add(1);
             ring.end.store(self.end, Ordering::Release);

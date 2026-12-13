@@ -231,8 +231,14 @@ pub(super) const TARGETS: &[(Target, &str)] = &[
 ];
 
 pub(super) const PERFORMANCE_PADS: [Target; 8] = [
-    Target::PerformancePad1, Target::PerformancePad2, Target::PerformancePad3, Target::PerformancePad4,
-    Target::PerformancePad5, Target::PerformancePad6, Target::PerformancePad7, Target::PerformancePad8,
+    Target::PerformancePad1,
+    Target::PerformancePad2,
+    Target::PerformancePad3,
+    Target::PerformancePad4,
+    Target::PerformancePad5,
+    Target::PerformancePad6,
+    Target::PerformancePad7,
+    Target::PerformancePad8,
 ];
 
 impl Target {
@@ -282,12 +288,20 @@ pub(super) fn reserved(name: &str) -> bool {
     name.to_ascii_lowercase().contains("mc4000")
 }
 pub(super) fn feedback_enabled(name: &str, device: Option<&Device>) -> bool {
-    device.and_then(|d| d.feedback).unwrap_or_else(|| model(name).is_some())
+    device
+        .and_then(|d| d.feedback)
+        .unwrap_or_else(|| model(name).is_some())
 }
 
 pub(super) const CUE_PADS: [Target; 8] = [
-    Target::HotCue1, Target::HotCue2, Target::HotCue3, Target::HotCue4,
-    Target::HotCue5, Target::HotCue6, Target::HotCue7, Target::HotCue8,
+    Target::HotCue1,
+    Target::HotCue2,
+    Target::HotCue3,
+    Target::HotCue4,
+    Target::HotCue5,
+    Target::HotCue6,
+    Target::HotCue7,
+    Target::HotCue8,
 ];
 
 // Channel numbers below are MIDI status nibbles (zero based). The two
@@ -296,7 +310,11 @@ fn add_pioneer(list: &mut Vec<Binding>, deck: u8, sb3: bool) {
     use Target::*;
     let mut add = |status, number, target, mode| {
         list.push(Binding {
-            key: Key { status, number }, target, deck, mode, curve: Curve::Linear,
+            key: Key { status, number },
+            target,
+            deck,
+            mode,
+            curve: Curve::Linear,
         });
     };
     add(0x90 | deck, 84, Headphones, Mode::Toggle);
@@ -305,7 +323,12 @@ fn add_pioneer(list: &mut Vec<Binding>, deck: u8, sb3: bool) {
         add(0xb0 | deck, cc, Jog, Mode::Relative);
     }
     for (number, target) in [
-        (0, Pitch), (4, ChannelGain), (7, EqHigh), (11, EqMid), (15, EqLow), (19, Fader),
+        (0, Pitch),
+        (4, ChannelGain),
+        (7, EqHigh),
+        (11, EqMid),
+        (15, EqLow),
+        (19, Fader),
     ] {
         add(0xb0 | deck, number, target, Mode::Absolute);
     }
@@ -321,7 +344,9 @@ fn add_pioneer(list: &mut Vec<Binding>, deck: u8, sb3: bool) {
         }
     }
     let pads = 0x97 + if sb3 { deck } else { deck * 2 };
-    let samples = [Sampler1, Sampler2, Sampler3, Sampler4, Sampler5, Sampler6, Sampler7, Sampler8];
+    let samples = [
+        Sampler1, Sampler2, Sampler3, Sampler4, Sampler5, Sampler6, Sampler7, Sampler8,
+    ];
     for (i, (cue, sample)) in CUE_PADS.into_iter().zip(samples).enumerate() {
         add(pads, i as u8, cue, Mode::Momentary);
         add(pads, 48 + i as u8, sample, Mode::Momentary);
@@ -378,7 +403,11 @@ pub(super) fn bindings(name: &str, dev: Option<&Device>) -> Vec<Binding> {
         if model(name) == Some("Numark Party Mix") {
             let mut add = |status, number, target, mode| {
                 list.push(Binding {
-                    key: Key { status, number }, target, deck, mode, curve: Curve::Linear,
+                    key: Key { status, number },
+                    target,
+                    deck,
+                    mode,
+                    curve: Curve::Linear,
                 });
             };
             for (i, target) in CUE_PADS.into_iter().take(4).enumerate() {
@@ -404,7 +433,10 @@ pub(super) fn bindings(name: &str, dev: Option<&Device>) -> Vec<Binding> {
             }
             None => {
                 list.push(Binding {
-                    key: Key { status: 0xe0 | deck, number: 0 },
+                    key: Key {
+                        status: 0xe0 | deck,
+                        number: 0,
+                    },
                     target: Target::Pitch,
                     deck,
                     mode: Mode::Absolute,

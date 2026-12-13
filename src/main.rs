@@ -351,7 +351,10 @@ fn main() -> Result<(), slint::PlatformError> {
             .map_err(|error| eprintln!("MIDI event relay unavailable, using timer: {error}"))
             .ok()
     });
-    let wake = midi_relay.as_ref().map(midi_wake::Relay::wake).unwrap_or_default();
+    let wake = midi_relay
+        .as_ref()
+        .map(midi_wake::Relay::wake)
+        .unwrap_or_default();
     let midi = if controller.is_some() {
         match mc4000::Input::connect(wake.clone()) {
             Ok(input) => {
@@ -428,13 +431,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let again = wake.clone();
         ui.on_drain_midi(move || {
             let (Some(controller), Some(ui), Some(slot)) =
-                (weak.upgrade(), view.upgrade(), slot.upgrade()) else { return };
+                (weak.upgrade(), view.upgrade(), slot.upgrade())
+            else {
+                return;
+            };
             if !ui.get_controller_reconnect_requested() {
-                let Ok(mut input) = slot.try_borrow_mut() else { return };
+                let Ok(mut input) = slot.try_borrow_mut() else {
+                    return;
+                };
                 if let Some(midi) = input.as_mut() {
                     midi.discard_buttons_before(controller.transport_accept_after());
                     if midi.poll(|command, received| {
-                        let transport = midi_trace && matches!(&command, mc4000::Command::Toggle(_));
+                        let transport =
+                            midi_trace && matches!(&command, mc4000::Command::Toggle(_));
                         if transport {
                             let before = (ui.get_left_playing(), ui.get_right_playing());
                             eprintln!("MC4000 dispatch {command:?} playing_before={before:?}");

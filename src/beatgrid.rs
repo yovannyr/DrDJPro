@@ -430,7 +430,9 @@ impl BeatGrid {
         let (beats, denominator) = self.meter_for_bar(bar);
         let step = 4. / f64::from(denominator);
         let start = self.bar_start_beat_signed(bar);
-        let index = ((quarters - start) / step).floor().clamp(0., f64::from(beats) - 1.);
+        let index = ((quarters - start) / step)
+            .floor()
+            .clamp(0., f64::from(beats) - 1.);
         let lower = start + step * index;
         let closer_to_next =
             self.time_at_beat(lower + step) - seconds <= seconds - self.time_at_beat(lower);
@@ -988,7 +990,10 @@ impl BeatGrid {
     pub(crate) fn marker_boundary(&self, seconds: f64) -> (i64, i64) {
         let beat = self.beat_at_time(seconds);
         let (bar, downbeat) = self.bar_at_beat(beat);
-        ((beat - 1e-9).ceil() as i64, if downbeat { bar } else { bar + 1 })
+        (
+            (beat - 1e-9).ceil() as i64,
+            if downbeat { bar } else { bar + 1 },
+        )
     }
 
     /// Return visible beat lines and any fractional-quarter downbeats.

@@ -86,7 +86,10 @@ impl Lane {
         if self.client.is_none() {
             self.client = Some(Client::spawn(service)?);
         }
-        self.client.as_ref().ok_or("Music service unavailable")?.send(task.clone())?;
+        self.client
+            .as_ref()
+            .ok_or("Music service unavailable")?
+            .send(task.clone())?;
         self.error.clear();
         self.pending = Some(task);
         Ok(())
@@ -123,9 +126,12 @@ impl Lane {
                     self.account = std::mem::take(&mut page.account);
                 }
                 if let Task::Get(query, offset, cursor) = &task {
-                    self.next = page.next.filter(|next| {
-                        *next > *offset || (page.cursor.is_some() && page.cursor != *cursor)
-                    }).map(|next| Task::Get(query.clone(), next, page.cursor.take()));
+                    self.next = page
+                        .next
+                        .filter(|next| {
+                            *next > *offset || (page.cursor.is_some() && page.cursor != *cursor)
+                        })
+                        .map(|next| Task::Get(query.clone(), next, page.cursor.take()));
                 }
                 Some((task, Some(page)))
             }
@@ -149,7 +155,9 @@ impl Lane {
         };
         let session = if self.connected && !self.persistent {
             format!(" · {}", crate::message_text::native("session only"))
-        } else { String::new() };
+        } else {
+            String::new()
+        };
         format!("{} · {state}{session}", service.name())
     }
 }
@@ -196,19 +204,35 @@ impl Online {
     fn publish(&self, d: &MusicLinks<'_>) {
         use slint::{ModelRc, SharedString, VecModel};
         use std::rc::Rc;
-        let labels = self.lanes.iter().zip(SERVICES)
-            .map(|(lane, service)| SharedString::from(lane.label(service))).collect::<Vec<_>>();
-        let states = self.lanes.iter().map(|lane| lane.connected).collect::<Vec<_>>();
+        let labels = self
+            .lanes
+            .iter()
+            .zip(SERVICES)
+            .map(|(lane, service)| SharedString::from(lane.label(service)))
+            .collect::<Vec<_>>();
+        let states = self
+            .lanes
+            .iter()
+            .map(|lane| lane.connected)
+            .collect::<Vec<_>>();
         d.set_accounts(ModelRc::new(VecModel::from(labels)));
         d.set_connected(ModelRc::new(VecModel::from(states)));
-        d.set_signing_in(self.lanes.iter().any(|l| matches!(l.pending, Some(Task::Connect))));
+        d.set_signing_in(
+            self.lanes
+                .iter()
+                .any(|l| matches!(l.pending, Some(Task::Connect))),
+        );
         d.set_busy(self.busy());
         d.set_online_view(self.showing);
         d.set_online_more(self.lanes.iter().any(|l| l.next.is_some()));
         d.set_has_accounts(self.lanes.iter().any(|l| l.connected));
-        let titles = self.playlists.iter().map(|(i, playlist)| {
-            SharedString::from(format!("{} · {}", SERVICES[*i].name(), playlist.name))
-        }).collect::<Vec<_>>();
+        let titles = self
+            .playlists
+            .iter()
+            .map(|(i, playlist)| {
+                SharedString::from(format!("{} · {}", SERVICES[*i].name(), playlist.name))
+            })
+            .collect::<Vec<_>>();
         d.set_playlists(Rc::new(VecModel::from(titles)).into());
     }
 
@@ -229,15 +253,16 @@ impl Online {
     }
 
     fn sources(&self, source: i32) -> Result<Vec<usize>, String> {
-        let mut selected = (0..SERVICES.len()).filter(|&i| {
-            (source == 0 || source == i as i32 + 1) && self.lanes[i].connected
-        }).collect::<Vec<_>>();
+        let mut selected = (0..SERVICES.len())
+            .filter(|&i| (source == 0 || source == i as i32 + 1) && self.lanes[i].connected)
+            .collect::<Vec<_>>();
         if selected.is_empty() {
             return Err("Connect a music service first".into());
         }
         // Public Spotify access excludes integration with other services.
         // Combined requests require the corresponding partner agreement.
-        if selected.len() > 1 && selected.contains(&0)
+        if selected.len() > 1
+            && selected.contains(&0)
             && std::env::var("DRDJ_SPOTIFY_CROSS_SERVICE_APPROVED").as_deref() != Ok("1")
         {
             selected.retain(|i| *i != 0);
@@ -248,10 +273,19 @@ impl Online {
 
 impl Catalog {
     pub(super) fn visible_tracks(&self) -> &[Track] {
-        if self.online.showing { &self.online.tracks } else { &self.tracks }
+        if self.online.showing {
+            &self.online.tracks
+        } else {
+            &self.tracks
+        }
     }
 
-    pub(super) fn online_action(&mut self, d: &MusicLinks<'_>, op: i32, index: i32) -> Result<(), String> {
+    pub(super) fn online_action(
+        &mut self,
+        d: &MusicLinks<'_>,
+        op: i32,
+        index: i32,
+    ) -> Result<(), String> {
         let state = &mut self.online;
         if op == 17 {
             state.cancel();
@@ -273,7 +307,14 @@ impl Catalog {
                     return Err("Confirm the account to disconnect".into());
                 }
                 d.set_confirm_disconnect(-1);
-                requests.push((selection, if op == 10 { Task::Connect } else { Task::Disconnect }));
+                requests.push((
+                    selection,
+                    if op == 10 {
+                        Task::Connect
+                    } else {
+                        Task::Disconnect
+                    },
+                ));
             }
             12 | 13 => {
                 let text = d.get_query().trim().to_owned();
@@ -281,7 +322,8 @@ impl Catalog {
                     return Err("Enter a search term of up to 200 characters".into());
                 }
                 let selected = state.sources(d.get_source())?;
-                let separate = d.get_source() == 0 && state.lanes[0].connected && !selected.contains(&0);
+                let separate =
+                    d.get_source() == 0 && state.lanes[0].connected && !selected.contains(&0);
                 d.set_separate_spotify(separate);
                 state.reset_pages();
                 state.clear_tracks();
@@ -289,7 +331,11 @@ impl Catalog {
                 state.playlists.clear();
                 d.set_playlist_index(-1);
                 for i in selected {
-                    let query = if op == 12 { Query::Search(text.clone()) } else { Query::Playlists };
+                    let query = if op == 12 {
+                        Query::Search(text.clone())
+                    } else {
+                        Query::Playlists
+                    };
                     requests.push((i, Task::Get(query, 0, None)));
                 }
             }
@@ -342,7 +388,9 @@ impl Catalog {
         let mut playlists = false;
         let mut received = false;
         for (i, service) in SERVICES.into_iter().enumerate() {
-            let Some((task, page)) = state.lanes[i].poll() else { continue };
+            let Some((task, page)) = state.lanes[i].poll() else {
+                continue;
+            };
             changed = true;
             if matches!(task, Task::Disconnect) && !state.lanes[i].connected {
                 state.clear_tracks();
@@ -355,7 +403,9 @@ impl Catalog {
                 failure = Some(state.lanes[i].label(service));
                 continue;
             };
-            let Task::Get(query, _, _) = task else { continue };
+            let Task::Get(query, _, _) = task else {
+                continue;
+            };
             received = true;
             if query == Query::Playlists {
                 playlists = true;
@@ -365,16 +415,23 @@ impl Catalog {
                         failure = Some("Playlist limit reached".into());
                         break;
                     }
-                    if !state.playlists.iter().any(|(s, p)| *s == i && p.id == list.id) {
+                    if !state
+                        .playlists
+                        .iter()
+                        .any(|(s, p)| *s == i && p.id == list.id)
+                    {
                         state.playlists.push((i, list));
                     }
                 }
                 continue;
             }
             let list: Arc<str> = match &query {
-                Query::Tracks(id) => state.playlists.iter()
+                Query::Tracks(id) => state
+                    .playlists
+                    .iter()
                     .find(|(s, list)| *s == i && list.id == *id)
-                    .map_or("", |(_, p)| p.name.as_str()).into(),
+                    .map_or("", |(_, p)| p.name.as_str())
+                    .into(),
                 _ => "".into(),
             };
             for item in page.items {
@@ -386,19 +443,35 @@ impl Catalog {
                 if item.id.is_empty() || item.url.is_empty() {
                     continue;
                 }
-                let search = format!("{}\n{}\n{}\n{}", item.title, item.artist, item.album, list).to_lowercase();
+                let search = format!("{}\n{}\n{}\n{}", item.title, item.artist, item.album, list)
+                    .to_lowercase();
                 state.tracks.push(Track {
-                    service: service.name(), url: item.url, title: item.title, artist: item.artist,
-                    album: item.album, genre: item.genre, seconds: item.seconds, bpm: item.bpm,
-                    key: item.key, playlist: list.clone(), search, artwork: item.artwork,
-                    availability: item.availability, preview: item.preview, blocked: item.blocked,
+                    service: service.name(),
+                    url: item.url,
+                    title: item.title,
+                    artist: item.artist,
+                    album: item.album,
+                    genre: item.genre,
+                    seconds: item.seconds,
+                    bpm: item.bpm,
+                    key: item.key,
+                    playlist: list.clone(),
+                    search,
+                    artwork: item.artwork,
+                    availability: item.availability,
+                    preview: item.preview,
+                    blocked: item.blocked,
                 });
             }
         }
         if changed {
             state.publish(d);
             let busy = state.busy();
-            let empty = if playlists { state.playlists.is_empty() } else { state.tracks.is_empty() };
+            let empty = if playlists {
+                state.playlists.is_empty()
+            } else {
+                state.tracks.is_empty()
+            };
             let old_offset = self.offset;
             let filtered = self.filter(d);
             if old_offset > 0 && old_offset < self.results.len() {
@@ -420,8 +493,14 @@ impl Catalog {
     }
 
     pub(super) fn load_artwork(&mut self) {
-        if !self.online.showing { return; }
-        let rows = self.results.iter().skip(self.offset).take(super::PAGE)
+        if !self.online.showing {
+            return;
+        }
+        let rows = self
+            .results
+            .iter()
+            .skip(self.offset)
+            .take(super::PAGE)
             .filter_map(|&i| self.online.tracks.get(i))
             .map(|t| (t.service, t.artwork.as_str()));
         self.online.covers.request(rows);

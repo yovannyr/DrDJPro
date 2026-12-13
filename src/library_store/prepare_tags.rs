@@ -153,7 +153,8 @@ impl Write {
                     "UPDATE track_metadata SET confirmed_key=?1
                      WHERE track_id=?2 AND confirmed_key IS ?3",
                     params![after, self.id, before],
-                )? != 1 {
+                )? != 1
+                {
                     return Err("Track changed. Reopen its metadata editor.".into());
                 }
             }
@@ -192,7 +193,10 @@ impl Write {
             }
         }
         if self.mask & 7 != 0 || self.key.is_some() {
-            super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Library(self.id))?;
+            super::cloud_clock::record(
+                &tx,
+                crate::library::cloud_tracks::Document::Library(self.id),
+            )?;
         }
         tx.commit()?;
         Ok(())

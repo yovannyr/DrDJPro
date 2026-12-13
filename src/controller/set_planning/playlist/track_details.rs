@@ -27,7 +27,11 @@ fn measured_flow(entries: &[Entry]) -> &'static str {
     if RequestedEnergyFlow::Plateau.accepts(levels()) {
         "Plateau"
     } else if turns == 0 {
-        if direction.is_gt() { "Buildup" } else { "Cooldown" }
+        if direction.is_gt() {
+            "Buildup"
+        } else {
+            "Cooldown"
+        }
     } else if turns >= 2 && RequestedEnergyFlow::Wave.accepts(levels()) {
         "Wave"
     } else {
@@ -116,7 +120,11 @@ fn describe(
         let measured = ratings.measured;
         let total = entries.len().saturating_sub(1);
         let mut result = if measured == 0 {
-            format!("{} {} (0/{total})", tr("Mean transition quality"), tr("Unknown"))
+            format!(
+                "{} {} (0/{total})",
+                tr("Mean transition quality"),
+                tr("Unknown")
+            )
         } else {
             let smooth = measured - ratings.weak;
             format!(
@@ -130,25 +138,50 @@ fn describe(
             )
         };
         if let Some((from, score)) = ratings.worst {
-            let _ = write!(result, " · {} {from} → {} ({score}/100)", tr("Weakest transition"), from + 1);
+            let _ = write!(
+                result,
+                " · {} {from} → {} ({score}/100)",
+                tr("Weakest transition"),
+                from + 1
+            );
         }
         if let Some((tempo, energy, tagged, diversity)) = profiles {
             result.push('\n');
             if let Some(p) = tempo {
-                let _ = write!(result, "Ø {:.1} BPM · {:.1}–{:.1} BPM · {} {:.2} BPM²",
-                    p.mean, p.min, p.max, tr("Variance"), p.variance);
+                let _ = write!(
+                    result,
+                    "Ø {:.1} BPM · {:.1}–{:.1} BPM · {} {:.2} BPM²",
+                    p.mean,
+                    p.min,
+                    p.max,
+                    tr("Variance"),
+                    p.variance
+                );
             } else {
                 result.push_str(&tr("Tempo unavailable"));
             }
             if let Some(p) = energy {
                 let level = |e: f32| 1.0 + e * 9.0;
-                let _ = write!(result, " · {} {:.0}–{:.0}/10 · Ø {:.1}/10 ({}/{})",
-                    tr("Energy"), level(p.min), level(p.max), level(p.mean), p.measured, entries.len());
+                let _ = write!(
+                    result,
+                    " · {} {:.0}–{:.0}/10 · Ø {:.1}/10 ({}/{})",
+                    tr("Energy"),
+                    level(p.min),
+                    level(p.max),
+                    level(p.mean),
+                    p.measured,
+                    entries.len()
+                );
             } else {
                 let _ = write!(result, " · {}", tr("Energy unavailable"));
             }
-            let _ = write!(result, " · {} {} ({tagged}/{})", tr("Genre diversity"),
-                diversity.map_or_else(|| tr("Unknown"), |pct| format!("{pct:.0}%")), entries.len());
+            let _ = write!(
+                result,
+                " · {} {} ({tagged}/{})",
+                tr("Genre diversity"),
+                diversity.map_or_else(|| tr("Unknown"), |pct| format!("{pct:.0}%")),
+                entries.len()
+            );
         }
         let distribution = if genres.is_empty() {
             tr("Unknown")
@@ -159,8 +192,13 @@ fn describe(
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let _ = write!(result, "\n{} {} · {} {distribution}",
-            tr("Measured energy flow"), tr(flow), tr("Genre distribution"));
+        let _ = write!(
+            result,
+            "\n{} {} · {} {distribution}",
+            tr("Measured energy flow"),
+            tr(flow),
+            tr("Genre distribution")
+        );
         result
     })
 }
@@ -231,14 +269,18 @@ pub(super) fn rows(
                     tr("Rating"),
                     rating
                 );
-                let energy = entry.energy.filter(|e| (0.0..=1.0).contains(e))
-                    .map(|value| tr(if value < 1. / 3. {
-                        "Low"
-                    } else if value < 2. / 3. {
-                        "Medium"
-                    } else {
-                        "High"
-                    }))
+                let energy = entry
+                    .energy
+                    .filter(|e| (0.0..=1.0).contains(e))
+                    .map(|value| {
+                        tr(if value < 1. / 3. {
+                            "Low"
+                        } else if value < 2. / 3. {
+                            "Medium"
+                        } else {
+                            "High"
+                        })
+                    })
                     .unwrap_or_else(|| unknown.clone());
                 text.push_str(&format!(" · {} {energy}", tr("Energy")));
                 if let Some(tags) = moods {

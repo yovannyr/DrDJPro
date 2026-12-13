@@ -93,7 +93,10 @@ impl AudioController {
             return;
         }
         let overview = ui.global::<HarmonyViews>();
-        let [a, b] = keys.map(|key| key.and_then(CamelotKey::wheel_index).map_or(-1, |i| i as i32));
+        let [a, b] = keys.map(|key| {
+            key.and_then(CamelotKey::wheel_index)
+                .map_or(-1, |i| i as i32)
+        });
         if overview.get_key_a() != a || overview.get_key_b() != b {
             overview.set_key_a(a);
             overview.set_key_b(b);
@@ -123,8 +126,13 @@ impl AudioController {
                 let fraction = counts[i] as f64 / total.max(1) as f64;
                 KeyBin {
                     index: i as i32,
-                    code: format!("{} · {}{}", key, key.display_tonic(),
-                        if key.mode == KeyMode::Minor { "m" } else { "" }).into(),
+                    code: format!(
+                        "{} · {}{}",
+                        key,
+                        key.display_tonic(),
+                        if key.mode == KeyMode::Minor { "m" } else { "" }
+                    )
+                    .into(),
                     count: counts[i].to_string().into(),
                     share: format!("{:.1}%", fraction * 100.0).into(),
                     fraction: fraction as f32,
@@ -166,7 +174,9 @@ impl AudioController {
                 ui.global::<crate::HarmonicFinderDialog>()
                     .invoke_open_finder();
             } else {
-                let returning = ui.get_dialog_stack().iter()
+                let returning = ui
+                    .get_dialog_stack()
+                    .iter()
                     .any(|page| page == DialogPage::HarmonicFinder);
                 c.close_harmonic_finder();
                 if !ui

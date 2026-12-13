@@ -125,8 +125,8 @@ impl Relative {
             // Require successive windows to agree on signed rate, using
             // accumulated phase so fractional cycles do not bias the mean.
             if self.learning_frames != 0 {
-                let average = self.learning_phase * self.rate
-                    / (TAU * f64::from(self.learning_frames));
+                let average =
+                    self.learning_phase * self.rate / (TAU * f64::from(self.learning_frames));
                 if (hz / average - 1.0).abs() > 0.05 {
                     self.learning_frames = 0;
                     self.learning_phase = 0.0;

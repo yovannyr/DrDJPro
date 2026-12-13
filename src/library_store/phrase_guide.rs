@@ -37,7 +37,8 @@ impl Default for Options {
 }
 impl Options {
     pub fn valid(self) -> bool {
-        self.mode < 4 && self.direction < 2
+        self.mode < 4
+            && self.direction < 2
             && [self.global, self.key_tol, self.phrase_tol, self.energy_tol]
                 .iter()
                 .all(|v| *v <= 100)
@@ -98,7 +99,10 @@ impl Request {
             match action {
                 Action::Save(v) if v.valid() => {
                     if data.options != v {
-                        super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Preference("phrase_guide_v1"))?;
+                        super::cloud_clock::record(
+                            &tx,
+                            crate::library::cloud_tracks::Document::Preference("phrase_guide_v1"),
+                        )?;
                     }
                     data.options = v;
                 }

@@ -59,7 +59,10 @@ impl MusicLabels {
     }
     /// Change the DJ's confirmation without replacing a separately edited energy value.
     pub(crate) fn with_key(self, confirmed_key: Option<CamelotKey>) -> Self {
-        Self { confirmed_key, ..self }
+        Self {
+            confirmed_key,
+            ..self
+        }
     }
     pub fn energy(self) -> Option<u8> {
         self.energy
@@ -197,8 +200,11 @@ pub(crate) fn date_year(value: &str) -> Option<&str> {
 
 impl TrackMetadata {
     pub(crate) fn beat_markers(&self) -> Option<crate::audio_analyzer::beat_events::DetectedBeats> {
-        self.remote_beats.clone()
-            .or_else(|| self.analysis.as_ref().and_then(|a| a.detected_beats.clone()))
+        self.remote_beats.clone().or_else(|| {
+            self.analysis
+                .as_ref()
+                .and_then(|a| a.detected_beats.clone())
+        })
     }
 
     pub(crate) fn editable_tags(&self) -> EditableTags {

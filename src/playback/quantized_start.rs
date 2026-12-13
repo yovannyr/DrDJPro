@@ -5,7 +5,11 @@ use crate::beatgrid::QuantizeStep;
 
 impl DualDeckEngine {
     pub(crate) fn pending_quantized_start(&self, id: DeckId) -> bool {
-        self.decks[id.index()].borrow().render.as_ref().is_some_and(|r| r.pending_beat_start())
+        self.decks[id.index()]
+            .borrow()
+            .render
+            .as_ref()
+            .is_some_and(|r| r.pending_beat_start())
     }
 
     pub(crate) fn cancel_quantized_start(&self, id: DeckId) {
@@ -62,9 +66,13 @@ impl DualDeckEngine {
         // A callback can complete a block while we sample it. Retry a bounded
         // number of times instead of launching from stale wall-clock estimates.
         for _ in 0..3 {
-            let Some(stamp) = master.rendered_stamp() else { continue };
+            let Some(stamp) = master.rendered_stamp() else {
+                continue;
+            };
             let beat = grid.next_quantized_frame(
-                master.stamped_position(stamp), source_rate, QuantizeStep::Beat,
+                master.stamped_position(stamp),
+                source_rate,
+                QuantizeStep::Beat,
             )?;
             if beat >= track.samples.frames() || region.is_some_and(|r| beat > r.end) {
                 return Err("No complete beat before the end of the playing region".into());

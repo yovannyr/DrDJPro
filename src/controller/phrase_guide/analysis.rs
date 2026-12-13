@@ -1,7 +1,10 @@
 use crate::{beatgrid::BeatGrid, cancellation::Cancellation};
 use drdjpro_ui_spike::analysis::keys::CamelotKey;
 use drdjpro_ui_spike::preparation::phrases::PhraseType;
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(super) struct Input {
     pub grid: BeatGrid,
@@ -117,7 +120,10 @@ fn measured_grid(
     }
     let mean = |i: usize| totals[i] as f64 / counts[i].max(1) as f64;
     let phase = (0..pulses).max_by(|&a, &b| mean(a).total_cmp(&mean(b)))?;
-    let rival = (0..pulses).filter(|&i| i != phase).map(mean).fold(0., f64::max);
+    let rival = (0..pulses)
+        .filter(|&i| i != phase)
+        .map(mean)
+        .fold(0., f64::max);
     if counts[phase] < 4 || mean(phase) <= rival * 1.15 {
         return None;
     }
@@ -159,18 +165,26 @@ pub(super) fn analyze_loaded(
 ) -> Result<Map, String> {
     let timer = Instant::now();
     let data = crate::audio_analyzer::loaded_phrase_evidence(
-        &pcm, channels, rate, grid.is_none(), cancel,
+        &pcm,
+        channels,
+        rate,
+        grid.is_none(),
+        cancel,
     )?;
     let measured = (pcm.len() / channels) as u64 * 1000 / u64::from(rate);
-    let grid = grid.or_else(|| data.rhythm.and_then(measured_grid))
+    let grid = grid
+        .or_else(|| data.rhythm.and_then(measured_grid))
         .ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?;
-    let mut map = analyze(Input {
-        grid,
-        duration,
-        measured,
-        peaks: data.peaks,
-        boundaries: data.boundaries,
-    }, cancel)?;
+    let mut map = analyze(
+        Input {
+            grid,
+            duration,
+            measured,
+            peaks: data.peaks,
+            boundaries: data.boundaries,
+        },
+        cancel,
+    )?;
     map.detected_key = data.key.as_deref().and_then(CamelotKey::parse);
     map.elapsed_ms = timer.elapsed().as_secs_f64() * 1000.;
     Ok(map)

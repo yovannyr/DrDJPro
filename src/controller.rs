@@ -1,11 +1,10 @@
 //! GUI control plane with injectable file selection and one bounded load worker.
+mod auto_queue;
+mod broadcasting;
 mod camelot_wheel;
 mod chord_pair;
 mod clip_check;
 mod cloud_sync;
-mod broadcasting;
-mod auto_queue;
-mod stream_catalog;
 mod cover_labels;
 mod crate_arrangement;
 mod cue_trim;
@@ -44,6 +43,7 @@ mod set_planning;
 mod set_timeline;
 mod source_monitor;
 mod stem_mixer;
+mod stream_catalog;
 mod tempo_comparison;
 mod tempo_sync;
 mod track_gain;
@@ -186,7 +186,10 @@ struct SyncSession {
 }
 impl SyncSession {
     fn grid_matches(&self, index: usize, live: Option<crate::beatgrid::BeatGrid>) -> bool {
-        if self.guide_estimates.is_some_and(|estimated| estimated[index]) {
+        if self
+            .guide_estimates
+            .is_some_and(|estimated| estimated[index])
+        {
             live.is_none()
         } else {
             live == Some(self.grids[index])
@@ -331,10 +334,15 @@ fn library_row(track: &crate::library::Track) -> crate::LibraryRow {
     let analysis = track.metadata.analysis.as_ref();
     crate::LibraryRow {
         crate_marked: false,
-        date_added: track.metadata.added_ms
+        date_added: track
+            .metadata
+            .added_ms
             .and_then(chrono::DateTime::from_timestamp_millis)
             .map_or_else(Default::default, |date| {
-                date.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string().into()
+                date.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d")
+                    .to_string()
+                    .into()
             }),
         track_color_label: crate::track_metadata::format_track_color(track.metadata.color_rgb)
             .into(),
@@ -388,16 +396,21 @@ fn library_row(track: &crate::library::Track) -> crate::LibraryRow {
         cover: Default::default(),
         bpm: track.catalog_bpm().map_or_else(
             || "—".into(),
-            |bpm| if track.grid.is_some() {
-                format!("{bpm:.2}").into()
-            } else {
-                format!("{bpm:.1}").into()
+            |bpm| {
+                if track.grid.is_some() {
+                    format!("{bpm:.2}").into()
+                } else {
+                    format!("{bpm:.1}").into()
+                }
             },
         ),
         key: track
             .effective_key()
             .map_or_else(|| "—".into(), |key| key.to_string().into()),
-        key_index: track.effective_key().and_then(|k| k.wheel_index()).map_or(-1, |i| i as i32),
+        key_index: track
+            .effective_key()
+            .and_then(|k| k.wheel_index())
+            .map_or(-1, |i| i as i32),
         key_confidence: track.effective_key_confidence().map_or(-1, i32::from),
         gain: analysis.map_or("—".into(), |a| {
             format!("{:+.1}", 20. * a.gain.log10()).into()
@@ -1125,8 +1138,10 @@ impl AudioController {
                         c.cancel_nudge(id);
                         c.engine.borrow().pause(id);
                     } else {
-                        let queued = c.ui.upgrade().is_some_and(|ui| ui.get_quantize_enabled()
-                            && ui.global::<crate::TempoSync>().get_snap_play());
+                        let queued = c.ui.upgrade().is_some_and(|ui| {
+                            ui.get_quantize_enabled()
+                                && ui.global::<crate::TempoSync>().get_snap_play()
+                        });
                         if queued {
                             if let Err(error) = c.engine.borrow().play_on_next_beat(id) {
                                 if let Some(ui) = c.ui.upgrade() {
@@ -1573,7 +1588,9 @@ impl AudioController {
                 }
                 c.measure_library_action(crate::library_perf::Operation::Sort, || {
                     c.library.borrow_mut().sort(field);
-                    if c.library.borrow().active_crate() == 0 && c.saved_table_columns.borrow().is_some() {
+                    if c.library.borrow().active_crate() == 0
+                        && c.saved_table_columns.borrow().is_some()
+                    {
                         let sort = c.library.borrow().table_sort();
                         c.change_table_presentation(|columns| {
                             columns.sort = Some(sort);
@@ -1714,30 +1731,31 @@ impl AudioController {
         controller.wire_video_mixer(ui);
         controller.wire_waveform_lab(ui);
         let weak = Rc::downgrade(&controller);
-        ui.global::<crate::WaveformHover>().on_read(move |index, fraction| {
-            let Some(controller) = weak.upgrade() else {
-                return Default::default();
-            };
-            let Ok(engine) = controller.engine.try_borrow() else {
-                return Default::default();
-            };
-            let source = match index {
-                0 => engine.waveform_source(DeckId::A),
-                1 => engine.waveform_source(DeckId::B),
-                2 | 3 => engine.extra_waveform_source((index - 2) as usize),
-                _ => None,
-            };
-            source
-                .and_then(|(pcm, channels, rate)| {
-                    crate::waveform::hover_readout(&pcm, channels, rate, fraction)
-                })
-                .map(|(time, rms, peak)| crate::WaveformReading {
-                    time: time.into(),
-                    rms,
-                    peak,
-                })
-                .unwrap_or_default()
-        });
+        ui.global::<crate::WaveformHover>()
+            .on_read(move |index, fraction| {
+                let Some(controller) = weak.upgrade() else {
+                    return Default::default();
+                };
+                let Ok(engine) = controller.engine.try_borrow() else {
+                    return Default::default();
+                };
+                let source = match index {
+                    0 => engine.waveform_source(DeckId::A),
+                    1 => engine.waveform_source(DeckId::B),
+                    2 | 3 => engine.extra_waveform_source((index - 2) as usize),
+                    _ => None,
+                };
+                source
+                    .and_then(|(pcm, channels, rate)| {
+                        crate::waveform::hover_readout(&pcm, channels, rate, fraction)
+                    })
+                    .map(|(time, rms, peak)| crate::WaveformReading {
+                        time: time.into(),
+                        rms,
+                        peak,
+                    })
+                    .unwrap_or_default()
+            });
         controller.wire_set_planning(ui);
         controller.wire_source_monitor(ui);
         controller.wire_sampler_tools(ui);
@@ -1830,7 +1848,10 @@ impl AudioController {
         }
         let library = self.library.borrow();
         let id = library.track_id_for_path(&path)?;
-        library.crates().entries.iter()
+        library
+            .crates()
+            .entries
+            .iter()
             .any(|c| c.id == target && c.smart_query.is_none())
             .then_some(id)
     }
@@ -1838,17 +1859,28 @@ impl AudioController {
     fn wire_crates(self: &Rc<Self>, ui: &AppWindow) {
         let weak = Rc::downgrade(self);
         ui.on_accepts_crate_track(move |data, target| {
-            weak.upgrade().is_some_and(|c| c.crate_drop_track(&data, target).is_some())
+            weak.upgrade()
+                .is_some_and(|c| c.crate_drop_track(&data, target).is_some())
         });
         let weak = Rc::downgrade(self);
         ui.on_drop_crate_track(move |data, target| {
-            let Some(c) = weak.upgrade() else { return false };
-            let Some(track) = c.crate_drop_track(&data, target) else { return false };
+            let Some(c) = weak.upgrade() else {
+                return false;
+            };
+            let Some(track) = c.crate_drop_track(&data, target) else {
+                return false;
+            };
             let changed = {
                 let marks = c.crate_marks.borrow();
                 let single = HashSet::from([track]);
-                let ids = if marks.contains(&track) { &*marks } else { &single };
-                c.library.borrow_mut().edit_crate_memberships(target, ids, true)
+                let ids = if marks.contains(&track) {
+                    &*marks
+                } else {
+                    &single
+                };
+                c.library
+                    .borrow_mut()
+                    .edit_crate_memberships(target, ids, true)
             };
             let accepted = changed.is_ok();
             c.crate_changed(changed.map(|n| format!("Added {n} tracks to the crate.")));
@@ -2534,7 +2566,13 @@ impl AudioController {
             .ok_or("Loop slot must be 1 through 8")?;
         self.saved_loop_at(id, command, slot, name.as_str())
     }
-    fn saved_loop_at(&self, id: DeckId, command: usize, slot: usize, name: &str) -> Result<String, String> {
+    fn saved_loop_at(
+        &self,
+        id: DeckId,
+        command: usize,
+        slot: usize,
+        name: &str,
+    ) -> Result<String, String> {
         let snapshot = self.engine.borrow().snapshot(id);
         let path = snapshot.path.ok_or("Load a track first")?;
         let saved = self.library.borrow().saved_loops(&path);
@@ -3248,7 +3286,9 @@ impl AudioController {
                 if radius > 60. {
                     return Ok(());
                 }
-                let rim_range = self.ui.upgrade()
+                let rim_range = self
+                    .ui
+                    .upgrade()
                     .filter(|ui| ui.get_dvs_cdj() && radius >= 44.)
                     .filter(|_| self.engine.borrow().snapshot(id).playing)
                     .map(|ui| match ui.get_dvs_pitch_range() {
@@ -3264,7 +3304,11 @@ impl AudioController {
                 } else {
                     self.begin_platter(id)?;
                 }
-                pointers[index] = Some(PointerPlatter { angle, rim_range, moved_at: now });
+                pointers[index] = Some(PointerPlatter {
+                    angle,
+                    rim_range,
+                    moved_at: now,
+                });
             }
             1 => {
                 let Some(session) = pointers[index] else {
@@ -3288,7 +3332,10 @@ impl AudioController {
                     if let Some(range) = session.rim_range {
                         // One revolution per second gives the selected full bend.
                         // Bound short event intervals to avoid amplifying pointer jitter.
-                        let dt = now.duration_since(session.moved_at).as_secs_f64().max(0.004);
+                        let dt = now
+                            .duration_since(session.moved_at)
+                            .as_secs_f64()
+                            .max(0.004);
                         let ratio = (delta / (std::f64::consts::TAU * dt)).clamp(-1., 1.) * range;
                         self.engine.borrow().set_jog_bend(id, ratio)?;
                         let mut bends = self.jog_bends.get();
@@ -3300,7 +3347,11 @@ impl AudioController {
                             .platter_move_seconds(id, delta.to_degrees() / 200.)?;
                     }
                 }
-                pointers[index] = Some(PointerPlatter { angle, moved_at: now, ..session });
+                pointers[index] = Some(PointerPlatter {
+                    angle,
+                    moved_at: now,
+                    ..session
+                });
             }
             _ => return Err("Invalid platter pointer action".into()),
         }
@@ -4535,7 +4586,9 @@ impl AudioController {
                     self.start_keylock(id, request.factor)
                 } else {
                     let before = self.engine.borrow().command_version(id);
-                    self.engine.borrow().set_speed(id, request.factor)
+                    self.engine
+                        .borrow()
+                        .set_speed(id, request.factor)
                         .and_then(|()| self.master_speed_changed(id, before))
                 }
             };
@@ -4597,8 +4650,12 @@ impl AudioController {
                                 return;
                             }
                             match command {
-                                0 => c.loop_boundary(id).and_then(|pos| c.engine.borrow().set_loop_in(id, pos)),
-                                1 => c.loop_boundary(id).and_then(|pos| c.engine.borrow().set_loop_out(id, pos)),
+                                0 => c
+                                    .loop_boundary(id)
+                                    .and_then(|pos| c.engine.borrow().set_loop_in(id, pos)),
+                                1 => c
+                                    .loop_boundary(id)
+                                    .and_then(|pos| c.engine.borrow().set_loop_out(id, pos)),
                                 2 => {
                                     if c.engine.borrow().snapshot(id).loop_active {
                                         c.engine.borrow().exit_loop(id)
@@ -5600,7 +5657,9 @@ impl AudioController {
                         DeckId::B => ui.get_right_grid_offset(),
                     };
                     if !(-500.0..=500.0).contains(&request) {
-                        return Err("Grid offset must be between −500 and +500 ms in 10 ms steps.".into());
+                        return Err(
+                            "Grid offset must be between −500 and +500 ms in 10 ms steps.".into(),
+                        );
                     }
                     let ms = (request / 10.).round() as i32 * 10;
                     let delta = Duration::from_millis(u64::from(ms.unsigned_abs()));
@@ -5608,12 +5667,17 @@ impl AudioController {
                         editor.offset_origin.checked_sub(delta)
                     } else {
                         editor.offset_origin.checked_add(delta)
-                    }.ok_or("Anchor is outside this track")?;
-                    let current = draft.value().ok_or("Set a downbeat before shifting the grid")?.anchor();
+                    }
+                    .ok_or("Anchor is outside this track")?;
+                    let current = draft
+                        .value()
+                        .ok_or("Set a downbeat before shifting the grid")?
+                        .anchor();
                     // Nudge also moves the warp markers. Restore sub-ms precision after an edge clamp.
                     let shift = target.as_nanos() as i128 - current.as_nanos() as i128;
                     draft.nudge((shift / 1_000_000) as i32)?;
-                    if shift % 1_000_000 != 0 || draft.value().is_some_and(|g| g.anchor() != target) {
+                    if shift % 1_000_000 != 0 || draft.value().is_some_and(|g| g.anchor() != target)
+                    {
                         draft.anchor_here(target)?;
                     }
                     Ok(())
@@ -5692,9 +5756,13 @@ impl AudioController {
                 }
             }
         }
-        if matches!(action, GridAction::Offset | GridAction::Nudge(_) | GridAction::Anchor | GridAction::Clear) {
+        if matches!(
+            action,
+            GridAction::Offset | GridAction::Nudge(_) | GridAction::Anchor | GridAction::Clear
+        ) {
             let ms = editor.draft.value().map_or(0, |grid| {
-                let delta = grid.anchor().as_nanos() as i128 - editor.offset_origin.as_nanos() as i128;
+                let delta =
+                    grid.anchor().as_nanos() as i128 - editor.offset_origin.as_nanos() as i128;
                 (delta as f64 / 1_000_000.).round() as i32
             });
             let slider = ms.clamp(-500, 500) as f32;
@@ -5963,7 +6031,9 @@ impl AudioController {
             ui.set_fx_status("FX session only".into());
         }
         *self.assistant_library.borrow_mut() = path.as_ref().ok().cloned();
-        self.sample_browser.borrow_mut().reset_catalog(path.as_ref().ok().map(PathBuf::as_path));
+        self.sample_browser
+            .borrow_mut()
+            .reset_catalog(path.as_ref().ok().map(PathBuf::as_path));
         let result = path.and_then(crate::library_store::Worker::start);
         match result {
             Ok(worker) => {
@@ -6577,7 +6647,11 @@ impl AudioController {
                 let deck_session = self.inflight_deck_session.borrow_mut().take();
                 match result {
                     Ok(()) => {
-                        if columns.is_some() || quantize.is_some() || output.is_some() || fx.is_some() {
+                        if columns.is_some()
+                            || quantize.is_some()
+                            || output.is_some()
+                            || fx.is_some()
+                        {
                             self.cloud_settings_saved();
                         }
                         if let Some(columns) = columns {
@@ -6851,7 +6925,8 @@ impl AudioController {
             mixer_save.map_err(|error| format!("Mixer not saved: {error}")),
         );
         if let Some(error) = sampler_error {
-            saved = Self::combine_save_results(saved, Err(format!("Sampler bank not saved: {error}")));
+            saved =
+                Self::combine_save_results(saved, Err(format!("Sampler bank not saved: {error}")));
         }
         let preferences = if self.storage_ready.get() && self.persistence.borrow().is_some() {
             match self.quantize_preferences() {
@@ -7185,7 +7260,8 @@ impl AudioController {
             s.preferences.tuning[slot].clone(),
             None,
         )?);
-        self.sample_browser.borrow_mut().manual_load = s.job.as_ref().map(|job| (job.slot, job.token));
+        self.sample_browser.borrow_mut().manual_load =
+            s.job.as_ref().map(|job| (job.slot, job.token));
         self.sampler_status(format!("Loading sampler slot {}", slot + 1));
         Ok(())
     }
@@ -7227,7 +7303,8 @@ impl AudioController {
             result.filter(|r| !matches!(r, Err(std::sync::mpsc::TryRecvError::Empty)))
         {
             let job = s.job.take().expect("Sampler job produced this result");
-            let manual = self.sample_browser.borrow_mut().manual_load.take() == Some((job.slot, job.token));
+            let manual =
+                self.sample_browser.borrow_mut().manual_load.take() == Some((job.slot, job.token));
             match result {
                 Ok(Ok(Some(loaded)))
                     if Arc::ptr_eq(&job.shared, &s.shared)
@@ -7235,7 +7312,8 @@ impl AudioController {
                 {
                     {
                         let mut browser = self.sample_browser.borrow_mut();
-                        browser.waveforms[job.slot] = sample_browser::pad_waveform(&loaded.info.peaks);
+                        browser.waveforms[job.slot] =
+                            sample_browser::pad_waveform(&loaded.info.peaks);
                         if manual {
                             browser.catalog.used(&loaded.path);
                         }
@@ -7347,13 +7425,16 @@ impl AudioController {
                 } else {
                     name
                 };
-                let custom = s.preferences.paths[source].as_deref()
+                let custom = s.preferences.paths[source]
+                    .as_deref()
                     .and_then(|path| browser.catalog.category(path));
                 crate::SamplerRow {
                     name: name.into(),
                     trigger_count: s.trigger_count[i].min(i32::MAX as u32) as i32,
                     file_size: sample_browser::file_size(info.and_then(|d| d.bytes)),
-                    waveform: info.map(|_| browser.waveforms[source].clone()).unwrap_or_default(),
+                    waveform: info
+                        .map(|_| browser.waveforms[source].clone())
+                        .unwrap_or_default(),
                     loaded,
                     busy,
                     playing: s.shared.active(i),
@@ -7363,7 +7444,10 @@ impl AudioController {
                             format!("{}.{:03} s", d.duration_ms / 1000, d.duration_ms % 1000).into()
                         })
                         .unwrap_or_default(),
-                    category: custom.or_else(|| info.map(|d| d.category.as_str())).unwrap_or_default().into(),
+                    category: custom
+                        .or_else(|| info.map(|d| d.category.as_str()))
+                        .unwrap_or_default()
+                        .into(),
                     color_id: custom.map_or_else(
                         || info.map_or(0, |d| d.color),
                         crate::sampler::info::PadInfo::color_for,
@@ -8079,7 +8163,7 @@ impl AudioController {
             }
         }
         self.finish_playlist_load(id, ui.get_status());
-        self.mix_loaded(id,!restore_failed);
+        self.mix_loaded(id, !restore_failed);
         if restore_failed {
             self.controller_load_press.borrow_mut().take();
         } else if let Some(press) = self.controller_load_press.borrow_mut().as_mut() {
@@ -8473,7 +8557,9 @@ impl AudioController {
     /// Transport, drift correction, FFT and library work stay on their own schedules.
     pub(crate) fn refresh_playback_positions(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let Ok(engine) = self.engine.try_borrow() else { return };
+        let Ok(engine) = self.engine.try_borrow() else {
+            return;
+        };
         let decks = [DeckId::A, DeckId::B].map(|id| engine.display_timing(id));
         if let Ok(mut monitor) = self.beat_monitor.try_borrow_mut() {
             monitor.paint_positions(&ui, &engine, &decks);
@@ -8586,9 +8672,12 @@ impl AudioController {
             let expired = self.jog_bends.get()[index]
                 .is_some_and(|time| time.elapsed() >= Duration::from_millis(120));
             let pointer = self.pointer_platters.get()[index];
-            let pointer_hidden = pointer.is_some() && self.ui.upgrade().is_none_or(|ui| {
-                ui.get_layout_index() == 2 || !ui.get_audio_enabled() || ui.get_controller_editor_open()
-            });
+            let pointer_hidden = pointer.is_some()
+                && self.ui.upgrade().is_none_or(|ui| {
+                    ui.get_layout_index() == 2
+                        || !ui.get_audio_enabled()
+                        || ui.get_controller_editor_open()
+                });
             let rim_stopped = pointer.is_some_and(|p| p.rim_range.is_some())
                 && !self.engine.borrow().snapshot(id).playing;
             if expired {
@@ -8893,7 +8982,9 @@ impl AudioController {
             return;
         }
         let rows = ui.get_library_rows();
-        let Some(model) = rows.as_any().downcast_ref::<LibraryRows>() else { return };
+        let Some(model) = rows.as_any().downcast_ref::<LibraryRows>() else {
+            return;
+        };
         let library = self.library.borrow();
         let tracks = model.rows.iter().filter_map(|&id| library.track_by_id(id));
         let tab = ui.get_library_tab();
@@ -8913,7 +9004,9 @@ impl AudioController {
             4 if self.analysis_batch.borrow().is_none() => {
                 let tracks = tracks.filter(|track| track.available);
                 let mut marks = self.analysis_marks.borrow_mut();
-                let clear = tracks.clone().all(|track| marks.get(&track.id) == Some(&track.path));
+                let clear = tracks
+                    .clone()
+                    .all(|track| marks.get(&track.id) == Some(&track.path));
                 for track in tracks {
                     if clear {
                         marks.remove(&track.id);
@@ -9578,11 +9671,12 @@ impl AudioController {
         // analysis. In-flight requests and the worker cache need exact versions.
         let same_page = worker.wanted.is_none()
             && worker.published.as_ref().is_some_and(|page| {
-                page == &spec || (page.analysis_revision != spec.analysis_revision
-                    && crate::library::SearchSpec {
-                        analysis_revision: spec.analysis_revision,
-                        ..page.clone()
-                    } == spec)
+                page == &spec
+                    || (page.analysis_revision != spec.analysis_revision
+                        && crate::library::SearchSpec {
+                            analysis_revision: spec.analysis_revision,
+                            ..page.clone()
+                        } == spec)
             });
         if same_page {
             if let Some(ids) = library.cached_visible_ids() {
@@ -9600,7 +9694,11 @@ impl AudioController {
             self.publish_track_selection(&ui, -1);
             return;
         }
-        let key = (spec.generation, (spec.revision, spec.analysis_revision), spec.scope);
+        let key = (
+            spec.generation,
+            (spec.revision, spec.analysis_revision),
+            spec.scope,
+        );
         if !worker
             .projection
             .as_ref()
@@ -10307,7 +10405,9 @@ impl AudioController {
             library.selected_id(),
         );
         if self.displayed_analysis.get() != Some(revision) {
-            self.prepare_timeline.borrow_mut().publish(&ui, track, revision.0);
+            self.prepare_timeline
+                .borrow_mut()
+                .publish(&ui, track, revision.0);
             ui.set_prepare_grid_bpm(
                 track
                     .and_then(|t| t.grid)
@@ -10323,7 +10423,9 @@ impl AudioController {
                 .and_then(|k| k.wheel_index());
             ui.set_prepare_confirmed_key(confirmed.map_or(-1, |i| i as i32));
             ui.set_prepare_key_confidence(
-                track.and_then(|t| t.effective_key_confidence()).map_or(-1, i32::from),
+                track
+                    .and_then(|t| t.effective_key_confidence())
+                    .map_or(-1, i32::from),
             );
             ui.set_pitch_classes(
                 result
@@ -10333,12 +10435,17 @@ impl AudioController {
                     }),
             );
             let intervals = result.and_then(|analysis| analysis.beat_interval_stats());
-            ui.set_analysis_beat_count(track.and_then(|t| t.metadata.beat_markers())
-                .map_or(-1, |beats| beats.len() as i32));
+            ui.set_analysis_beat_count(
+                track
+                    .and_then(|t| t.metadata.beat_markers())
+                    .map_or(-1, |beats| beats.len() as i32),
+            );
             ui.set_analysis_variation(
                 intervals
                     .filter(|s| s.mean_ms > 0.0 && s.variance_ms2.is_finite())
-                    .map_or(-1, |s| (100.0 * s.variance_ms2.sqrt() / s.mean_ms).round() as i32),
+                    .map_or(-1, |s| {
+                        (100.0 * s.variance_ms2.sqrt() / s.mean_ms).round() as i32
+                    }),
             );
             ui.set_analysis_danceability(
                 result.and_then(|a| a.danceability()).map_or(-1, i32::from),
@@ -15050,18 +15157,29 @@ mod tests {
         let file = wav_file(8192, 48_000);
         let selected = wav_file(4096, 48_000);
         let path = file.path().to_owned();
-        let c = AudioController::wire(&ui, engine.clone(), Arc::new(move || Some(path.clone())), Arc::new(|| None));
+        let c = AudioController::wire(
+            &ui,
+            engine.clone(),
+            Arc::new(move || Some(path.clone())),
+            Arc::new(|| None),
+        );
         ui.set_audio_enabled(true);
         ui.show().unwrap();
         ui.window().set_size(slint::LogicalSize::new(1280., 720.));
         let size = ui.window().size();
         ui.invoke_menu_dispatch(crate::MenuAction::FourSlots);
         c.poll_extra_decks();
-        c.library.borrow_mut().insert([selected.path().canonicalize().unwrap()]);
+        c.library
+            .borrow_mut()
+            .insert([selected.path().canonicalize().unwrap()]);
         c.publish_library();
         finish_search(&c);
         ui.invoke_select_library(1);
-        for mode in [crate::LayoutMode::Classic, crate::LayoutMode::Modern, crate::LayoutMode::Performance] {
+        for mode in [
+            crate::LayoutMode::Classic,
+            crate::LayoutMode::Modern,
+            crate::LayoutMode::Performance,
+        ] {
             ui.set_view_mode(mode);
             for action in [crate::MenuAction::TwoDecks, crate::MenuAction::FourSlots] {
                 ui.invoke_menu_dispatch(action);
@@ -15080,11 +15198,12 @@ mod tests {
         assert!(library.size().height >= 320.);
         control(&ui, "Reduce track library").invoke_accessible_default_action();
         let scroll = |delta_y| {
-            ui.window().dispatch_event(slint::platform::WindowEvent::PointerScrolled {
-                position: slint::LogicalPosition::new(12., top - 20.),
-                delta_x: 0.,
-                delta_y,
-            });
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(12., top - 20.),
+                    delta_x: 0.,
+                    delta_y,
+                });
             i_slint_backend_testing::testing_backend::mock_elapsed_time(50);
         };
         let reveal = |label: &str| {
@@ -15108,7 +15227,12 @@ mod tests {
                 c.poll_extra_decks();
                 std::thread::sleep(Duration::from_millis(1));
             }
-            assert_eq!(engine.extra_track_path(slot), Some(expected.canonicalize().unwrap()), "{}", ui.get_status());
+            assert_eq!(
+                engine.extra_track_path(slot),
+                Some(expected.canonicalize().unwrap()),
+                "{}",
+                ui.get_status()
+            );
         };
         for (slot, name) in ["C", "D"].into_iter().enumerate() {
             ui.set_view_mode(crate::LayoutMode::Performance);
@@ -18456,7 +18580,11 @@ mod tests {
             .borrow_mut()
             .insert([a.path().to_owned(), b.path().to_owned()]);
         let id = c.library.borrow_mut().create_crate("Normal").unwrap();
-        let smart = c.library.borrow_mut().create_smart_crate("Smart", "mix").unwrap();
+        let smart = c
+            .library
+            .borrow_mut()
+            .create_smart_crate("Smart", "mix")
+            .unwrap();
         c.publish_library();
         finish_search(&c);
         let data = ui.invoke_track_transfer(a.path().to_string_lossy().as_ref().into());
@@ -18475,7 +18603,12 @@ mod tests {
             entries.iter().find(|e| e.id == id).unwrap().tracks,
             std::collections::HashSet::from([1, 2])
         );
-        assert!(entries.iter().find(|e| e.id == smart).unwrap().tracks.is_empty());
+        assert!(entries
+            .iter()
+            .find(|e| e.id == smart)
+            .unwrap()
+            .tracks
+            .is_empty());
     }
 
     #[test]
@@ -21058,13 +21191,27 @@ mod tests {
         assert_eq!(ui.get_selected_track(), 1);
         assert_eq!(ui.get_table_scroll_x(), scroll);
         control(&ui, "Close track columns").invoke_accessible_default_action();
-        let added = c.library.borrow().track_by_id(1).unwrap().metadata.added_ms.unwrap();
+        let added = c
+            .library
+            .borrow()
+            .track_by_id(1)
+            .unwrap()
+            .metadata
+            .added_ms
+            .unwrap();
         let expected_date = chrono::DateTime::from_timestamp_millis(added)
             .unwrap()
             .with_timezone(&chrono::Local)
             .format("%Y-%m-%d")
             .to_string();
-        assert_eq!(ui.get_library_rows().row_data(0).unwrap().date_added.as_str(), expected_date);
+        assert_eq!(
+            ui.get_library_rows()
+                .row_data(0)
+                .unwrap()
+                .date_added
+                .as_str(),
+            expected_date
+        );
         assert!(!ui.get_table_columns().iter().any(|column| column.id == 21));
         ui.invoke_change_table_column(21, 0);
         ui.invoke_sort_library(21);
@@ -21090,7 +21237,14 @@ mod tests {
         assert_eq!(ui.get_table_sort_field(), 21);
         assert!(ui.get_table_sort_descending());
         assert!(ui.get_table_columns().iter().any(|column| column.id == 21));
-        assert_eq!(ui.get_library_rows().row_data(0).unwrap().date_added.as_str(), expected_date);
+        assert_eq!(
+            ui.get_library_rows()
+                .row_data(0)
+                .unwrap()
+                .date_added
+                .as_str(),
+            expected_date
+        );
         assert!(!ui.get_cover_overlay_enabled());
         assert_eq!(ui.get_table_columns().row_data(0).unwrap().id, 0);
         assert!(!ui.get_table_columns().iter().any(|column| column.id == 7));

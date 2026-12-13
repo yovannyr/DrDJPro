@@ -59,7 +59,12 @@ pub(crate) struct Routing {
 
 impl Default for Routing {
     fn default() -> Self {
-        Self { two: [0, 1], four: [0, 1, 2, 3], curve: Curve::Linear, bypass: false }
+        Self {
+            two: [0, 1],
+            four: [0, 1, 2, 3],
+            curve: Curve::Linear,
+            bypass: false,
+        }
     }
 }
 
@@ -73,7 +78,11 @@ impl Routing {
     }
 
     pub(crate) fn order(self, four: bool) -> [u8; 4] {
-        if four { self.four } else { [self.two[0], self.two[1], 2, 3] }
+        if four {
+            self.four
+        } else {
+            [self.two[0], self.two[1], 2, 3]
+        }
     }
 
     pub(crate) fn assign(&mut self, four: bool, deck: usize, channel: usize) -> bool {
@@ -117,7 +126,11 @@ fn unit(level: f32) -> f32 {
 
 #[cfg(test)]
 pub(super) fn gains(levels: MixerLevels, strips: [Strip; 2]) -> [f32; 2] {
-    pair_gains(levels, strips, Routing::default().weights(levels.crossfader))
+    pair_gains(
+        levels,
+        strips,
+        Routing::default().weights(levels.crossfader),
+    )
 }
 
 fn pair_gains(levels: MixerLevels, strips: [Strip; 2], weights: [f32; 2]) -> [f32; 2] {
@@ -212,7 +225,11 @@ impl DualDeckEngine {
     }
 
     pub(crate) fn set_crossfade(&self, curve: Curve, bypass: bool) {
-        self.routing.set(Routing { curve, bypass, ..self.routing.get() });
+        self.routing.set(Routing {
+            curve,
+            bypass,
+            ..self.routing.get()
+        });
         self.publish_mixer_gains(true);
     }
 
@@ -310,8 +327,16 @@ impl Session {
         let old = self.routing.order(self.four_decks);
         let new = routing.order(four);
         let channels = [
-            Channel { strip: self.strips[0], volume: self.levels.channel_a, eq: self.eq[0] },
-            Channel { strip: self.strips[1], volume: self.levels.channel_b, eq: self.eq[1] },
+            Channel {
+                strip: self.strips[0],
+                volume: self.levels.channel_a,
+                eq: self.eq[0],
+            },
+            Channel {
+                strip: self.strips[1],
+                volume: self.levels.channel_b,
+                eq: self.eq[1],
+            },
             self.extra[0],
             self.extra[1],
         ];
@@ -353,7 +378,10 @@ impl Session {
             && super::master_dynamics::valid(&self.mastering)
             && self.mastering_extras.valid()
             && self.mastering_venue <= 6
-            && self.mastering_info.iter().all(|p| p.venue <= 6 && p.extras.valid())
+            && self
+                .mastering_info
+                .iter()
+                .all(|p| p.venue <= 6 && p.extras.valid())
             && self
                 .mastering_presets
                 .iter()

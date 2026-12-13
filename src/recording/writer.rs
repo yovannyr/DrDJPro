@@ -249,13 +249,20 @@ impl Segment {
             frames: 0,
             bytes: 0,
         };
-        Ok(Self { encoder, dir, entry })
+        Ok(Self {
+            encoder,
+            dir,
+            entry,
+        })
     }
     fn write(&mut self, bytes: &mut Vec<u8>, timeout: Duration) -> Result<(), String> {
         // Even a failed first write may have put some audio on disk.
         self.dir.disable_cleanup(true);
         self.encoder.write(bytes, timeout).map_err(|e| {
-            format!("{e} Unfinished recording folder: {}", self.dir.path().display())
+            format!(
+                "{e} Unfinished recording folder: {}",
+                self.dir.path().display()
+            )
         })?;
         self.entry.frames += (bytes.len() / 8) as u64;
         Ok(())
@@ -265,7 +272,10 @@ impl Segment {
             if self.entry.frames == 0 {
                 e
             } else {
-                format!("{e} Unfinished recording folder: {}", self.dir.path().display())
+                format!(
+                    "{e} Unfinished recording folder: {}",
+                    self.dir.path().display()
+                )
             }
         })?;
         if self.entry.frames == 0 {
@@ -342,12 +352,19 @@ fn run(
             }
         }
         if last_size.elapsed() >= Duration::from_millis(500) {
-            let writing = segment.as_ref().and_then(|stage| {
-                fs::metadata(stage.dir.path().join(format!("audio.{}", opt.format))).ok()
-            }).map_or(0, |meta| meta.len());
-            let retiring = finalizer.as_ref().map_or(0, |worker| worker.pending_bytes());
+            let writing = segment
+                .as_ref()
+                .and_then(|stage| {
+                    fs::metadata(stage.dir.path().join(format!("audio.{}", opt.format))).ok()
+                })
+                .map_or(0, |meta| meta.len());
+            let retiring = finalizer
+                .as_ref()
+                .map_or(0, |worker| worker.pending_bytes());
             measured.fetch_max(
-                finalized_bytes.saturating_add(retiring).saturating_add(writing),
+                finalized_bytes
+                    .saturating_add(retiring)
+                    .saturating_add(writing),
                 Ordering::Relaxed,
             );
             last_size = Instant::now();
@@ -417,7 +434,9 @@ fn run(
         count.fetch_add((bytes.len() / 8) as u64, Ordering::Relaxed);
         if segment.as_ref().is_some_and(|s| s.entry.frames == limit) {
             if let Some(worker) = &mut finalizer {
-                let estimate = measured.load(Ordering::Relaxed).saturating_sub(finalized_bytes);
+                let estimate = measured
+                    .load(Ordering::Relaxed)
+                    .saturating_sub(finalized_bytes);
                 if let Err(error) = worker.submit(&mut segment, estimate) {
                     failure = Some(error);
                     break;

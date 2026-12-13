@@ -407,26 +407,44 @@ impl AudioController {
                         label: format!(
                             "{} · {}{} · {:.3} – {:.3} s{}",
                             i + 1,
-                            e.project.labels.get(&slice.id).cloned().unwrap_or_else(|| format!("#{:02}", slice.id)),
+                            e.project
+                                .labels
+                                .get(&slice.id)
+                                .cloned()
+                                .unwrap_or_else(|| format!("#{:02}", slice.id)),
                             if slice.looped { " ↻" } else { "" },
                             slice.start as f64 / f64::from(e.source.identity.rate),
                             slice.end as f64 / f64::from(e.source.identity.rate),
-                            if !slice.fx.bypass && slice.fx != Fx::default() { " · FX" } else { "" }
-                        ).into(),
+                            if !slice.fx.bypass && slice.fx != Fx::default() {
+                                " · FX"
+                            } else {
+                                ""
+                            }
+                        )
+                        .into(),
                     })
                     .collect::<Vec<_>>(),
             ))
             .into(),
         );
         d.set_patterns(string_model(
-            e.project.patterns.iter().map(|p| performance::preview(p, e.source.identity.rate)),
+            e.project
+                .patterns
+                .iter()
+                .map(|p| performance::preview(p, e.source.identity.rate)),
         ));
         d.set_presets(string_model(
             e.presets.iter().map(|(n, desc)| format!("{n} · {desc}")),
         ));
         if let Some(slice) = e.project.slices.iter().find(|s| e.selected.contains(&s.id)) {
             let fx = slice.fx;
-            d.set_slice_label(e.project.labels.get(&slice.id).map_or("", String::as_str).into());
+            d.set_slice_label(
+                e.project
+                    .labels
+                    .get(&slice.id)
+                    .map_or("", String::as_str)
+                    .into(),
+            );
             d.set_gain(i32::from(slice.gain));
             d.set_tint(i32::from(slice.tint));
             d.set_looped(slice.looped);
@@ -508,8 +526,12 @@ impl AudioController {
                 )
             });
         let length = e.source.identity.frames;
-        d.set_progress(e.position.as_ref().filter(|p| !p.done.load(Ordering::Acquire))
-            .map_or(-1., |p| p.progress().clamp(0., 1.)));
+        d.set_progress(
+            e.position
+                .as_ref()
+                .filter(|p| !p.done.load(Ordering::Acquire))
+                .map_or(-1., |p| p.progress().clamp(0., 1.)),
+        );
         if state.playhead != pos {
             state.playhead = pos;
             d.set_playing(pos.map_or(0, |p| p.0 as i32));

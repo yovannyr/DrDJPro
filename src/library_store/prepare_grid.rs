@@ -96,13 +96,18 @@ impl Store {
                 if saved_prepare_grid(&tx, request.id)? != request.expected {
                     return Err("Saved grid changed; reopen the tempo comparison".into());
                 }
-                request.expected.ok_or("Save a beatgrid before locking it")?;
+                request
+                    .expected
+                    .ok_or("Save a beatgrid before locking it")?;
                 tx.execute(
                     "UPDATE track_grids SET locked=?1 WHERE track_id=?2",
                     params![grid.is_locked(), request.id],
                 )
                 .map_err(|e| e.to_string())?;
-                super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Grid(request.id))?;
+                super::cloud_clock::record(
+                    &tx,
+                    crate::library::cloud_tracks::Document::Grid(request.id),
+                )?;
             }
             GridEdit::Tempo => write_tempo(&tx, request.id, request.expected.as_ref(), grid)?,
         }

@@ -16,7 +16,12 @@ pub(super) fn show(ui: &AppWindow, page: catalog::History) {
         format!("{}–{} / {}", page.offset + 1, end, page.total)
     };
     let live = page.rows.iter().filter(|row| !row.rehearsal);
-    let max_peak = live.clone().filter_map(|row| row.peak).max().unwrap_or(0).max(1);
+    let max_peak = live
+        .clone()
+        .filter_map(|row| row.peak)
+        .max()
+        .unwrap_or(0)
+        .max(1);
     let max_rate = live.map(|row| row.bitrate).max().unwrap_or(0).max(1);
     let rows = page
         .rows
@@ -35,8 +40,14 @@ pub(super) fn show(ui: &AppWindow, page: catalog::History) {
                 elapsed: duration.into(),
                 volume: format!("{:.2} MiB", row.bytes as f64 / 1048576.).into(),
                 drops: row.drops.to_string().into(),
-                peak: row.peak.map_or_else(|| "—".into(), |n| n.to_string()).into(),
-                average: row.average.map_or_else(|| "—".into(), |n| format!("{n:.1}")).into(),
+                peak: row
+                    .peak
+                    .map_or_else(|| "—".into(), |n| n.to_string())
+                    .into(),
+                average: row
+                    .average
+                    .map_or_else(|| "—".into(), |n| format!("{n:.1}"))
+                    .into(),
                 chat: row.chat.to_string().into(),
                 bitrate: format!("{} kb/s", row.bitrate).into(),
                 reconnect: row.reconnect.to_string().into(),
@@ -60,7 +71,11 @@ pub(super) fn show(ui: &AppWindow, page: catalog::History) {
     } else {
         -1
     });
-    panel.set_next(if end < page.total { i32::try_from(end).unwrap_or(-1) } else { -1 });
+    panel.set_next(if end < page.total {
+        i32::try_from(end).unwrap_or(-1)
+    } else {
+        -1
+    });
     panel.set_rows(Rc::new(VecModel::from(rows)).into());
     panel.set_trend(Rc::new(VecModel::from(trend)).into());
 }

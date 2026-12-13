@@ -71,8 +71,11 @@ pub fn clear_cache() -> Result<()> {
 #[cfg(feature = "ml-import")]
 pub(super) fn budget() -> Result<u64> {
     let mib = match std::env::var("DRDJ_STEM_CACHE_MIB") {
-        Ok(s) => s.trim().parse::<u64>()
-            .map_err(|_| "DRDJ_STEM_CACHE_MIB must be a number in MiB")?.clamp(128, 8192),
+        Ok(s) => s
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| "DRDJ_STEM_CACHE_MIB must be a number in MiB")?
+            .clamp(128, 8192),
         Err(std::env::VarError::NotPresent) => 256,
         Err(e) => return Err(e.into()),
     };
@@ -96,7 +99,9 @@ pub(super) fn publish(
     files.retain(|r| r.1 != slot);
     files.sort_by_key(|r| r.0);
     let mut count = files.len();
-    let mut size = files.iter().try_fold(bytes, |sum, r| sum.checked_add(r.2))
+    let mut size = files
+        .iter()
+        .try_fold(bytes, |sum, r| sum.checked_add(r.2))
         .ok_or("Stem cache size overflow")?;
     let file = temp.persist(slot)?;
     for (_, path, n) in files {
@@ -107,7 +112,9 @@ pub(super) fn publish(
             if e.kind() != std::io::ErrorKind::NotFound {
                 drop(file);
                 fs::remove_file(slot).map_err(|rollback| {
-                    format!("Stem cache eviction failed ({e}). Could not undo publication: {rollback}")
+                    format!(
+                        "Stem cache eviction failed ({e}). Could not undo publication: {rollback}"
+                    )
                 })?;
                 return Err(format!("Cannot make room in the stem cache: {e}").into());
             }

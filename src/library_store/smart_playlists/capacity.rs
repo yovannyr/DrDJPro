@@ -6,7 +6,10 @@ use rusqlite::Transaction;
 pub(super) fn allow_creation(tx: &Transaction<'_>) -> super::StoreResult<()> {
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM smart_playlists", [], |r| r.get(0))?;
     if count >= 50 {
-        return Err("This library already contains 50 smart playlists. Delete one before creating another.".into());
+        return Err(
+            "This library already contains 50 smart playlists. Delete one before creating another."
+                .into(),
+        );
     }
     Ok(())
 }

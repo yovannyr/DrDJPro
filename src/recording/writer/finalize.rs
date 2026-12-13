@@ -39,7 +39,11 @@ impl Finalizer {
 
     /// Keep a full segment with the producer if the previous encoder is
     /// still retiring after an entire split interval or the worker has died.
-    pub(super) fn submit(&mut self, slot: &mut Option<Segment>, estimate: u64) -> Result<(), String> {
+    pub(super) fn submit(
+        &mut self,
+        slot: &mut Option<Segment>,
+        estimate: u64,
+    ) -> Result<(), String> {
         if self.pending.is_some() {
             return Err("Recording stopped because the previous split is still saving.".into());
         }

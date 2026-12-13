@@ -3,8 +3,8 @@ mod criteria;
 mod deck_load;
 mod editor;
 mod ordering;
-mod row_drag;
 mod recommendations;
+mod row_drag;
 mod track_details;
 mod transitions;
 use crate::library_store::smart_playlists::{
@@ -63,18 +63,18 @@ impl Storage {
     }
 
     fn show_choices(&self, view: &AppWindow) {
-        view.planning_dialog().set_saved_playlists(row_model(
-            self.choices
-                .iter()
-                .map(|s| {
-                    let duration = s.duration_ms.map_or_else(|| "—".into(), |ms| {
-                        format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60)
-                    });
-                    let bpm = s.mean_bpm.map_or_else(|| "—".into(), |v| format!("{v:.1}"));
-                    format!("{} {} · #{} · {} ♪ · {duration} · Ø {bpm} BPM",
-                        s.type_icon, s.name, s.id, s.track_count)
-                }),
-        ));
+        view.planning_dialog()
+            .set_saved_playlists(row_model(self.choices.iter().map(|s| {
+                let duration = s.duration_ms.map_or_else(
+                    || "—".into(),
+                    |ms| format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60),
+                );
+                let bpm = s.mean_bpm.map_or_else(|| "—".into(), |v| format!("{v:.1}"));
+                format!(
+                    "{} {} · #{} · {} ♪ · {duration} · Ø {bpm} BPM",
+                    s.type_icon, s.name, s.id, s.track_count
+                )
+            })));
     }
 }
 
@@ -111,11 +111,15 @@ impl State {
                     .view
                     .planning_dialog()
                     .set_playlist_transitions(transitions::with_history(
-                        library, &saved.draft.entries, &saved.history,
+                        library,
+                        &saved.draft.entries,
+                        &saved.history,
                     ));
                 let panel = session.view.planning_dialog();
                 panel.set_playlist_analysis(track_details::analysis(
-                    library, &saved.draft.entries, &panel.get_playlist_transitions(),
+                    library,
+                    &saved.draft.entries,
+                    &panel.get_playlist_transitions(),
                 ));
                 session
                     .view
@@ -212,15 +216,24 @@ impl State {
         let panel = session.view.planning_dialog();
         match result {
             Ok((source, preview)) => {
-                panel.set_playlist_rows(row_model(preview.rows.into_iter().enumerate()
-                    .map(|(i, label)| format!("{}. {label}", i + 1))));
+                panel.set_playlist_rows(row_model(
+                    preview
+                        .rows
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, label)| format!("{}. {label}", i + 1)),
+                ));
                 panel.set_playlist_details(track_details::rows(library, &preview.entries));
                 self.stored_playlists.history = preview.history;
                 panel.set_playlist_transitions(transitions::with_history(
-                    library, &preview.entries, &self.stored_playlists.history,
+                    library,
+                    &preview.entries,
+                    &self.stored_playlists.history,
                 ));
                 panel.set_playlist_analysis(track_details::preview_analysis(
-                    library, &preview.entries, &panel.get_playlist_transitions(),
+                    library,
+                    &preview.entries,
+                    &panel.get_playlist_transitions(),
                 ));
                 panel.set_energy_levels(ModelRc::new(VecModel::from(
                     preview
@@ -393,15 +406,15 @@ impl AudioController {
             .borrow()
             .recent_for_playlist(draft.filters.recent_days);
         storage.regeneration.submit(Box::new(move |cancel| {
-                let generated =
-                    criteria::generate(catalog, criteria, draft.filters.clone(), recent, cancel)?;
-                if generated.entries.is_empty() {
-                    return Err("No tracks match the saved playlist criteria.".into());
-                }
-                draft.generated_at = generated.generated_at;
-                draft.entries = generated.entries;
-                Ok((draft, generated.step_limited))
-            }));
+            let generated =
+                criteria::generate(catalog, criteria, draft.filters.clone(), recent, cancel)?;
+            if generated.entries.is_empty() {
+                return Err("No tracks match the saved playlist criteria.".into());
+            }
+            draft.generated_at = generated.generated_at;
+            draft.entries = generated.entries;
+            Ok((draft, generated.step_limited))
+        }));
     }
 
     fn playlist_store(&self) -> Result<SmartPlaylists, String> {
@@ -644,7 +657,9 @@ impl AudioController {
                     panel.set_playlist_missing(deck_load::missing_rows(&library, entries));
                     panel.set_playlist_details(track_details::rows(&library, entries));
                     panel.set_playlist_transitions(transitions::with_history(
-                        &library, entries, &saved.history,
+                        &library,
+                        entries,
+                        &saved.history,
                     ));
                     panel.set_playlist_analysis(track_details::analysis(
                         &library,

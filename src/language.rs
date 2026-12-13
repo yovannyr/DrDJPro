@@ -60,12 +60,17 @@ pub fn saved_code_with_time() -> Result<(String, Option<i64>), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
-    let modified = file.metadata().and_then(|meta| meta.modified()).ok()
+    let modified = file
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .and_then(|age| i64::try_from(age.as_millis()).ok())
         .filter(|value| *value > 0);
     let mut raw = String::new();
-    file.take(65).read_to_string(&mut raw).map_err(|e| e.to_string())?;
+    file.take(65)
+        .read_to_string(&mut raw)
+        .map_err(|e| e.to_string())?;
     let value = Language::parse(&raw);
     if raw.len() > 64 || raw.trim() != value.code() {
         return Err("Invalid local language setting".into());
@@ -75,7 +80,9 @@ pub fn saved_code_with_time() -> Result<(String, Option<i64>), String> {
 
 /// Stage a confirmed selection without touching Slint on a worker thread.
 pub fn save_synced(expected: &str, incoming: &str) -> Result<(), String> {
-    let _guard = LANGUAGE_WRITE.lock().map_err(|_| "Language storage unavailable")?;
+    let _guard = LANGUAGE_WRITE
+        .lock()
+        .map_err(|_| "Language storage unavailable")?;
     let language = Language::parse(incoming);
     if incoming != language.code() || saved_code()? != expected {
         return Err("Language changed. Synchronize again.".into());
@@ -131,9 +138,9 @@ pub fn wire(ui: &AppWindow) {
             return;
         };
         select(&ui, language);
-        let saved = LANGUAGE_WRITE.lock().is_ok_and(|_guard| {
-            path.as_ref().is_some_and(|p| save(p, language).is_ok())
-        });
+        let saved = LANGUAGE_WRITE
+            .lock()
+            .is_ok_and(|_guard| path.as_ref().is_some_and(|p| save(p, language).is_ok()));
         if !saved {
             ui.set_status(ui.invoke_language_save_error());
         }

@@ -52,7 +52,8 @@ pub(crate) fn identities(db: &Connection, owner: &str) -> StoreResult<Vec<Identi
     let tables: i32 = db.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE type='table'
          AND name IN ('smart_playlists','smart_playlist_sync')",
-        [], |r| r.get(0),
+        [],
+        |r| r.get(0),
     )?;
     if tables == 0 {
         return Ok(Vec::new());
@@ -66,15 +67,17 @@ pub(crate) fn identities(db: &Connection, owner: &str) -> StoreResult<Vec<Identi
         "SELECT id,name,NULL,0,updated_at*1000,revision,source_crate_id
          FROM smart_playlists WHERE ?1 IS NOT NULL ORDER BY id"
     })?;
-    let rows = statement.query_map([owner], |r| Ok(Identity {
-        id: r.get(0)?,
-        revision: r.get(5)?,
-        source: r.get(6)?,
-        name: r.get(1)?,
-        seed: r.get(2)?,
-        imported: r.get(3)?,
-        changed_ms: r.get::<_, i64>(4)?.max(1),
-    }))?;
+    let rows = statement.query_map([owner], |r| {
+        Ok(Identity {
+            id: r.get(0)?,
+            revision: r.get(5)?,
+            source: r.get(6)?,
+            name: r.get(1)?,
+            seed: r.get(2)?,
+            imported: r.get(3)?,
+            changed_ms: r.get::<_, i64>(4)?.max(1),
+        })
+    })?;
     let mut identities = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     for row in &mut identities {
         row.changed_ms = edited(db, row.source, row.changed_ms)?;
@@ -108,7 +111,8 @@ impl Write {
             let mismatch: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM smart_playlist_sync WHERE playlist_id=?1
                  AND owner IS NOT NULL AND (owner<>?2 OR seed<>?3))",
-                params![id, self.owner, self.seed], |r| r.get(0),
+                params![id, self.owner, self.seed],
+                |r| r.get(0),
             )?;
             if mismatch {
                 return Err("Playlist owner changed. Synchronize again.".into());
@@ -119,7 +123,8 @@ impl Write {
                 "SELECT p.source_crate_id,coalesce(s.changed_ms,p.updated_at*1000),p.revision
                  FROM smart_playlists p LEFT JOIN smart_playlist_sync s ON s.playlist_id=p.id
                  WHERE p.id=?",
-                [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?;
             if revision != expected.revision || edited(&tx, source, stamp)? != expected.changed_ms {
                 return Err("The local smart playlist changed. Synchronize again.".into());
@@ -129,7 +134,8 @@ impl Write {
             if let Some(key) = self.source_key {
                 let matches: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM crates WHERE id=? AND name_key=?)",
-                    params![draft.source_crate_id, key], |r| r.get(0),
+                    params![draft.source_crate_id, key],
+                    |r| r.get(0),
                 )?;
                 if !matches {
                     return Err("Playlist source changed. Synchronize again.".into());
@@ -142,8 +148,12 @@ impl Write {
                 "INSERT INTO smart_playlist_sync(playlist_id,owner,seed,changed_ms)
                  VALUES(?1,?2,?3,?4)
                  ON CONFLICT(playlist_id) DO UPDATE SET changed_ms=excluded.changed_ms",
-                params![saved.id, self.expected.is_none().then_some(self.owner),
-                    self.expected.is_none().then_some(self.seed), self.changed_ms],
+                params![
+                    saved.id,
+                    self.expected.is_none().then_some(self.owner),
+                    self.expected.is_none().then_some(self.seed),
+                    self.changed_ms
+                ],
             )?;
         } else {
             let expected = self.expected.ok_or("Playlist already removed.")?;
@@ -158,8 +168,14 @@ impl Sets {
     /// Called by the cloud worker. The catalog writer owns all playlist changes.
     pub(crate) fn install_smart_playlist(&self, write: Write) -> Result<(), String> {
         let (reply, result) = mpsc::channel();
-        self.0.try_send(Command::SmartPlaylist(Request::Cloud(Box::new(write), reply)))
+        self.0
+            .try_send(Command::SmartPlaylist(Request::Cloud(
+                Box::new(write),
+                reply,
+            )))
             .map_err(|_| "Library busy. Apply the playlist again.".to_string())?;
-        result.recv().map_err(|_| "Library storage stopped".to_string())?
+        result
+            .recv()
+            .map_err(|_| "Library storage stopped".to_string())?
     }
 }

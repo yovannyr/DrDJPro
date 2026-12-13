@@ -5,10 +5,10 @@ pub(crate) use preview_clip::finish as prepared_preview;
 pub(crate) mod cue_trim;
 mod deck_input;
 pub(crate) mod extra_decks;
-mod quantized_start;
 mod fixed_mix;
 mod key_reference;
 mod preview_clip;
+mod quantized_start;
 mod sample_preview;
 mod scene_loop;
 pub(crate) use scene_loop::SceneLoopControl;
@@ -341,7 +341,10 @@ impl Deck {
             }
             (Some(live), _) => Ok(live),
             (None, Some(grid)) => {
-                let track = self.track.as_ref().ok_or("Load both decks before matching tempo")?;
+                let track = self
+                    .track
+                    .as_ref()
+                    .ok_or("Load both decks before matching tempo")?;
                 grid.validate_duration(track.duration())?;
                 Ok(grid)
             }
@@ -577,7 +580,8 @@ impl DualDeckEngine {
         self.copy_extra(old)?;
         self.set_mixer_strips(old.levels.get(), old.strips.get());
         self.set_master_volume(old.master_volume());
-        self.mastering.set_full(old.mastering.settings(), old.mastering.extras())?;
+        self.mastering
+            .set_full(old.mastering.settings(), old.mastering.extras())?;
         self.mastering_presets.set(old.mastering_presets.get());
         self.mastering_info.set(old.mastering_info.get());
         self.mastering_venue.set(old.mastering_venue.get());
@@ -1125,7 +1129,11 @@ impl DualDeckEngine {
             },
             handoff.as_deref(),
         );
-        render.attach_beat_start(id.index(), self.beat_start.clone(), self.render_clock.clone());
+        render.attach_beat_start(
+            id.index(),
+            self.beat_start.clone(),
+            self.render_clock.clone(),
+        );
         let renderer = DeckRenderer::new(
             source,
             Arc::clone(&render),
@@ -1357,7 +1365,11 @@ impl DualDeckEngine {
     /// Seek shared PCM on the control plane without waiting for audio feedback.
     /// Jump an exact musical distance without replacing the source or resetting playback speed.
     pub(crate) fn active_pad_token(&self, id: DeckId) -> usize {
-        self.decks[id.index()].borrow().render.as_ref().map_or(0, |r| r.active_pad_token())
+        self.decks[id.index()]
+            .borrow()
+            .render
+            .as_ref()
+            .map_or(0, |r| r.active_pad_token())
     }
 
     /// Keep a running voice for rapid hits. The full seek still owns transport changes.
@@ -1370,12 +1382,19 @@ impl DualDeckEngine {
             if render.external_active() {
                 return Err("Release timecode control before jumping".into());
             }
-            if deck.playing() && !deck.loop_active && deck.nudge == 0
-                && !render.scratching() && !render.censoring() && time < track.duration()
+            if deck.playing()
+                && !deck.loop_active
+                && deck.nudge == 0
+                && !render.scratching()
+                && !render.censoring()
+                && time < track.duration()
             {
                 let rate = track.samples.sample_rate();
                 let frame = frame_at(time, rate).min(track.samples.frames().saturating_sub(1));
-                render.pad_seek(SeekFrame { frame, time: frame_time(frame, rate) });
+                render.pad_seek(SeekFrame {
+                    frame,
+                    time: frame_time(frame, rate),
+                });
                 return Ok(());
             }
         }
@@ -1457,13 +1476,7 @@ impl DualDeckEngine {
             Some(step) => frame_time(grid.nearest_quantized_frame(position, rate, step)?, rate),
             None => position,
         };
-        let region = grid.pad_region(
-            start,
-            rate,
-            track.samples.frames(),
-            slot,
-            slice,
-        )?;
+        let region = grid.pad_region(start, rate, track.samples.frames(), slot, slice)?;
         render.held_pad(token, Some(region));
         Ok(())
     }
@@ -1725,7 +1738,8 @@ impl DualDeckEngine {
     ) -> Result<f64, String> {
         let own = self.decks[id.index()].borrow();
         let reference = self.decks[1 - id.index()].borrow();
-        self.sync_timing(id, &own, &reference, grids).map(|(factor, _, _)| factor)
+        self.sync_timing(id, &own, &reference, grids)
+            .map(|(factor, _, _)| factor)
     }
 
     fn sync_timing<'a>(
@@ -1823,7 +1837,8 @@ impl DualDeckEngine {
         id: DeckId,
         alignment: crate::phase_sync::Alignment,
     ) -> Result<usize, String> {
-        self.phase_sync_plan(id, alignment, None).map(|(_, frame)| frame)
+        self.phase_sync_plan(id, alignment, None)
+            .map(|(_, frame)| frame)
     }
 
     fn phase_sync_plan(
@@ -1848,9 +1863,13 @@ impl DualDeckEngine {
             if self.output_failed() {
                 return Err("Audio output unavailable".into());
             }
-            if own.sync_factor != 1. || reference.sync_factor != 1.
+            if own.sync_factor != 1.
+                || reference.sync_factor != 1.
                 || [own_render, reference_render].into_iter().any(|r| {
-                    r.scratching() || r.external_active() || r.trigger_pending() || r.active_pad_token() != 0
+                    r.scratching()
+                        || r.external_active()
+                        || r.trigger_pending()
+                        || r.active_pad_token() != 0
                 })
             {
                 return Err("Release conflicting deck controls before phrase sync.".into());
@@ -1886,13 +1905,23 @@ impl DualDeckEngine {
         let (render, rate) = {
             let deck = self.decks[id.index()].borrow();
             let track = deck.track.as_ref().ok_or("No track loaded")?;
-            if track.keylock.as_ref().is_some_and(|(prepared, _)| (prepared - factor).abs() > 1e-10) {
+            if track
+                .keylock
+                .as_ref()
+                .is_some_and(|(prepared, _)| (prepared - factor).abs() > 1e-10)
+            {
                 return Err("Prepare the matched Keylock tempo before phase Sync".into());
             }
-            (deck.render.clone().ok_or("Missing renderer")?, track.samples.sample_rate())
+            (
+                deck.render.clone().ok_or("Missing renderer")?,
+                track.samples.sample_rate(),
+            )
         };
         self.set_speed(id, factor)?;
-        render.pad_seek(SeekFrame { frame, time: frame_time(frame, rate) });
+        render.pad_seek(SeekFrame {
+            frame,
+            time: frame_time(frame, rate),
+        });
         Ok(())
     }
     pub fn phase_sync_once(
@@ -2136,7 +2165,8 @@ impl DualDeckEngine {
     ) -> Option<(f64, u64, f64)> {
         let own = self.decks[id.index()].borrow();
         let reference = self.decks[1 - id.index()].borrow();
-        let (nominal, own_grid, reference_grid) = self.sync_timing(id, &own, &reference, grids).ok()?;
+        let (nominal, own_grid, reference_grid) =
+            self.sync_timing(id, &own, &reference, grids).ok()?;
         if !own.playing() || !reference.playing() || own.loop_active || reference.loop_active {
             return None;
         }
@@ -2507,8 +2537,7 @@ impl DualDeckEngine {
             time: frame_time(region.start, track.samples.sample_rate()),
             frame: region.start,
         });
-        let speed =
-            PlaybackSpeed::bent(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
+        let speed = PlaybackSpeed::bent(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
         render.publish(
             speed.output_rate().get(),
             deck.playing(),
@@ -2660,10 +2689,17 @@ impl DualDeckEngine {
 
     pub(crate) fn display_timing(&self, id: DeckId) -> DeckTiming {
         let deck = self.decks[id.index()].borrow();
-        let duration = deck.track.as_ref().map_or(Duration::ZERO, PreparedTrack::duration);
+        let duration = deck
+            .track
+            .as_ref()
+            .map_or(Duration::ZERO, PreparedTrack::duration);
         DeckTiming {
             playing: deck.playing(),
-            position: deck.render.as_ref().map_or(Duration::ZERO, |r| r.position()).min(duration),
+            position: deck
+                .render
+                .as_ref()
+                .map_or(Duration::ZERO, |r| r.position())
+                .min(duration),
             grid: deck.grid,
             tempo: deck.track.as_ref().and_then(|track| track.tempo),
             loop_active: deck.loop_active,
@@ -2745,7 +2781,12 @@ impl DualDeckEngine {
         self.publish_mixer_gains(false);
     }
     fn publish_mixer_gains(&self, smooth: bool) {
-        for (control, gain) in self.mix_controls.iter().chain(&self.extra.mix).zip(self.routed_gains()) {
+        for (control, gain) in self
+            .mix_controls
+            .iter()
+            .chain(&self.extra.mix)
+            .zip(self.routed_gains())
+        {
             if smooth {
                 control.set_smooth_gain(gain);
             } else {

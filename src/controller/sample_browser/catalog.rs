@@ -44,7 +44,9 @@ fn remember(recent: &mut VecDeque<PathBuf>, path: PathBuf) {
 fn valid_path(path: &Path) -> bool {
     path.is_absolute()
         && path.file_name().is_some()
-        && path.to_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0'))
+        && path
+            .to_str()
+            .is_some_and(|s| s.len() <= 4096 && !s.contains('\0'))
 }
 
 fn valid_category(value: &str) -> bool {
@@ -135,8 +137,12 @@ impl Catalog {
     }
 
     pub(in crate::controller) fn favorites(&self) -> Vec<PathBuf> {
-        self.entries.tags.iter().filter(|(_, t)| t.favorite)
-            .map(|(path, _)| path.clone()).collect()
+        self.entries
+            .tags
+            .iter()
+            .filter(|(_, t)| t.favorite)
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     pub(in crate::controller) fn recent(&self) -> Vec<PathBuf> {
@@ -145,14 +151,20 @@ impl Catalog {
 
     pub(in crate::controller) fn toggle(&mut self, path: &Path) -> Result<(), String> {
         let mut tag = self.entries.tags.get(path).cloned().unwrap_or_default();
-        if !tag.favorite && self.entries.tags.values().filter(|t| t.favorite).count() >= MAX_FAVORITES {
+        if !tag.favorite
+            && self.entries.tags.values().filter(|t| t.favorite).count() >= MAX_FAVORITES
+        {
             return Err("Sample favorite limit reached".into());
         }
         tag.favorite = !tag.favorite;
         self.edit(path, tag)
     }
 
-    pub(in crate::controller) fn set_category(&mut self, path: &Path, value: &str) -> Result<(), String> {
+    pub(in crate::controller) fn set_category(
+        &mut self,
+        path: &Path,
+        value: &str,
+    ) -> Result<(), String> {
         let category = value.trim();
         if !valid_category(category) {
             return Err("Invalid sample category".into());
@@ -160,7 +172,13 @@ impl Catalog {
         if self.category(path).unwrap_or_default() == category && self.ready() {
             return Ok(());
         }
-        self.edit(path, Tag { favorite: self.favorite(path), category: category.into() })
+        self.edit(
+            path,
+            Tag {
+                favorite: self.favorite(path),
+                category: category.into(),
+            },
+        )
     }
 
     fn edit(&mut self, path: &Path, tag: Tag) -> Result<(), String> {
@@ -231,16 +249,26 @@ impl Worker {
     fn start() -> std::io::Result<Self> {
         let (commands, rx) = mpsc::sync_channel(QUEUE);
         let (tx, replies) = mpsc::sync_channel(2);
-        let handle = thread::Builder::new().name("sample-catalog".into())
+        let handle = thread::Builder::new()
+            .name("sample-catalog".into())
             .spawn(move || run(rx, tx))?;
-        Ok(Self { commands, replies, handle })
+        Ok(Self {
+            commands,
+            replies,
+            handle,
+        })
     }
 }
 
 impl Drop for Catalog {
     fn drop(&mut self) {
         // Only at controller teardown. Profile changes never wait for the worker.
-        if let Some(Worker { commands, replies, handle }) = self.worker.take() {
+        if let Some(Worker {
+            commands,
+            replies,
+            handle,
+        }) = self.worker.take()
+        {
             drop(commands);
             drop(replies);
             let _ = handle.join();
@@ -269,7 +297,9 @@ fn run(rx: Receiver<Command>, tx: SyncSender<Reply>) {
                 }
             }
             first => {
-                let Some((conn, recent)) = &mut store else { continue };
+                let Some((conn, recent)) = &mut store else {
+                    continue;
+                };
                 let mut tags = BTreeMap::new();
                 let mut touched = false;
                 let deadline = Instant::now() + Duration::from_millis(100);
@@ -292,7 +322,9 @@ fn run(rx: Receiver<Command>, tx: SyncSender<Reply>) {
                     if timeout.is_zero() || index + 1 == QUEUE {
                         break;
                     }
-                    let Ok(cmd) = rx.recv_timeout(timeout) else { break };
+                    let Ok(cmd) = rx.recv_timeout(timeout) else {
+                        break;
+                    };
                     change = cmd;
                 }
                 if persist(conn, &tags, touched.then_some(&*recent)).is_err() {
@@ -319,7 +351,7 @@ fn open(db: &Path) -> rusqlite::Result<(Connection, Entries)> {
          );
          CREATE TABLE IF NOT EXISTS recent (
              position INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL
-         );"
+         );",
     )?;
     let mut entries = Entries::default();
     let mut favorites = 0;
@@ -328,10 +360,15 @@ fn open(db: &Path) -> rusqlite::Result<(Connection, Entries)> {
         let mut rows = stmt.query([MAX_TAGS + 1])?;
         while let Some(row) = rows.next()? {
             let path = PathBuf::from(row.get::<_, String>(0)?);
-            let tag = Tag { category: row.get(1)?, favorite: row.get(2)? };
+            let tag = Tag {
+                category: row.get(1)?,
+                favorite: row.get(2)?,
+            };
             favorites += usize::from(tag.favorite);
-            if !valid_path(&path) || !valid_category(&tag.category)
-                || entries.tags.len() >= MAX_TAGS || favorites > MAX_FAVORITES
+            if !valid_path(&path)
+                || !valid_category(&tag.category)
+                || entries.tags.len() >= MAX_TAGS
+                || favorites > MAX_FAVORITES
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
@@ -362,7 +399,7 @@ fn persist(
         let mut upsert = tx.prepare(
             "INSERT INTO tags (path, category, favorite) VALUES (?1, ?2, ?3)
              ON CONFLICT(path) DO UPDATE SET
-                 category = excluded.category, favorite = excluded.favorite"
+                 category = excluded.category, favorite = excluded.favorite",
         )?;
         let mut delete = tx.prepare("DELETE FROM tags WHERE path = ?1")?;
         for (path, tag) in tags {

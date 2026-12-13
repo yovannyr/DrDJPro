@@ -41,7 +41,11 @@ impl Deck {
 
     pub(super) fn request_link(&mut self, play: bool, replace: bool) {
         self.audio_off = false;
-        self.linking = Some(LinkRequest { play, replace, job: None });
+        self.linking = Some(LinkRequest {
+            play,
+            replace,
+            job: None,
+        });
     }
 
     pub(super) fn poll_link(
@@ -52,8 +56,12 @@ impl Deck {
         p: &VideoMixer<'_>,
         loader_owned: bool,
     ) -> bool {
-        let Some(mut req) = self.linking.take() else { return false };
-        let Some(media) = &self.media else { return false };
+        let Some(mut req) = self.linking.take() else {
+            return false;
+        };
+        let Some(media) = &self.media else {
+            return false;
+        };
         let id = deck_id(i);
         if let Some((generation, cancel)) = &req.job {
             if cancel.is_cancelled() || c.load_generation.get() != *generation {
@@ -64,7 +72,10 @@ impl Deck {
                 self.linking = Some(req);
                 return false;
             }
-        } else if loader_owned || c.pending.borrow().is_some() || c.pending_import.borrow().is_some() {
+        } else if loader_owned
+            || c.pending.borrow().is_some()
+            || c.pending_import.borrow().is_some()
+        {
             self.linking = Some(req);
             return false;
         }
@@ -124,7 +135,9 @@ impl Deck {
         i: usize,
         seconds: f64,
     ) -> Result<(), String> {
-        let Some(media) = &self.media else { return Ok(()) };
+        let Some(media) = &self.media else {
+            return Ok(());
+        };
         let target = seconds.clamp(0., media.duration);
         if self.linked {
             let snap = c.engine.borrow().snapshot(deck_id(i));
@@ -132,7 +145,8 @@ impl Deck {
                 let at = Duration::from_secs_f64(target);
                 seek_audio(c, i, at.min(snap.duration))?;
                 let resume = self.audio_tail && self.running.is_some() && !snap.playing;
-                self.audio_tail = at >= snap.duration && snap.duration.as_secs_f64() < media.duration;
+                self.audio_tail =
+                    at >= snap.duration && snap.duration.as_secs_f64() < media.duration;
                 if resume && !self.audio_tail {
                     toggle(ui, i);
                 }
@@ -151,7 +165,9 @@ impl Deck {
         p: &VideoMixer<'_>,
         delta: i32,
     ) -> Result<(), String> {
-        let Some(media) = &self.media else { return Ok(()) };
+        let Some(media) = &self.media else {
+            return Ok(());
+        };
         let now = Instant::now();
         let pos = self.clock(now);
         if delta != 0 {
@@ -162,7 +178,9 @@ impl Deck {
             p.set_status("Video audio is unlinked.".into());
             return Ok(());
         }
-        if self.linked && c.engine.borrow().snapshot(deck_id(i)).path.as_deref() == Some(media.path.as_path()) {
+        if self.linked
+            && c.engine.borrow().snapshot(deck_id(i)).path.as_deref() == Some(media.path.as_path())
+        {
             if !self.audio_tail {
                 toggle(ui, i);
                 return Ok(());
@@ -198,7 +216,9 @@ impl Deck {
         if !self.linked {
             return false;
         }
-        let Some(media) = &self.media else { return false };
+        let Some(media) = &self.media else {
+            return false;
+        };
         let snap = c.engine.borrow().snapshot(deck_id(i));
         if snap.path.as_deref() != Some(media.path.as_path()) {
             self.linked = false;

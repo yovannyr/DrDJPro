@@ -12,8 +12,21 @@ pub(super) struct Located {
 
 pub(super) enum Task {
     Refresh,
-    Manage { root: Arc<Path>, id: String, action: i32, name: String, picker: Option<rfd::FileDialog> },
-    Defaults { format: i32, quality: i32, split: bool, minutes: i32, source: i32, artist: String },
+    Manage {
+        root: Arc<Path>,
+        id: String,
+        action: i32,
+        name: String,
+        picker: Option<rfd::FileDialog>,
+    },
+    Defaults {
+        format: i32,
+        quality: i32,
+        split: bool,
+        minutes: i32,
+        source: i32,
+        artist: String,
+    },
     Choose(rfd::FileDialog),
     ResetFolder,
 }
@@ -37,8 +50,18 @@ pub(super) fn run(base: &Path, task: Task) -> Result<Catalog, String> {
     let mut notice = None;
     match task {
         Task::Refresh => {}
-        Task::Manage { root, id, action, name, picker } => {
-            if !prefs.roots(base).iter().any(|path| path.as_path() == root.as_ref()) {
+        Task::Manage {
+            root,
+            id,
+            action,
+            name,
+            picker,
+        } => {
+            if !prefs
+                .roots(base)
+                .iter()
+                .any(|path| path.as_path() == root.as_ref())
+            {
                 return Err("Invalid recording folder".into());
             }
             prefs.available_root(base, &root)?;
@@ -53,13 +76,24 @@ pub(super) fn run(base: &Path, task: Task) -> Result<Catalog, String> {
                 _ => return Err("Invalid recording action".into()),
             }
         }
-        Task::Defaults { format, quality, split, minutes, source, artist } => {
+        Task::Defaults {
+            format,
+            quality,
+            split,
+            minutes,
+            source,
+            artist,
+        } => {
             prefs.format = format;
             prefs.quality = quality;
             prefs.split = split;
             prefs.minutes = minutes;
             prefs.source = source;
-            prefs.artist = if artist.trim().is_empty() { String::new() } else { catalog::text(&artist)? };
+            prefs.artist = if artist.trim().is_empty() {
+                String::new()
+            } else {
+                catalog::text(&artist)?
+            };
             prefs.save(base)?;
             notice = Some("Recording defaults saved.");
         }
@@ -75,9 +109,15 @@ pub(super) fn run(base: &Path, task: Task) -> Result<Catalog, String> {
         }
     }
 
-    let mut result = Catalog { active: prefs.active(base), notice, ..Default::default() };
+    let mut result = Catalog {
+        active: prefs.active(base),
+        notice,
+        ..Default::default()
+    };
     for root in prefs.roots(base) {
-        let listing = prefs.available_root(base, &root).and_then(|()| catalog::list(&root));
+        let listing = prefs
+            .available_root(base, &root)
+            .and_then(|()| catalog::list(&root));
         let inventory = match listing {
             Ok(inventory) => inventory,
             Err(error) if root == base => return Err(error),
@@ -92,14 +132,18 @@ pub(super) fn run(base: &Path, task: Task) -> Result<Catalog, String> {
         }
         result.unfinished = result.unfinished.saturating_add(inventory.unfinished);
         result.unreadable = result.unreadable.saturating_add(inventory.unreadable);
-        result.unfinished_bytes = result.unfinished_bytes.saturating_add(inventory.unfinished_bytes);
+        result.unfinished_bytes = result
+            .unfinished_bytes
+            .saturating_add(inventory.unfinished_bytes);
         let root: Arc<Path> = root.into();
         let prefix = folder_token(&root);
-        result.entries.extend(inventory.entries.into_iter().map(|entry| Located {
-            token: format!("{prefix}:{}", entry.id),
-            root: root.clone(),
-            entry,
-        }));
+        result
+            .entries
+            .extend(inventory.entries.into_iter().map(|entry| Located {
+                token: format!("{prefix}:{}", entry.id),
+                root: root.clone(),
+                entry,
+            }));
     }
     result.preferences = prefs;
     Ok(result)

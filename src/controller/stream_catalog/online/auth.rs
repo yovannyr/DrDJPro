@@ -39,7 +39,10 @@ impl Token {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 struct Config {
@@ -94,8 +97,14 @@ impl Config {
         };
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
         Ok(Self {
-            service, id, secret, address, redirect: format!("http://{address}/callback"),
-            authorize, token_url, scopes,
+            service,
+            id,
+            secret,
+            address,
+            redirect: format!("http://{address}/callback"),
+            authorize,
+            token_url,
+            scopes,
         })
     }
 }
@@ -110,7 +119,9 @@ pub(super) fn connect(service: Service, cancel: &AtomicBool) -> Result<Token, St
     let cfg = Config::load(service)?;
     let listener = TcpListener::bind(cfg.address)
         .map_err(|_| format!("Sign-in port {} is unavailable.", cfg.address.port()))?;
-    listener.set_nonblocking(true).map_err(|_| "Cannot open the sign-in listener.")?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|_| "Cannot open the sign-in listener.")?;
     let state = nonce()?;
     let verifier = Zeroizing::new(nonce()?);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -183,7 +194,8 @@ fn exchange(
             .append_pair("code_verifier", verifier)
             .append_pair("redirect_uri", &cfg.redirect);
     } else {
-        let refresh = old.and_then(|t| t.refresh.as_deref())
+        let refresh = old
+            .and_then(|t| t.refresh.as_deref())
             .ok_or("Session expired. Connect the service again.")?;
         body.append_pair("grant_type", "refresh_token")
             .append_pair("refresh_token", refresh);
@@ -203,29 +215,40 @@ fn exchange(
         .send()
         .map_err(|_| "Cannot reach the sign-in service. Check your connection.")?;
     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        let wait = response.headers().get("Retry-After")
+        let wait = response
+            .headers()
+            .get("Retry-After")
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(60);
         return Err(format!("Sign-in rate limit. Retry in {wait} s."));
     }
     if !response.status().is_success() {
-        return Err(format!("Sign-in failed ({}). Reconnect this service.", response.status().as_u16()));
+        return Err(format!(
+            "Sign-in failed ({}). Reconnect this service.",
+            response.status().as_u16()
+        ));
     }
     let mut bytes = Zeroizing::new(Vec::new());
-    response.take(32769).read_to_end(&mut bytes).map_err(|_| "Sign-in interrupted.")?;
+    response
+        .take(32769)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Sign-in interrupted.")?;
     if bytes.len() > 32768 {
         return Err("Sign-in response too large.".into());
     }
     let grant: Grant = serde_json::from_slice(&bytes).map_err(|_| "Invalid sign-in response.")?;
-    if grant.expires_in == 0 || grant.access_token.is_empty()
+    if grant.expires_in == 0
+        || grant.access_token.is_empty()
         || !grant.access_token.bytes().all(|b| b.is_ascii_graphic())
     {
         return Err("Invalid sign-in response.".into());
     }
     Ok(Token {
         access: grant.access_token,
-        refresh: grant.refresh_token.filter(|s| !s.is_empty())
+        refresh: grant
+            .refresh_token
+            .filter(|s| !s.is_empty())
             .or_else(|| old.and_then(|t| t.refresh.clone())),
         expiry: now().saturating_add(grant.expires_in),
     })
@@ -236,7 +259,8 @@ fn exchange(
 fn callback(head: &str, host: &str, expected: &str) -> Option<Result<String, String>> {
     let mut lines = head.split("\r\n");
     let request = lines.next()?.strip_prefix("GET /callback?")?;
-    let query = request.strip_suffix(" HTTP/1.1")
+    let query = request
+        .strip_suffix(" HTTP/1.1")
         .or_else(|| request.strip_suffix(" HTTP/1.0"))?;
     if query.bytes().any(|b| !b.is_ascii_graphic() || b == b'#') {
         return None;
@@ -294,7 +318,9 @@ fn read_callback(
                     return callback(head, host, state);
                 }
             }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
             Err(_) => break,
         }
     }
@@ -302,7 +328,10 @@ fn read_callback(
 }
 
 fn receive_code(listener: TcpListener, state: &str, cancel: &AtomicBool) -> Result<String, String> {
-    let host = listener.local_addr().map_err(|_| "Sign-in listener unavailable.")?.to_string();
+    let host = listener
+        .local_addr()
+        .map_err(|_| "Sign-in listener unavailable.")?
+        .to_string();
     let deadline = Instant::now() + Duration::from_secs(120);
     while Instant::now() < deadline {
         if cancel.load(Ordering::Relaxed) {

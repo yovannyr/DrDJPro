@@ -133,7 +133,8 @@ impl Tap {
     }
 }
 fn worker(weak: std::sync::Weak<Feed>) {
-    let Some((rate, channels, high_hz)) = weak.upgrade().map(|f| (f.rate, f.channels, f.high_hz())) else {
+    let Some((rate, channels, high_hz)) = weak.upgrade().map(|f| (f.rate, f.channels, f.high_hz()))
+    else {
         return;
     };
     // The gated integrated reading uses a histogram so its storage stays bounded over a set.
@@ -213,7 +214,10 @@ fn worker(weak: std::sync::Weak<Feed>) {
             continue;
         }
         // Average channel powers rather than summing the channels before squaring.
-        powers[power_index] = pcm.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>()
+        powers[power_index] = pcm
+            .iter()
+            .map(|&v| f64::from(v) * f64::from(v))
+            .sum::<f64>()
             / pcm.len() as f64;
         power_index = (power_index + 1) % powers.len();
         for ch in 0..u32::from(channels) {

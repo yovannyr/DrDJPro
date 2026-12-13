@@ -4,7 +4,10 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::PathBuf,
-    sync::{Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
 };
 
 // Same order as the DVS setup selector. Persist stable keys, not indices.
@@ -26,13 +29,22 @@ fn path() -> Option<PathBuf> {
 
 pub(super) fn load() -> Option<i32> {
     let mut key = String::new();
-    fs::File::open(path()?).ok()?.take(64).read_to_string(&mut key).ok()?;
-    EDITIONS.iter().position(|&(_, name)| name == key).map(|i| i as i32)
+    fs::File::open(path()?)
+        .ok()?
+        .take(64)
+        .read_to_string(&mut key)
+        .ok()?;
+    EDITIONS
+        .iter()
+        .position(|&(_, name)| name == key)
+        .map(|i| i as i32)
 }
 
 fn save(key: &str) -> io::Result<()> {
     let file = path().ok_or_else(|| io::Error::other("DVS configuration directory unavailable"))?;
-    let dir = file.parent().ok_or_else(|| io::Error::other("Invalid DVS settings path"))?;
+    let dir = file
+        .parent()
+        .ok_or_else(|| io::Error::other("Invalid DVS settings path"))?;
     fs::create_dir_all(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(key.as_bytes())?;
@@ -45,11 +57,13 @@ pub(super) fn remember(key: &'static str) -> io::Result<std::sync::mpsc::Receive
     static MOST_RECENT: AtomicU64 = AtomicU64::new(0);
     let generation = MOST_RECENT.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    std::thread::Builder::new().name("dvs-edition".into()).spawn(move || {
-        let _guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-        if MOST_RECENT.load(Ordering::Relaxed) == generation {
-            let _ = tx.send(save(key));
-        }
-    })?;
+    std::thread::Builder::new()
+        .name("dvs-edition".into())
+        .spawn(move || {
+            let _guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+            if MOST_RECENT.load(Ordering::Relaxed) == generation {
+                let _ = tx.send(save(key));
+            }
+        })?;
     Ok(rx)
 }

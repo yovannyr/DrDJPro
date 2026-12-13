@@ -1,11 +1,14 @@
 //! Explicit DVS arming and input ownership; no native input calls on UI/audio.
+use crate::message_text::native;
 use crate::{
     controller::{AudioController, DvsLease},
     playback::DeckId,
     AppWindow,
 };
-use crate::message_text::native;
-use drdj_dvs::{Calibration, InputCapture, InputDevice, InputInventory, InputSnapshot, InputState, Record, Telemetry};
+use drdj_dvs::{
+    Calibration, InputCapture, InputDevice, InputInventory, InputSnapshot, InputState, Record,
+    Telemetry,
+};
 
 mod settings;
 mod transport;
@@ -101,7 +104,12 @@ struct Session {
     learn_relative: bool,
 }
 impl Session {
-    fn advance(&mut self, controller: &AudioController, ui: &AppWindow, index: usize) -> Result<(), String> {
+    fn advance(
+        &mut self,
+        controller: &AudioController,
+        ui: &AppWindow,
+        index: usize,
+    ) -> Result<(), String> {
         let now = Instant::now();
         let Some((state, telemetry)) = self.capture.try_reading() else {
             if (self.gate.epoch.is_some() && self.gate.last_seen.elapsed() >= FRESH)
@@ -121,7 +129,9 @@ impl Session {
         if telemetry.hard_epoch != 0 || state.lost_frames != 0 {
             return Err("input discontinuity".into());
         }
-        let Some(lease) = self.lease.as_mut() else { return Ok(()) };
+        let Some(lease) = self.lease.as_mut() else {
+            return Ok(());
+        };
         if let Some(epoch) = self.gate.epoch {
             // A soft gap is only recoverable while the same input keeps sending
             // fresh PCM. An expired renderer, device switch or user action wins.
@@ -130,7 +140,10 @@ impl Session {
             {
                 return Err("input observation expired".into());
             }
-            if self.gap_since.is_some_and(|t| now.saturating_duration_since(t) >= RECOVERY) {
+            if self
+                .gap_since
+                .is_some_and(|t| now.saturating_duration_since(t) >= RECOVERY)
+            {
                 return Err("timecode signal lost".into());
             }
             match state.state {
@@ -168,8 +181,18 @@ impl Session {
         Ok(())
     }
 
-    fn display(&mut self, ui: &AppWindow, index: usize, now: Instant, state: &InputSnapshot, data: Telemetry) {
-        if self.last_display.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(40)) {
+    fn display(
+        &mut self,
+        ui: &AppWindow,
+        index: usize,
+        now: Instant,
+        state: &InputSnapshot,
+        data: Telemetry,
+    ) {
+        if self
+            .last_display
+            .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(40))
+        {
             return;
         }
         self.last_display = Some(now);
@@ -202,16 +225,27 @@ impl Session {
                 } else {
                     format!("{:.1} RPM", speed.abs() * (100.0 / 3.0))
                 };
-                format!("{} {} · {unit} · {:+.1}%", if speed < 0.0 { "◀" } else { "▶" },
-                    native(self.motion.gesture(now)), (speed.abs() - 1.0) * 100.0)
+                format!(
+                    "{} {} · {unit} · {:+.1}%",
+                    if speed < 0.0 { "◀" } else { "▶" },
+                    native(self.motion.gesture(now)),
+                    (speed.abs() - 1.0) * 100.0
+                )
             }
             _ if self.gap_since.is_some() => format!("■ {} · 0 RPM", native("Signal lost")),
             _ => native("Waiting for timecode"),
         };
-        status(ui, index, format!(
-            "{} · {edition} · {} · {movement} · {} {:+.1} dB",
-            if index == 0 { "A" } else { "B" }, self.motion.mode(), native(calibration), data.gain_db
-        ));
+        status(
+            ui,
+            index,
+            format!(
+                "{} · {edition} · {} · {movement} · {} {:+.1} dB",
+                if index == 0 { "A" } else { "B" },
+                self.motion.mode(),
+                native(calibration),
+                data.gain_db
+            ),
+        );
     }
 }
 
@@ -303,7 +337,8 @@ impl State {
             ui.set_dvs_status("This input is already assigned to the other deck".into());
             return;
         }
-        let Some(&(record, key)) = settings::EDITIONS.get(ui.get_dvs_record_choice() as usize) else {
+        let Some(&(record, key)) = settings::EDITIONS.get(ui.get_dvs_record_choice() as usize)
+        else {
             return;
         };
         let calibration = Calibration {
@@ -495,11 +530,15 @@ pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
                 if state.sessions[index].is_some() && !state.transport_timer.running() {
                     let owner = Rc::downgrade(&arm);
                     let window = ui.as_weak();
-                    state.transport_timer.start(TimerMode::Repeated, Duration::from_millis(2), move || {
-                        if let (Some(owner), Some(ui)) = (owner.upgrade(), window.upgrade()) {
-                            owner.borrow_mut().transport(&ui);
-                        }
-                    });
+                    state.transport_timer.start(
+                        TimerMode::Repeated,
+                        Duration::from_millis(2),
+                        move || {
+                            if let (Some(owner), Some(ui)) = (owner.upgrade(), window.upgrade()) {
+                                owner.borrow_mut().transport(&ui);
+                            }
+                        },
+                    );
                 }
             }
         }

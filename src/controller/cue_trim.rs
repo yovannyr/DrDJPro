@@ -779,7 +779,9 @@ impl AudioController {
         match done {
             Some(Ok(ResultData::Info(info))) => {
                 s.info = Some(info);
-                if let Some(index) = initial_slot.or_else(|| s.slots.slots().iter().position(Option::is_some)) {
+                if let Some(index) =
+                    initial_slot.or_else(|| s.slots.slots().iter().position(Option::is_some))
+                {
                     if let Err(e) = s.choose_slot(index) {
                         s.publish(&ui, &e);
                         return;

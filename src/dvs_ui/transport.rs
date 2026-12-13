@@ -59,13 +59,12 @@ impl Motion {
 
         // Limit normal forward pitch in REL only. Reverse, stopping and quick
         // changes of direction must follow hand movement at full speed.
-        let rate = if self.relative && (0.5..=1.5).contains(&speed)
-            && !Self::recent(now, self.reversal)
-        {
-            speed.clamp(1.0 - self.pitch_range, 1.0 + self.pitch_range)
-        } else {
-            speed
-        };
+        let rate =
+            if self.relative && (0.5..=1.5).contains(&speed) && !Self::recent(now, self.reversal) {
+                speed.clamp(1.0 - self.pitch_range, 1.0 + self.pitch_range)
+            } else {
+                speed
+            };
         self.position = if self.relative {
             (self.position + dt * (self.speed + rate) * 0.5).max(0.0)
         } else {
@@ -76,7 +75,11 @@ impl Motion {
     }
 
     pub(super) fn mode(&self) -> &'static str {
-        if self.relative { "REL" } else { "ABS" }
+        if self.relative {
+            "REL"
+        } else {
+            "ABS"
+        }
     }
 
     pub(super) fn gesture(&self, now: Instant) -> &'static str {

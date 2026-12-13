@@ -33,9 +33,9 @@ fn valid_id(id: &str) -> bool {
 }
 pub(super) fn valid_tags(genre: &str, comments: &str, bpm: Option<u16>) -> bool {
     bpm.is_none_or(|value| (1..=999).contains(&value))
-        && [genre, comments].into_iter().all(|text| {
-            text.chars().count() <= 128 && !text.chars().any(char::is_control)
-        })
+        && [genre, comments]
+            .into_iter()
+            .all(|text| text.chars().count() <= 128 && !text.chars().any(char::is_control))
 }
 pub(crate) fn text(input: &str) -> Result<String, String> {
     let value = input.trim();

@@ -82,7 +82,11 @@ impl Stamp {
         if volume == 0 || file == 0 {
             return None;
         }
-        let nanos = self.modified.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos();
+        let nanos = self
+            .modified
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
         Some(format!("{volume:x}:{file:x}:{nanos:x}:{:x}", self.len))
     }
 

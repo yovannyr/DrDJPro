@@ -115,7 +115,11 @@ impl<S> CueSend<S> {
         }
         if self.remaining > 0 {
             self.remaining -= 1;
-            self.gain = if self.remaining == 0 { target } else { self.gain + self.step };
+            self.gain = if self.remaining == 0 {
+                target
+            } else {
+                self.gain + self.step
+            };
         }
     }
 

@@ -67,7 +67,9 @@ impl<S: Source> Metered<S> {
     pub fn new(source: S, meter: Arc<ChannelMeter>) -> Self {
         assert!(source.channels() > 0);
         let peak = PeakAccumulator::new(source.sample_rate());
-        let spectrum = meter.spectrum.writer(source.channels(), source.sample_rate());
+        let spectrum = meter
+            .spectrum
+            .writer(source.channels(), source.sample_rate());
         Self {
             source,
             meter,

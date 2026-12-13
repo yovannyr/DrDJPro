@@ -10,9 +10,11 @@ pub(super) struct Preload {
 impl Preload {
     /// An explicit cache lookup can take over an already running background job.
     pub(super) fn take(&mut self, owner: &Weak<Control>, generation: u64) -> Option<Job> {
-        if self.pending.as_ref().is_some_and(|(_, job)| {
-            job.generation == generation && job.owner.ptr_eq(owner)
-        }) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(_, job)| job.generation == generation && job.owner.ptr_eq(owner))
+        {
             self.pending.take().map(|(_, job)| job)
         } else {
             None
@@ -32,9 +34,11 @@ impl Preload {
         let generation = c.library_generation.get();
         let mut installed = false;
         if let Some((index, job)) = &self.pending {
-            let current = engine.stem_control(deck(*index as i32))
-                .filter(|ctl| job.owner.ptr_eq(&Arc::downgrade(ctl))
-                    && job.generation == generation && ctl.audio.get().is_none());
+            let current = engine.stem_control(deck(*index as i32)).filter(|ctl| {
+                job.owner.ptr_eq(&Arc::downgrade(ctl))
+                    && job.generation == generation
+                    && ctl.audio.get().is_none()
+            });
             if let Some(control) = current {
                 match job.rx.try_recv() {
                     Err(TryRecvError::Empty) => return false,
@@ -51,13 +55,17 @@ impl Preload {
             }
         }
         for (index, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
-            let Some(control) = engine.stem_control(id) else { continue };
+            let Some(control) = engine.stem_control(id) else {
+                continue;
+            };
             if control.audio.get().is_some() || self.seen[index].as_ptr() == Arc::as_ptr(&control) {
                 continue;
             }
             let owner = Arc::downgrade(&control);
             self.seen[index] = owner.clone();
-            let Some(stamp) = engine.stem_disk_stamp(id) else { continue };
+            let Some(stamp) = engine.stem_disk_stamp(id) else {
+                continue;
+            };
             let snap = engine.snapshot(id);
             let Some(path) = snap.path else { continue };
             let work = worker::Work {

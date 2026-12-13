@@ -221,20 +221,24 @@ impl Backend {
             if self.categories()? & (catalog::LIBRARY | catalog::GRIDS) == 0 {
                 return Err("Select a sync category".into());
             }
-            self.db.execute(
-                "INSERT OR IGNORE INTO sync_after_edit(scope,account)
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO sync_after_edit(scope,account)
                  SELECT ?1,?2 FROM accounts WHERE origin=?3 AND account=?2
                  AND active=1 AND interval_min IN (5,15,60)",
-                params![self.scope, account, self.provider.origin],
-            ).map_err(err)?;
+                    params![self.scope, account, self.provider.origin],
+                )
+                .map_err(err)?;
             if !self.sync_after_edit()? {
                 return Err("Unsupported sync interval".into());
             }
         } else {
-            self.db.execute(
-                "DELETE FROM sync_after_edit WHERE scope=? AND account=?",
-                params![self.scope, account],
-            ).map_err(err)?;
+            self.db
+                .execute(
+                    "DELETE FROM sync_after_edit WHERE scope=? AND account=?",
+                    params![self.scope, account],
+                )
+                .map_err(err)?;
         }
         Ok(())
     }

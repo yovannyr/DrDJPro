@@ -28,7 +28,9 @@ pub(super) fn replace_order(
     if entries.is_empty() || entries.len() > original.entries.len() {
         return Err(INVALID.into());
     }
-    let mut members = original.entries.iter()
+    let mut members = original
+        .entries
+        .iter()
         .map(|entry| (entry.track_id, entry))
         .collect::<BTreeMap<_, _>>();
     for entry in &mut entries {
@@ -47,11 +49,18 @@ pub(super) fn replace_order(
         entry.generated_moods = None;
         entry.generated_genre = Some(track.metadata.genre.clone());
         entry.key = track.effective_key().map(|key| key.to_string());
-        entry.energy = track.metadata.music_labels.energy()
+        entry.energy = track
+            .metadata
+            .music_labels
+            .energy()
             .or_else(|| track.estimated_energy())
             .filter(|level| (1..=10).contains(level))
             .map(|level| f32::from(level - 1) / 9.);
-        entry.duration_ms = track.metadata.duration_ms.filter(|ms| *ms > 0).or(entry.duration_ms);
+        entry.duration_ms = track
+            .metadata
+            .duration_ms
+            .filter(|ms| *ms > 0)
+            .or(entry.duration_ms);
         if let Some(row) = library.planning_track(entry.track_id) {
             entry.title = row.name;
             entry.bpm = row.bpm.unwrap_or(entry.bpm);
@@ -90,11 +99,18 @@ pub(super) fn replace_order(
     panel.set_playlist_transitions(transitions);
     panel.set_playlist_details(track_details::rows(library, entries));
     panel.set_playlist_missing(missing);
-    panel.set_playlist_rows(row_model(entries.iter().enumerate()
-        .map(|(i, e)| format!("{}. {}", i + 1, e.title))));
-    panel.set_energy_levels(ModelRc::new(VecModel::from(entries.iter()
-        .map(|e| e.energy.unwrap_or(-1.))
-        .collect::<Vec<_>>())));
+    panel.set_playlist_rows(row_model(
+        entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| format!("{}. {}", i + 1, e.title)),
+    ));
+    panel.set_energy_levels(ModelRc::new(VecModel::from(
+        entries
+            .iter()
+            .map(|e| e.energy.unwrap_or(-1.))
+            .collect::<Vec<_>>(),
+    )));
     storage.draft = Some(draft);
     storage.replacement_step_limited = false;
     panel.set_step_limited(false);
@@ -106,8 +122,11 @@ pub(super) fn replace_order(
     panel.set_editing_playlist(storage.edit_target.is_some());
     panel.set_playlist_opened(false);
     panel.set_playlist_can_save(problem.is_none());
-    panel.set_playlist_storage_status(problem
-        .unwrap_or("Mix order changed. Save to use it for Automix.").into());
+    panel.set_playlist_storage_status(
+        problem
+            .unwrap_or("Mix order changed. Save to use it for Automix.")
+            .into(),
+    );
     Ok(())
 }
 
@@ -132,7 +151,9 @@ impl AudioController {
             let Some(c) = weak.upgrade() else { return };
             let mut state = c.set_planning.borrow_mut();
             let state = &mut *state;
-            let Some(session) = &state.session else { return };
+            let Some(session) = &state.session else {
+                return;
+            };
             if session.generation != c.library_generation.get() || c.auto_queue.borrow().is_some() {
                 return;
             }

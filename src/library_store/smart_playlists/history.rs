@@ -28,7 +28,8 @@ pub(super) fn load(db: &Connection, id: i64) -> Result<History> {
 
 /// Bind preview identities without staging paths or drafts in persistent tables.
 pub(super) fn for_entries(db: &Connection, entries: &[(i32, PathBuf)]) -> Result<History> {
-    let members = entries.iter()
+    let members = entries
+        .iter()
         .filter_map(|(id, path)| Some((*id, path.to_str()?)))
         .collect::<Vec<_>>();
     if members.len() < 2 {
@@ -67,7 +68,10 @@ fn aggregate(db: &Connection, selection: &str, bindings: &[&dyn ToSql]) -> Resul
     ))?;
     let rows = query.query_map(bindings, |row| {
         let pair = (row.get(0)?, row.get(1)?);
-        let evidence = Evidence { mean: row.get(2)?, count: row.get(3)? };
+        let evidence = Evidence {
+            mean: row.get(2)?,
+            count: row.get(3)?,
+        };
         Ok((pair, evidence))
     })?;
     Ok(History(rows.collect::<Result<_>>()?))

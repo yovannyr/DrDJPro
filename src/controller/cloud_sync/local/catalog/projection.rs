@@ -4,8 +4,8 @@ mod settings;
 mod smart;
 mod tracks;
 use super::*;
-use crate::library_store::cloud_settings::layout;
 use crate::audio_analyzer::beat_events::DetectedBeats;
+use crate::library_store::cloud_settings::layout;
 use crate::{
     beatgrid::BeatGrid,
     hot_cues::{HotCue, HotCues},
@@ -75,16 +75,26 @@ fn grid(raw: &str) -> Result<GridData, String> {
 
 fn project_grid(db: &Connection, id: i32) -> Result<String, String> {
     let message = crate::library_store::cloud_grid(db, id)?
-        .as_ref().map(drdj_proto::BeatGridMessage::from);
+        .as_ref()
+        .map(drdj_proto::BeatGridMessage::from);
     let bytes: Option<Vec<u8>> = db.query_row(
         "SELECT detected_beats FROM track_analysis WHERE track_id=? AND detected_beats IS NOT NULL",
         [id], |r| r.get(0)).optional().map_err(err)?;
-    let raw: Option<String> = db.query_row("SELECT value FROM library_meta WHERE key=?",
-        [format!("cloud_beats_{id}")], |r| r.get(0)).optional().map_err(err)?;
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT value FROM library_meta WHERE key=?",
+            [format!("cloud_beats_{id}")],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
     let beats = if let Some(raw) = raw {
         Some(parse::<DetectedBeats>(&raw)?)
     } else {
-        bytes.map(DetectedBeats::from_bytes).transpose().map_err(err)?
+        bytes
+            .map(DetectedBeats::from_bytes)
+            .transpose()
+            .map_err(err)?
     };
     match beats {
         Some(events) => Ok(format!("beats1:{}", encode(&(message, events))?)),
@@ -170,10 +180,13 @@ pub(super) fn same(kind: &str, a: &str, b: &str, source: LocalSource) -> Result<
 #[cfg(test)]
 #[test]
 fn p1_05_cloud_only_tempo_and_key_stay_distinct_until_applied() {
-    let tags = |bpm: u32, key: &str| serde_json::json!({
-        "path": "track.wav", "title": "Track", "artist": "", "album": "",
-        "bpm": bpm, "detected_key": key
-    }).to_string();
+    let tags = |bpm: u32, key: &str| {
+        serde_json::json!({
+            "path": "track.wav", "title": "Track", "artist": "", "album": "",
+            "bpm": bpm, "detected_key": key
+        })
+        .to_string()
+    };
     let local = tags(120, "8A");
     for incoming in [tags(128, "8A"), tags(120, "9A")] {
         for _ in 0..2 {
@@ -272,22 +285,36 @@ impl Backend {
     pub(super) fn capture_preferences(&self, db: &Connection) -> Result<(), String> {
         let tx = db.unchecked_transaction().map_err(err)?;
         let stamp = cloud_clock::read(&tx, LocalDocument::Preference("quantize_preferences_v1"))?;
-        self.observe_document("preferences", &digest("quantize_v1"), preferences(&tx)?, LocalSource::default(), stamp)
+        self.observe_document(
+            "preferences",
+            &digest("quantize_v1"),
+            preferences(&tx)?,
+            LocalSource::default(),
+            stamp,
+        )
     }
     pub(super) fn capture_layout(&self, db: &Connection) -> Result<(), String> {
         let tx = db.unchecked_transaction().map_err(err)?;
         let stamp = cloud_clock::read(&tx, LocalDocument::Preference("track_columns_v1"))?;
-        self.observe_document("layout", &digest("library_layout_v1"), layout(&tx)?, LocalSource::default(), stamp)
+        self.observe_document(
+            "layout",
+            &digest("library_layout_v1"),
+            layout(&tx)?,
+            LocalSource::default(),
+            stamp,
+        )
     }
     // Keep an existing local list in the inventory even if its members cannot be
     // projected this scan. A list which was never synced must not create a delete.
     fn remember_pending_playlist(&self, item: &str) -> Result<(), String> {
-        self.db.execute(
-            "INSERT OR IGNORE INTO playlist_names
+        self.db
+            .execute(
+                "INSERT OR IGNORE INTO playlist_names
              SELECT scope,account,item FROM sync_queue
              WHERE scope=? AND account=? AND kind='playlists' AND item=? AND incoming IS NOT NULL",
-            params![self.scope, self.account()?, item],
-        ).map_err(err)?;
+                params![self.scope, self.account()?, item],
+            )
+            .map_err(err)?;
         Ok(())
     }
 
@@ -299,13 +326,19 @@ impl Backend {
         let source = db.unchecked_transaction().map_err(err)?;
         let tx = self.db.unchecked_transaction().map_err(err)?;
         let account = self.account()?;
-        let mut old = tx.prepare("SELECT item FROM playlist_names WHERE scope=? AND account=?")
+        let mut old = tx
+            .prepare("SELECT item FROM playlist_names WHERE scope=? AND account=?")
             .map_err(err)?;
-        let mut removed = old.query_map(params![self.scope, account], |r| r.get::<_, String>(0))
-            .map_err(err)?.collect::<Result<std::collections::HashSet<_>, _>>().map_err(err)?;
+        let mut removed = old
+            .query_map(params![self.scope, account], |r| r.get::<_, String>(0))
+            .map_err(err)?
+            .collect::<Result<std::collections::HashSet<_>, _>>()
+            .map_err(err)?;
         drop(old);
         let mut skipped = 0;
-        let mut lists = source.prepare("SELECT id,name FROM crates ORDER BY id").map_err(err)?;
+        let mut lists = source
+            .prepare("SELECT id,name FROM crates ORDER BY id")
+            .map_err(err)?;
         let mut rows = lists.query([]).map_err(err)?;
         while let Some(row) = rows.next().map_err(err)? {
             cancel.check()?;
@@ -322,8 +355,11 @@ impl Backend {
                 let stamp = cloud_clock::read(&source, LocalDocument::Playlist(id))?;
                 let payload = playlists::document(self, p, Some(stamp.unwrap_or(1)))?;
                 self.observe_document("playlists", &item, payload, LocalSource::default(), stamp)?;
-                tx.execute("INSERT OR IGNORE INTO playlist_names VALUES(?,?,?)",
-                    params![self.scope, account, item]).map_err(err)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO playlist_names VALUES(?,?,?)",
+                    params![self.scope, account, item],
+                )
+                .map_err(err)?;
             } else {
                 self.remember_pending_playlist(&item)?;
                 skipped += 1;
@@ -336,14 +372,26 @@ impl Backend {
         for item in removed {
             cancel.check()?;
             // Deletions win over edits regardless of timestamp on the server.
-            self.observe_document("playlists", &item, "null".into(), LocalSource::default(), None)?;
-            tx.execute("DELETE FROM playlist_names WHERE scope=? AND account=? AND item=?",
-                params![self.scope, account, item]).map_err(err)?;
+            self.observe_document(
+                "playlists",
+                &item,
+                "null".into(),
+                LocalSource::default(),
+                None,
+            )?;
+            tx.execute(
+                "DELETE FROM playlist_names WHERE scope=? AND account=? AND item=?",
+                params![self.scope, account, item],
+            )
+            .map_err(err)?;
         }
-        tx.execute("UPDATE sync_queue SET incoming=NULL, fingerprint=?3
+        tx.execute(
+            "UPDATE sync_queue SET incoming=NULL, fingerprint=?3
             WHERE scope=?1 AND account=?2 AND kind='playlists' AND incoming='null'
             AND item NOT IN (SELECT item FROM playlist_names WHERE scope=?1 AND account=?2)",
-            params![self.scope, account, digest("null")]).map_err(err)?;
+            params![self.scope, account, digest("null")],
+        )
+        .map_err(err)?;
         tx.commit().map_err(err)?;
         Ok(skipped)
     }
@@ -401,7 +449,13 @@ impl Backend {
                     }
                     let (value, origin) = project(&source, kind, id)?;
                     validate(kind, &item, &value)?;
-                    self.observe_document(kind, &item, value, origin, cloud_clock::read(&source, doc)?)?;
+                    self.observe_document(
+                        kind,
+                        &item,
+                        value,
+                        origin,
+                        cloud_clock::read(&source, doc)?,
+                    )?;
                 }
             }
             drop(location);
@@ -434,7 +488,10 @@ impl Update {
 
     fn apply_received(self, library: &mut Library) -> Result<(), String> {
         match &self {
-            Self::Track(Some(id), path, _) | Self::Remove(id, path, _) | Self::Cues(id, path, _) | Self::Grid(id, path, _) => {
+            Self::Track(Some(id), path, _)
+            | Self::Remove(id, path, _)
+            | Self::Cues(id, path, _)
+            | Self::Grid(id, path, _) => {
                 if library.track_by_id(*id).is_none_or(|t| t.path != *path) {
                     return Err("Track changed. Synchronize again.".into());
                 }
@@ -444,7 +501,9 @@ impl Update {
         match self {
             Self::Add(tracks) => {
                 if !library.can_add_cloud_tracks(tracks.len())
-                    || tracks.iter().any(|(path, _)| library.track_id_for_path(path).is_some())
+                    || tracks
+                        .iter()
+                        .any(|(path, _)| library.track_id_for_path(path).is_some())
                 {
                     return Err("Library full or tracks already added. Synchronize again.".into());
                 }
@@ -462,9 +521,13 @@ impl Update {
                     }
                 }
             }
-            Self::Grid(id, path, (new, beats)) => library.apply_cloud_grid(id, &path, new, beats)?,
+            Self::Grid(id, path, (new, beats)) => {
+                library.apply_cloud_grid(id, &path, new, beats)?
+            }
             Self::Playlist(change) => change.apply(library)?,
-            Self::Preferences(_) | Self::Layout(_) => return Err("Use the preferences editor".into()),
+            Self::Preferences(_) | Self::Layout(_) => {
+                return Err("Use the preferences editor".into())
+            }
         }
         Ok(())
     }
@@ -533,8 +596,13 @@ impl Backend {
             _ => {
                 let detail = if kind == "grids" {
                     let (timing, beats) = grid(&raw)?;
-                    let label = timing.map_or_else(|| "no manual grid".into(), |g| format!("{} BPM", g.bpm()));
-                    if beats.is_some() { format!("{label} · detected beats") } else { label }
+                    let label = timing
+                        .map_or_else(|| "no manual grid".into(), |g| format!("{} BPM", g.bpm()));
+                    if beats.is_some() {
+                        format!("{label} · detected beats")
+                    } else {
+                        label
+                    }
                 } else {
                     format!("{} cues", parse::<Vec<Mark>>(&raw)?.len())
                 };
@@ -555,13 +623,23 @@ impl Backend {
         };
         let mut label = format!("{kind} · {title}");
         let removal_token = if matches!(kind.as_str(), "library" | "playlists") && raw == "null" {
-            let conflict: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM deletion_conflicts
+            let conflict: bool = self
+                .db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM deletion_conflicts
                 WHERE scope=? AND account=? AND kind=? AND item=? AND revision=?)",
-                params![self.scope, self.account()?, kind, item, revision], |r| r.get(0)).map_err(err)?;
+                    params![self.scope, self.account()?, kind, item, revision],
+                    |r| r.get(0),
+                )
+                .map_err(err)?;
             if conflict {
                 label = format!("Conflict · removal discards local edits · {title}");
             }
-            digest(&format!("{}:{kind}:{item}:{revision}:{}", self.owner_key()?, baseline.unwrap_or_default()))
+            digest(&format!(
+                "{}:{kind}:{item}:{revision}:{}",
+                self.owner_key()?,
+                baseline.unwrap_or_default()
+            ))
         } else {
             String::new()
         };
@@ -640,10 +718,16 @@ impl Backend {
             if self.install_smart(&db, &store, &item, &raw, baseline.as_deref(), cancel)? {
                 return Ok(None);
             }
-            return self.prepare_playlist(&db, &item, &raw, baseline.as_deref(), cancel)
+            return self
+                .prepare_playlist(&db, &item, &raw, baseline.as_deref(), cancel)
                 .map(|change| Some(Update::Playlist(change)));
         }
-        if kind == "library" && baseline.as_ref().is_none_or(|digest_value| digest_value == &digest("null")) && raw != "null" {
+        if kind == "library"
+            && baseline
+                .as_ref()
+                .is_none_or(|digest_value| digest_value == &digest("null"))
+            && raw != "null"
+        {
             let tags: Tags = parse(&raw)?;
             let path = self.placeholder(&item, &tags.path)?;
             return Ok(Some(Update::Track(None, path, tags)));
@@ -651,9 +735,14 @@ impl Backend {
         let (id, file, _) = self.local_file(&db, &item, cancel)?;
         unchanged(project(&db, &kind, id)?.0)?;
         Ok(Some(match kind.as_str() {
-            "library" if raw == "null" => Update::Remove(id, file, Some(format!(
-                "sync_applied_{}_{item}_{revision}", self.owner_key()?,
-            ))),
+            "library" if raw == "null" => Update::Remove(
+                id,
+                file,
+                Some(format!(
+                    "sync_applied_{}_{item}_{revision}",
+                    self.owner_key()?,
+                )),
+            ),
             "library" => Update::Track(Some(id), file, parse(&raw)?),
             "cues" => Update::Cues(id, file, cues(&raw)?),
             "grids" => Update::Grid(id, file, grid(&raw)?),

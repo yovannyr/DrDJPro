@@ -367,7 +367,10 @@ pub(crate) fn loaded_phrase_evidence(
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<PhraseEvidence, String> {
     cancel.check()?;
-    if channels == 0 || channels > 32 || rate == 0 || pcm.is_empty()
+    if channels == 0
+        || channels > 32
+        || rate == 0
+        || pcm.is_empty()
         || !pcm.len().is_multiple_of(channels)
     {
         return Err("Invalid PCM format or non-finite samples".into());
@@ -409,13 +412,20 @@ pub(crate) fn loaded_phrase_evidence(
     };
     if let Some(env) = pulse {
         let onsets = positive_onsets(&env.values, cancel).map_err(|e| e.to_string())?;
-        if let Some((bpm, _)) = estimate_tempo(&onsets, env.env_rate, cancel, false, Some(&env.histograms))
-            .map_err(|e| e.to_string())?
+        if let Some((bpm, _)) =
+            estimate_tempo(&onsets, env.env_rate, cancel, false, Some(&env.histograms))
+                .map_err(|e| e.to_string())?
         {
             let beats = beat_events::detect(&onsets, env.env_rate, bpm, duration as u32, cancel)
                 .map_err(|e| e.to_string())?;
-            let meter = meter::detect(&onsets, env.env_rate, f64::from(bpm), beats.as_ref(), cancel)
-                .map_err(|e| e.to_string())?;
+            let meter = meter::detect(
+                &onsets,
+                env.env_rate,
+                f64::from(bpm),
+                beats.as_ref(),
+                cancel,
+            )
+            .map_err(|e| e.to_string())?;
             evidence.rhythm = meter.zip(beats).map(|(meter, beats)| (bpm, meter, beats));
         }
     }
@@ -652,9 +662,11 @@ fn select_periodic_tempo(ac: &[f64], rate: f64) -> Option<f64> {
         if pulse <= 0.0 {
             continue;
         }
-        let repetitions = 0.5 * ac_at(ac, 2.0 * lag).max(0.0)
-            + 0.25 * ac_at(ac, 4.0 * lag).max(0.0);
-        let subdivision = ac_at(ac, lag * 0.5).max(ac_at(ac, lag / 3.0)).clamp(0.0, 1.0);
+        let repetitions =
+            0.5 * ac_at(ac, 2.0 * lag).max(0.0) + 0.25 * ac_at(ac, 4.0 * lag).max(0.0);
+        let subdivision = ac_at(ac, lag * 0.5)
+            .max(ac_at(ac, lag / 3.0))
+            .clamp(0.0, 1.0);
         let octaves = (bpm / PRIOR_BPM).log2() / PRIOR_SIGMA_OCTAVES;
         let prior = 0.8 + 0.2 * (-0.5 * octaves * octaves).exp();
         let score = (pulse + repetitions.min(pulse)) * (1.0 - 0.5 * subdivision) * prior;

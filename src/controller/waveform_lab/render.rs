@@ -140,7 +140,11 @@ impl Plot {
                 std::array::from_fn(|i| color(palette, b, i as f32 / 255.))
             });
             for (x, level) in self.levels.iter().enumerate() {
-                let gain = if palette == 2 { level.rms.sqrt().min(1.) } else { 1. };
+                let gain = if palette == 2 {
+                    level.rms.sqrt().min(1.)
+                } else {
+                    1.
+                };
                 let colors = &lut[level.band.unwrap_or(3)];
                 for y in 0..WAVE {
                     let distance = ((2 * y + 1) as f32 / WAVE as f32 - 1.).abs();
@@ -162,7 +166,12 @@ impl Plot {
             }
             if style.beats || style.bars || style.phrases {
                 let marks = super::markers::columns(
-                    overlay.grid, overlay.beats.as_ref(), self.start, self.end, self.rate, w,
+                    overlay.grid,
+                    overlay.beats.as_ref(),
+                    self.start,
+                    self.end,
+                    self.rate,
+                    w,
                 );
                 for (x, mark) in marks.into_iter().enumerate() {
                     let (height, rgb) = match mark {
@@ -178,7 +187,11 @@ impl Plot {
                 }
             }
         }
-        Frame { image, style, data: Arc::clone(self) }
+        Frame {
+            image,
+            style,
+            data: Arc::clone(self),
+        }
     }
 }
 
@@ -212,7 +225,15 @@ pub(super) fn analyze(
     cancel: &Cancellation,
 ) -> Result<Frame, String> {
     let Input {
-        pcm, detail, channels, rate, start, end, width, fft: n, live_position,
+        pcm,
+        detail,
+        channels,
+        rate,
+        start,
+        end,
+        width,
+        fft: n,
+        live_position,
     } = input;
     let frames = pcm.len() / channels.max(1);
     let span = end.saturating_sub(start);
@@ -266,7 +287,9 @@ pub(super) fn analyze(
         let a = edge(x);
         let b = edge(x + 1).max(a + 1).min(end);
         let mut sum = 0f64;
-        let mut peak = detail.as_ref().map_or(0., |d| d.interval_peak(&pcm, channels, a, b));
+        let mut peak = detail
+            .as_ref()
+            .map_or(0., |d| d.interval_peak(&pcm, channels, a, b));
         for &s in &pcm[a * channels..b * channels] {
             if s.is_finite() {
                 sum += f64::from(s) * f64::from(s);
@@ -282,13 +305,22 @@ pub(super) fn analyze(
         let norm = scale / passes as f32;
         for pass in 0..passes {
             cancel.check()?;
-            let center = a + ((2 * pass + 1) as u64 * (b - a) as u64 / (2 * passes) as u64) as usize;
+            let center =
+                a + ((2 * pass + 1) as u64 * (b - a) as u64 / (2 * passes) as u64) as usize;
             for ch in 0..channels {
                 for (i, (dest, &weight)) in work.iter_mut().zip(&window).enumerate() {
-                    let sample = (center + i).checked_sub(n / 2)
+                    let sample = (center + i)
+                        .checked_sub(n / 2)
                         .filter(|&f| f < frames)
                         .map_or(0., |f| pcm[f * channels + ch]);
-                    *dest = Complex32::new(if sample.is_finite() { sample * weight } else { 0. }, 0.);
+                    *dest = Complex32::new(
+                        if sample.is_finite() {
+                            sample * weight
+                        } else {
+                            0.
+                        },
+                        0.,
+                    );
                 }
                 fft.process_with_scratch(&mut work, &mut scratch);
                 for (power, z) in powers.iter_mut().zip(&work) {
@@ -321,6 +353,14 @@ pub(super) fn analyze(
         }
     }
     cancel.check()?;
-    let data = Arc::new(Plot { width, rate, start, end, levels, live_position, intensity });
+    let data = Arc::new(Plot {
+        width,
+        rate,
+        start,
+        end,
+        levels,
+        live_position,
+        intensity,
+    });
     Ok(data.paint(style, overlay))
 }

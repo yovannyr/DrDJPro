@@ -24,7 +24,8 @@ pub(super) fn append(
         beats
             .visible(start_ms.ceil() as u32, end_ms.floor() as u32)
             .map(|marker| {
-                let (bar, beat_in_bar) = grid.as_ref()
+                let (bar, beat_in_bar) = grid
+                    .as_ref()
                     .map_or((0, 0), |g| bar_position(g, marker.time_ms));
                 crate::BeatLine {
                     position: ((f64::from(marker.time_ms) - start_ms) / (end_ms - start_ms)) as f32

@@ -395,14 +395,13 @@ impl Shared {
             control.group_generation.store(generation, Ordering::SeqCst);
             let next = next_command(command, true, 127) | GROUP_TRIGGER;
             // A newer individual trigger, stop or replacement wins this pad.
-            let _ = control.command.compare_exchange(
-                command,
-                next,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            );
+            let _ =
+                control
+                    .command
+                    .compare_exchange(command, next, Ordering::SeqCst, Ordering::SeqCst);
         }
-        self.group_epoch.store(group.wrapping_add(2), Ordering::SeqCst);
+        self.group_epoch
+            .store(group.wrapping_add(2), Ordering::SeqCst);
         self.live_epoch.fetch_add(1, Ordering::Release);
         Ok(())
     }

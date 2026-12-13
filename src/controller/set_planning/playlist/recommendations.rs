@@ -75,7 +75,10 @@ fn components(track: PlanningRef<'_>) -> drdjpro_ui_spike::PairFeatures {
     drdjpro_ui_spike::PairFeatures {
         bpm: track.bpm,
         key: track.key.map(|k| k.to_string()),
-        energy: track.energy.filter(|e| (1..=10).contains(e)).map(|e| f64::from(e - 1) / 9.),
+        energy: track
+            .energy
+            .filter(|e| (1..=10).contains(e))
+            .map(|e| f64::from(e - 1) / 9.),
         genre: (!track.genre.trim().is_empty()).then(|| track.genre.trim().to_owned()),
     }
 }
@@ -114,7 +117,9 @@ fn rank(
             continue;
         };
         if (same_genre && !hit.genre)
-            || (footer && (hit.bpm_delta.is_none() || (anchor.key.is_some() && row.key.is_some() && !hit.key)))
+            || (footer
+                && (hit.bpm_delta.is_none()
+                    || (anchor.key.is_some() && row.key.is_some() && !hit.key)))
         {
             continue;
         }
@@ -138,7 +143,8 @@ fn rank(
         hit.title = row.name.to_owned();
         if !footer {
             hit.breakdown = Some(drdjpro_ui_spike::compare_catalog_pair(
-                &components(anchor), &components(row),
+                &components(anchor),
+                &components(row),
             ));
         }
         best.insert(key, hit);
@@ -169,7 +175,9 @@ impl AudioController {
                 && rec
                     .key
                     .is_some_and(|(id, rev, _, genre, generation, footer)| {
-                        id == source && rev == library.revision() && !footer
+                        id == source
+                            && rev == library.revision()
+                            && !footer
                             && genre == panel.get_auto_same_genre()
                             && generation == c.library_generation.get()
                     })
@@ -208,7 +216,9 @@ impl AudioController {
     }
 
     pub(in crate::controller::set_planning) fn poll_recommendations(&self, state: &mut State) {
-        let Some(view) = self.ui.upgrade() else { return };
+        let Some(view) = self.ui.upgrade() else {
+            return;
+        };
         let panel = view.planning_dialog();
         let rec = &mut state.stored_playlists.recommendations;
         let footer = state.session.is_none() || !panel.get_recommendations_open();
@@ -251,7 +261,11 @@ impl AudioController {
         let engine = self.engine.borrow();
         let a = engine.snapshot(DeckId::A);
         let b = engine.snapshot(DeckId::B);
-        let selector = if footer { 0 } else { panel.get_recommendation_source() };
+        let selector = if footer {
+            0
+        } else {
+            panel.get_recommendation_source()
+        };
         let source = match selector {
             1 => &a,
             2 => &b,
@@ -261,11 +275,18 @@ impl AudioController {
         };
         let automatic = selector == 0;
         if footer {
-            let remaining = source.duration.saturating_sub(source.position).as_secs_f64()
+            let remaining = source
+                .duration
+                .saturating_sub(source.position)
+                .as_secs_f64()
                 / source.effective_speed.max(0.01);
             let lead = f64::from((panel.get_auto_seconds() + 15).max(60));
-            if a.playing == b.playing || panel.get_auto_active() || !self.storage_ready.get()
-                || remaining > lead || remaining <= 0. || source.path.is_none()
+            if a.playing == b.playing
+                || panel.get_auto_active()
+                || !self.storage_ready.get()
+                || remaining > lead
+                || remaining <= 0.
+                || source.path.is_none()
             {
                 if rec.key.take().is_some() {
                     rec.lane.cancel();
@@ -287,7 +308,12 @@ impl AudioController {
         let days = panel.get_recommendation_days().clamp(1, 365) as u16;
         let same_genre = panel.get_auto_same_genre();
         let context = (
-            id.unwrap_or_default(), lib.revision(), days, same_genre, self.library_generation.get(), footer,
+            id.unwrap_or_default(),
+            lib.revision(),
+            days,
+            same_genre,
+            self.library_generation.get(),
+            footer,
         );
         if rec.key != Some(context) {
             view.set_auto_next(Default::default());
@@ -316,14 +342,27 @@ impl AudioController {
                     Ok(store) => store.preferences(id)?,
                     Err(_) => HashMap::new(),
                 };
-                rank(catalog, id, history, cutoff, preferences, same_genre, footer, cancel)
+                rank(
+                    catalog,
+                    id,
+                    history,
+                    cutoff,
+                    preferences,
+                    same_genre,
+                    footer,
+                    cancel,
+                )
             }));
         }
         if let Some(result) = rec.lane.poll() {
             if footer {
                 let text = match result {
                     Ok(hits) => hits.first().map_or_else(
-                        || crate::message_text::native("No compatible pair. Relax filters or add more tracks."),
+                        || {
+                            crate::message_text::native(
+                                "No compatible pair. Relax filters or add more tracks.",
+                            )
+                        },
                         |h| format!("{} · {}%", h.title, h.score),
                     ),
                     Err(_) => String::new(),
@@ -372,7 +411,11 @@ impl AudioController {
                                 }
                                 parts.join(" · ")
                             });
-                            let breakdown = h.breakdown.as_ref().map(transitions::mix_message).unwrap_or_default();
+                            let breakdown = h
+                                .breakdown
+                                .as_ref()
+                                .map(transitions::mix_message)
+                                .unwrap_or_default();
                             PlaylistRecommendation {
                                 breakdown,
                                 source: context.0,

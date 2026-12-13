@@ -40,7 +40,10 @@ fn available_bytes(root: &Path) -> io::Result<u64> {
     #[cfg(not(any(unix, windows)))]
     {
         let _ = root;
-        Err(io::Error::new(io::ErrorKind::Unsupported, "Stem cache disk space unavailable"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Stem cache disk space unavailable",
+        ))
     }
 }
 
@@ -71,7 +74,9 @@ impl<'a> Stage<'a> {
     // Only account for free space above the reserve, and re-query the target
     // volume regularly in case another writer (e.g. recording) consumed space.
     fn reserve(&mut self) -> io::Result<()> {
-        self.allowance = available_bytes(self.cache)?.saturating_sub(MIN_FREE).min(CHECK_EVERY);
+        self.allowance = available_bytes(self.cache)?
+            .saturating_sub(MIN_FREE)
+            .min(CHECK_EVERY);
         if self.allowance == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
@@ -90,13 +95,18 @@ impl Write for Stage<'_> {
         if buf.len() as u64 > self.cap - self.written {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
-                format!("This track exceeds the {} MiB stem cache entry limit.", self.cap >> 20),
+                format!(
+                    "This track exceeds the {} MiB stem cache entry limit.",
+                    self.cap >> 20
+                ),
             ));
         }
         if self.allowance == 0 {
             self.reserve()?;
         }
-        let count = self.file.write(&buf[..buf.len().min(self.allowance as usize)])?;
+        let count = self
+            .file
+            .write(&buf[..buf.len().min(self.allowance as usize)])?;
         self.written += count as u64;
         self.allowance -= count as u64;
         Ok(count)

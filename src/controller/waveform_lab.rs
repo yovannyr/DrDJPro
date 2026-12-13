@@ -23,30 +23,49 @@ fn update_reading(panel: &WaveformLab<'_>, plot: &Plot, x: f32, y: f32) {
     let row = ((y * render::H as f32) as usize).min(render::H - 1);
     let level = plot.levels[if plot.live_position.is_some() { 0 } else { col }];
     let seconds = plot.live_position.unwrap_or_else(|| {
-        (plot.start as f64 + f64::from(x) * (plot.end - plot.start) as f64)
-            / f64::from(plot.rate)
+        (plot.start as f64 + f64::from(x) * (plot.end - plot.start) as f64) / f64::from(plot.rate)
     });
     let cursor = if plot.live_position.is_some() {
         Some((20. * 1000f32.powf(x), col))
     } else if row >= render::WAVE {
         let exponent = (1. - y) * render::H as f32 / (render::H - render::WAVE) as f32;
-        Some((20. * 1000f32.powf(exponent), (row - render::WAVE) * plot.width + col))
+        Some((
+            20. * 1000f32.powf(exponent),
+            (row - render::WAVE) * plot.width + col,
+        ))
     } else {
         None
     };
-    let spectrum = cursor.map(|(hz, index)| {
-        let db = f32::from(plot.intensity[index]) * (90. / 255.) - 90.;
-        format!(" · {hz:.0} Hz · {db:.1} dB")
-    }).unwrap_or_default();
-    let band = level.band.map(|i| {
-        ["20–60 Hz", "60–250 Hz", "250–500 Hz", "500–2000 Hz", "2–4 kHz",
-         "4–6 kHz", "6–20 kHz"][i]
-    }).unwrap_or("—");
-    panel.set_band_levels(slint::ModelRc::new(slint::VecModel::from(level.energy.to_vec())));
+    let spectrum = cursor
+        .map(|(hz, index)| {
+            let db = f32::from(plot.intensity[index]) * (90. / 255.) - 90.;
+            format!(" · {hz:.0} Hz · {db:.1} dB")
+        })
+        .unwrap_or_default();
+    let band = level
+        .band
+        .map(|i| {
+            [
+                "20–60 Hz",
+                "60–250 Hz",
+                "250–500 Hz",
+                "500–2000 Hz",
+                "2–4 kHz",
+                "4–6 kHz",
+                "6–20 kHz",
+            ][i]
+        })
+        .unwrap_or("—");
+    panel.set_band_levels(slint::ModelRc::new(slint::VecModel::from(
+        level.energy.to_vec(),
+    )));
     panel.set_reading(crate::message_text::detail(|tr| {
         format!(
             "{seconds:.2} s{spectrum} · {} {:.1}% · RMS {:.1}% · {} {band}",
-            tr("Peak"), level.peak * 100., level.rms * 100., tr("Dominant band")
+            tr("Peak"),
+            level.peak * 100.,
+            level.rms * 100.,
+            tr("Dominant band")
         )
     }));
 }
@@ -114,9 +133,8 @@ impl State {
     }
 
     fn display(&mut self, p: &WaveformLab<'_>, plot: Frame) {
-        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(
-            plot.width as u32, render::H as u32,
-        );
+        let mut pixels =
+            slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(plot.width as u32, render::H as u32);
         pixels.make_mut_bytes().copy_from_slice(&plot.image);
         p.set_plot(slint::Image::from_rgb8(pixels));
         let (x, y) = self.hover.unwrap_or((0., 0.));
@@ -278,8 +296,12 @@ impl AudioController {
         ui: &AppWindow,
         decks: &[crate::playback::DeckTiming; 2],
     ) {
-        let Ok(s) = self.waveform_lab.try_borrow() else { return };
-        if !s.open { return }
+        let Ok(s) = self.waveform_lab.try_borrow() else {
+            return;
+        };
+        if !s.open {
+            return;
+        }
         let Some(plot) = &s.plot else { return };
         let p = ui.global::<WaveformLab>();
         let view = View::read(&p);
@@ -288,7 +310,10 @@ impl AudioController {
         }
         let deck = &decks[Self::grid_index(view.id())];
         p.set_playing(deck.playing);
-        s.move_head(&p, (deck.position.as_secs_f64() * f64::from(plot.rate)) as usize);
+        s.move_head(
+            &p,
+            (deck.position.as_secs_f64() * f64::from(plot.rate)) as usize,
+        );
     }
 
     pub(super) fn poll_waveform_lab(&self) {
@@ -318,7 +343,11 @@ impl AudioController {
             return;
         };
         let snap = engine.snapshot(settings.id());
-        let tap = if settings.mode == 2 { engine.spectrum_tap(settings.id()) } else { None };
+        let tap = if settings.mode == 2 {
+            engine.spectrum_tap(settings.id())
+        } else {
+            None
+        };
         drop(engine);
         p.set_loaded(true);
         p.set_playing(snap.playing);
@@ -356,7 +385,9 @@ impl AudioController {
                     }
                 }
             }
-            let result = s.live.as_mut()
+            let result = s
+                .live
+                .as_mut()
                 .and_then(|live| live.poll(snap.position.as_secs_f64(), style));
             match result {
                 Some(Ok(plot)) if plot.style == style => s.display(&p, plot),
@@ -377,17 +408,26 @@ impl AudioController {
         }
         let frame = (snap.position.as_secs_f64() * f64::from(rate)) as usize;
         let (start, end) = range(settings, pcm.len() / channels, rate, frame);
-        let catalog = (self.library_generation.get(), self.library.borrow().revision());
+        let catalog = (
+            self.library_generation.get(),
+            self.library.borrow().revision(),
+        );
         let new_range = s.range != Some((start, end));
-        let repaint = s.grid != snap.grid || s.library != catalog
+        let repaint = s.grid != snap.grid
+            || s.library != catalog
             || s.plot.as_ref().is_some_and(|plot| plot.style != style);
         if !s.busy && (new_range || repaint) {
             let lib = self.library.borrow();
-            let track = snap.path.as_deref()
+            let track = snap
+                .path
+                .as_deref()
                 .and_then(|path| lib.track_id_for_path(path))
                 .and_then(|id| lib.track_by_id(id));
-            let analysis = track.and_then(|t| t.metadata.analysis.as_ref()).filter(|a| !a.is_corrupt);
-            let beats = track.and_then(|t| t.metadata.remote_beats.clone())
+            let analysis = track
+                .and_then(|t| t.metadata.analysis.as_ref())
+                .filter(|a| !a.is_corrupt);
+            let beats = track
+                .and_then(|t| t.metadata.remote_beats.clone())
                 .or_else(|| analysis.and_then(|a| a.detected_beats.clone()));
             let grid = snap.grid.or_else(|| {
                 let a = analysis?;

@@ -73,7 +73,10 @@ impl AudioController {
     pub(super) fn refresh_mastering_slots(&self, ui: &AppWindow) {
         let desk = ui.global::<MasteringDesk>();
         let infos = self.engine.borrow().mastering_info.get();
-        let names = infos.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>();
+        let names = infos
+            .iter()
+            .map(|p| slint::SharedString::from(p.name.as_str()))
+            .collect::<Vec<_>>();
         desk.set_names(ModelRc::new(VecModel::from(names)));
         self.show_mastering_slot(ui, desk.get_slot());
     }
@@ -99,8 +102,10 @@ impl AudioController {
     fn apply_mastering_preset(&self, ui: &AppWindow, index: i32, save: bool) -> Result<(), String> {
         let engine = self.engine.borrow();
         if save {
-            if !(7..=10).contains(&index) || !self.storage_ready.get()
-                || !self.mixer_writable.get() || self.persistence.borrow().is_none()
+            if !(7..=10).contains(&index)
+                || !self.storage_ready.get()
+                || !self.mixer_writable.get()
+                || self.persistence.borrow().is_none()
             {
                 return Err("Mastering preset storage unavailable".into());
             }
@@ -138,7 +143,8 @@ impl AudioController {
                 7..=10 => {
                     let i = (index - 7) as usize;
                     let info = engine.mastering_info.get()[i];
-                    let values = engine.mastering_presets.get()[i].ok_or("Empty mastering preset slot")?;
+                    let values =
+                        engine.mastering_presets.get()[i].ok_or("Empty mastering preset slot")?;
                     (values, info.extras, info.venue)
                 }
                 _ => return Err("Invalid mastering settings".into()),
@@ -204,12 +210,17 @@ impl AudioController {
         desk.set_limiting((reduction(lim) / 24.).clamp(0., 1.));
         desk.set_momentary(((loudness.unwrap_or(-23.) as f32 + 23.) / 23.).clamp(0., 1.));
         desk.set_high_hz(engine.master_meter.high_hz() as i32);
-        ui.set_mastering_loudness(format!(
-            "M {}   S {}   I {} LUFS    RMS {} dBFS    TP {} dBTP",
-            meter(loudness), meter(reading.and_then(|m| m.short_lufs)),
-            meter(reading.and_then(|m| m.integrated_lufs)),
-            meter(reading.and_then(|m| m.rms_db)), meter(reading.and_then(|m| m.peak))
-        ).into());
+        ui.set_mastering_loudness(
+            format!(
+                "M {}   S {}   I {} LUFS    RMS {} dBFS    TP {} dBTP",
+                meter(loudness),
+                meter(reading.and_then(|m| m.short_lufs)),
+                meter(reading.and_then(|m| m.integrated_lufs)),
+                meter(reading.and_then(|m| m.rms_db)),
+                meter(reading.and_then(|m| m.peak))
+            )
+            .into(),
+        );
         ui.set_mastering_overload(reading.is_some_and(|r| r.overload));
         let bands = reading.map_or([0.; crate::playback::master_meter::BANDS], |r| r.spectrum);
         let values = bands.map(|v| ((20. * v.max(1e-6).log10() + 80.) / 80.).clamp(0., 1.));

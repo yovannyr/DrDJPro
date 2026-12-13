@@ -41,7 +41,8 @@ impl Filters {
         if Self::refresh_table_exists(db)? {
             filters.refresh_on_open = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM smart_playlist_refresh WHERE playlist_id=?1)",
-                [id], |row| row.get(0),
+                [id],
+                |row| row.get(0),
             )?;
         }
         Ok(filters)
@@ -49,12 +50,20 @@ impl Filters {
 
     pub(super) fn set_refresh(db: &Connection, id: i64, enabled: bool) -> rusqlite::Result<()> {
         if enabled {
-            db.execute_batch("CREATE TABLE IF NOT EXISTS smart_playlist_refresh(
+            db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS smart_playlist_refresh(
                 playlist_id INTEGER PRIMARY KEY REFERENCES smart_playlists(id) ON DELETE CASCADE
-            ) STRICT;")?;
-            db.execute("INSERT OR IGNORE INTO smart_playlist_refresh(playlist_id) VALUES(?1)", [id])?;
+            ) STRICT;",
+            )?;
+            db.execute(
+                "INSERT OR IGNORE INTO smart_playlist_refresh(playlist_id) VALUES(?1)",
+                [id],
+            )?;
         } else if Self::refresh_table_exists(db)? {
-            db.execute("DELETE FROM smart_playlist_refresh WHERE playlist_id=?1", [id])?;
+            db.execute(
+                "DELETE FROM smart_playlist_refresh WHERE playlist_id=?1",
+                [id],
+            )?;
         }
         Ok(())
     }

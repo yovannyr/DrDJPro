@@ -203,7 +203,9 @@ fn valid_arrangement(slices: &[Slice], labels: &BTreeMap<u32, String>, source: I
         return false;
     }
     let mut ids = HashSet::with_capacity(slices.len());
-    slices.iter().all(|s| validate_slice(*s, source) && ids.insert(s.id))
+    slices
+        .iter()
+        .all(|s| validate_slice(*s, source) && ids.insert(s.id))
         && labels.iter().all(|(id, text)| {
             ids.contains(id)
                 && !text.trim().is_empty()

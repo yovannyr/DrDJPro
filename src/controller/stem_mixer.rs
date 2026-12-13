@@ -385,18 +385,35 @@ impl AudioController {
         let picker = (op == 2).then(|| ui.file_dialog());
         let generation = self.library_generation.get();
         let owner = control.as_ref().map(Arc::downgrade).unwrap_or_default();
-        let estimate = sources.iter().try_fold(0.0, |sum, (_, seconds)| {
-            (*seconds > 0.0).then_some(sum + seconds)
-        }).map(|seconds| seconds * s.ratio.unwrap_or(1.0));
+        let estimate = sources
+            .iter()
+            .try_fold(0.0, |sum, (_, seconds)| {
+                (*seconds > 0.0).then_some(sum + seconds)
+            })
+            .map(|seconds| seconds * s.ratio.unwrap_or(1.0));
         drop(e);
         drop(s);
         let mut state = self.stems.borrow_mut();
-        let pending = if op == 9 { state.preload.take(&owner, generation) } else { None };
+        let pending = if op == 9 {
+            state.preload.take(&owner, generation)
+        } else {
+            None
+        };
         state.preload.cancel();
         let job = match pending {
             Some(job) => job,
-            None => Job::spawn(worker::Work { op, sources, stamp, preset, picker },
-                generation, owner, estimate)?,
+            None => Job::spawn(
+                worker::Work {
+                    op,
+                    sources,
+                    stamp,
+                    preset,
+                    picker,
+                },
+                generation,
+                owner,
+                estimate,
+            )?,
         };
         d.set_operation(op);
         d.set_remaining(job.remaining(0));

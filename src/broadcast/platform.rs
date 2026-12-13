@@ -208,8 +208,12 @@ fn run(
             &[("login", &a.channel)],
         )?)?;
         broadcaster = text(&channel["data"][0]["id"]);
-        if own_id.is_empty() || own_id != broadcaster || me_login.is_empty()
-            || !me_login.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        if own_id.is_empty()
+            || own_id != broadcaster
+            || me_login.is_empty()
+            || !me_login
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             return Err("The token must belong to the selected broadcaster.".into());
         }
@@ -264,7 +268,11 @@ fn loop_api(
     rx: &Receiver<Message>,
     data: &Shared,
     stop: &AtomicBool,
-    req: &impl Fn(reqwest::Method, &str, &[(&str, &str)]) -> Result<reqwest::blocking::RequestBuilder, String>,
+    req: &impl Fn(
+        reqwest::Method,
+        &str,
+        &[(&str, &str)],
+    ) -> Result<reqwest::blocking::RequestBuilder, String>,
     broadcaster: &str,
     own_id: &str,
 ) -> Result<(), String> {
@@ -285,7 +293,8 @@ fn loop_api(
                     Method::GET,
                     "https://api.twitch.tv/helix/streams",
                     &[("user_id", broadcaster)],
-                )?).map(|r| r["data"][0]["viewer_count"].as_u64())
+                )?)
+                .map(|r| r["data"][0]["viewer_count"].as_u64())
             } else {
                 request(req(
                     Method::GET,
@@ -342,9 +351,13 @@ fn loop_api(
             )?) {
                 Ok(r) => {
                     page = r["nextPageToken"].as_str().unwrap_or_default().to_owned();
-                    chat_next = Instant::now() + Duration::from_millis(
-                        r["pollingIntervalMillis"].as_u64().unwrap_or(5000).clamp(1000, 3_600_000),
-                    );
+                    chat_next = Instant::now()
+                        + Duration::from_millis(
+                            r["pollingIntervalMillis"]
+                                .as_u64()
+                                .unwrap_or(5000)
+                                .clamp(1000, 3_600_000),
+                        );
                     if let Ok(mut d) = data.lock() {
                         if chat_error.take().as_ref() == Some(&d.notice) {
                             d.notice.clear();
@@ -384,20 +397,30 @@ fn loop_api(
                                 return Err("Chat messages require 1–200 characters.".into());
                             }
                             if p == 0 {
-                                let r = request(req(
-                                    Method::POST,
-                                    "https://api.twitch.tv/helix/chat/messages",
-                                    &[],
-                                )?.json(&json!({
-                                    "broadcaster_id": broadcaster,
-                                    "sender_id": own_id,
-                                    "message": s,
-                                })))?;
+                                let r = request(
+                                    req(
+                                        Method::POST,
+                                        "https://api.twitch.tv/helix/chat/messages",
+                                        &[],
+                                    )?
+                                    .json(&json!({
+                                        "broadcaster_id": broadcaster,
+                                        "sender_id": own_id,
+                                        "message": s,
+                                    })),
+                                )?;
                                 if r["data"][0]["is_sent"] != true {
                                     return Err("Platform declined the chat message.".into());
                                 }
-                                if let Some(id) = r["data"][0]["message_id"].as_str().filter(|v| !v.is_empty()) {
-                                    let line = format!("{} {} [broadcaster] · {s}", chat_time(None), a.channel);
+                                if let Some(id) = r["data"][0]["message_id"]
+                                    .as_str()
+                                    .filter(|v| !v.is_empty())
+                                {
+                                    let line = format!(
+                                        "{} {} [broadcaster] · {s}",
+                                        chat_time(None),
+                                        a.channel
+                                    );
                                     if let Ok(mut audience) = data.lock() {
                                         audience.add(id, line, None);
                                     }
@@ -416,26 +439,34 @@ fn loop_api(
                                         &[("part", "id"), ("mine", "true")],
                                     )?)?;
                                     if !channels["items"].as_array().is_some_and(|items| {
-                                        items.iter().any(|item| item["id"].as_str() == Some(video_owner.as_str()))
+                                        items.iter().any(|item| {
+                                            item["id"].as_str() == Some(video_owner.as_str())
+                                        })
                                     }) {
-                                        return Err("The token must belong to the selected broadcaster.".into());
+                                        return Err(
+                                            "The token must belong to the selected broadcaster."
+                                                .into(),
+                                        );
                                     }
                                     verified_owner.clone_from(&video_owner);
                                 }
                                 if stop.load(Ordering::Acquire) {
                                     return Ok(());
                                 }
-                                let sent = request(req(
-                                    Method::POST,
-                                    "https://www.googleapis.com/youtube/v3/liveChat/messages",
-                                    &[("part", "snippet,authorDetails")],
-                                )?.json(&json!({
-                                    "snippet": {
-                                        "liveChatId": chat_id,
-                                        "type": "textMessageEvent",
-                                        "textMessageDetails": {"messageText": s},
-                                    }
-                                })))?;
+                                let sent = request(
+                                    req(
+                                        Method::POST,
+                                        "https://www.googleapis.com/youtube/v3/liveChat/messages",
+                                        &[("part", "snippet,authorDetails")],
+                                    )?
+                                    .json(&json!({
+                                        "snippet": {
+                                            "liveChatId": chat_id,
+                                            "type": "textMessageEvent",
+                                            "textMessageDetails": {"messageText": s},
+                                        }
+                                    })),
+                                )?;
                                 if sent["id"].as_str().is_some_and(|v| !v.is_empty())
                                     && sent["authorDetails"]["displayName"].is_string()
                                 {
@@ -528,8 +559,7 @@ fn youtube_message(item: &Value, data: &Shared) {
             .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
             .map(|v| v.with_timezone(&chrono::Utc)),
     );
-    let name = single_line(author["displayName"].as_str().unwrap_or("?"), 80)
-        .replace('·', "•");
+    let name = single_line(author["displayName"].as_str().unwrap_or("?"), 80).replace('·', "•");
     let mut label = String::new();
     for (field, badge) in [
         ("isChatOwner", " ★"),
@@ -567,12 +597,18 @@ fn twitch_message(head: &str, body: &str, data: &Shared) {
         .strip_prefix('@')
         .and_then(|line| line.split_once(' '))
         .unwrap_or(("", head));
-    let login = prefix.trim_start_matches(':').split('!').next().unwrap_or("?");
+    let login = prefix
+        .trim_start_matches(':')
+        .split('!')
+        .next()
+        .unwrap_or("?");
     let display = irc_tag(tags, "display-name");
     let name = if display.is_empty() {
         single_line(login, 80)
     } else {
-        single_line(display, 80).replace("\\s", " ").replace('·', "•")
+        single_line(display, 80)
+            .replace("\\s", " ")
+            .replace('·', "•")
     };
     let color = irc_tag(tags, "color")
         .strip_prefix('#')
@@ -655,7 +691,8 @@ fn irc(
         if let Some(ping) = s.strip_prefix("PING ") {
             write!(reader.get_mut(), "PONG {ping}\r\n").map_err(|_| "Twitch chat disconnected.")?;
         }
-        let command = s.strip_prefix('@')
+        let command = s
+            .strip_prefix('@')
             .and_then(|line| line.split_once(' '))
             .map_or(s, |(_, command)| command);
         if command.starts_with(":tmi.twitch.tv RECONNECT") {

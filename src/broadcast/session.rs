@@ -232,7 +232,11 @@ impl Run {
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
         // A space keeps the drawtext input nonempty without painting any glyphs.
-        Some(if line.trim().is_empty() { " ".into() } else { line })
+        Some(if line.trim().is_empty() {
+            " ".into()
+        } else {
+            line
+        })
     }
 
     fn prepare_overlays(&self, dir: &Path, cmd: &mut Command) -> Result<Vec<LiveLabel>, String> {
@@ -280,7 +284,11 @@ impl Run {
             let current = self.overlay(kind).unwrap_or_else(|| " ".into());
             std::fs::write(&path, current.as_bytes()).map_err(|_| "Cannot prepare overlay.")?;
             if !fixed {
-                labels.push(LiveLabel { kind, path, current });
+                labels.push(LiveLabel {
+                    kind,
+                    path,
+                    current,
+                });
             }
             let reload = if fixed { 0 } else { fps / 2 };
             let font = h * p.size / 100;
@@ -536,7 +544,11 @@ impl Run {
                     recent[sample] = (bitrate / f64::from(kbps + 160)).clamp(0., 1.);
                     sample = (sample + 1) % recent.len();
                     let rate_ratio = recent.iter().sum::<f64>() / recent.len() as f64;
-                    let fps_ratio = if tick.fps > 0. { tick.fps / f64::from(fps) } else { 1. };
+                    let fps_ratio = if tick.fps > 0. {
+                        tick.fps / f64::from(fps)
+                    } else {
+                        1.
+                    };
                     let (quality, reason) = if overrun {
                         (25, "Audio capture overrun")
                     } else if dropped > 0 {
@@ -546,7 +558,10 @@ impl Run {
                     } else if rate_ratio < 0.85 {
                         ((rate_ratio * 100.) as u8, "Output bitrate below target")
                     } else {
-                        ((rate_ratio.min(fps_ratio) * 100.) as u8, "Encoder progressing")
+                        (
+                            (rate_ratio.min(fps_ratio) * 100.) as u8,
+                            "Encoder progressing",
+                        )
                     };
                     if let Ok(mut s) = self.status.lock() {
                         s.live = true;

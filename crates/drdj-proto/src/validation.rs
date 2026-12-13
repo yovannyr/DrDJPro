@@ -313,8 +313,14 @@ contract!(AnalysisMessage, self, {
     Ok(())
 });
 contract!(NativeMetadataMessage, self, {
-    if self.added_ms.is_some_and(|value| !(0..=253_402_300_799_999).contains(&value)) {
-        return Err(invalid("added_ms", "expected UTC milliseconds from 1970 through 9999"));
+    if self
+        .added_ms
+        .is_some_and(|value| !(0..=253_402_300_799_999).contains(&value))
+    {
+        return Err(invalid(
+            "added_ms",
+            "expected UTC milliseconds from 1970 through 9999",
+        ));
     }
     if self
         .moods

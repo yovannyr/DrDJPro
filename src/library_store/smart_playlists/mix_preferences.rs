@@ -13,7 +13,12 @@ pub(crate) struct MixPreferences {
 
 impl Default for MixPreferences {
     fn default() -> Self {
-        Self { seconds: 30, tempo: false, same_genre: false, flow: 2 }
+        Self {
+            seconds: 30,
+            tempo: false,
+            same_genre: false,
+            flow: 2,
+        }
     }
 }
 
@@ -26,16 +31,25 @@ impl MixPreferences {
     }
 }
 
-pub(super) fn access(db: &mut Connection, save: Option<MixPreferences>) -> StoreResult<MixPreferences> {
+pub(super) fn access(
+    db: &mut Connection,
+    save: Option<MixPreferences>,
+) -> StoreResult<MixPreferences> {
     let Some(settings) = save else {
-        let raw: Option<String> = db.query_row(
-            "SELECT CASE WHEN length(CAST(value AS BLOB)) <= 512 THEN value ELSE '' END
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT CASE WHEN length(CAST(value AS BLOB)) <= 512 THEN value ELSE '' END
              FROM library_meta WHERE key = 'automix_v1'",
-            [],
-            |row| row.get(0),
-        ).optional()?;
-        return raw.as_deref().map(serde_json::from_str::<MixPreferences>)
-            .transpose()?.unwrap_or_default().validate();
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        return raw
+            .as_deref()
+            .map(serde_json::from_str::<MixPreferences>)
+            .transpose()?
+            .unwrap_or_default()
+            .validate();
     };
     let raw = serde_json::to_string(&settings.validate()?)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

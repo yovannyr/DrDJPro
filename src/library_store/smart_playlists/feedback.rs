@@ -26,15 +26,24 @@ pub(super) fn mix_votes(db: &Connection, ids: &[i32]) -> Result<super::MixVotes,
     if !(2..=200).contains(&ids.len()) {
         return Err("Invalid playlist criteria or selection length.".into());
     }
-    let slots = (1..=ids.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",");
-    let mut statement = db.prepare(&format!(
-        "SELECT source_id,target_id,accepted FROM smart_playlist_feedback
+    let slots = (1..=ids.len())
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT source_id,target_id,accepted FROM smart_playlist_feedback
          WHERE source_id IN ({slots}) AND target_id IN ({slots})"
-    )).map_err(|e| e.to_string())?;
-    let votes = statement.query_map(rusqlite::params_from_iter(ids), |row| {
-        Ok(((row.get(0)?, row.get(1)?), row.get(2)?))
-    }).map_err(|e| e.to_string())?;
-    votes.collect::<rusqlite::Result<super::MixVotes>>().map_err(|e| e.to_string())
+        ))
+        .map_err(|e| e.to_string())?;
+    let votes = statement
+        .query_map(rusqlite::params_from_iter(ids), |row| {
+            Ok(((row.get(0)?, row.get(1)?), row.get(2)?))
+        })
+        .map_err(|e| e.to_string())?;
+    votes
+        .collect::<rusqlite::Result<super::MixVotes>>()
+        .map_err(|e| e.to_string())
 }
 
 pub(super) fn totals(db: &Connection) -> StoreResult<(u64, u64)> {

@@ -164,7 +164,9 @@ pub(super) fn delete_session(
                 file.parent().and_then(Path::parent) == Some(candidate.as_path())
             });
             let result = target
-                .ok_or_else(|| "The recording link is outside this profile's recording catalog.".to_string())
+                .ok_or_else(|| {
+                    "The recording link is outside this profile's recording catalog.".to_string()
+                })
                 .and_then(|folder| {
                     prefs.available_root(root, folder)?;
                     crate::recording::catalog::delete_linked(folder, file)
@@ -290,20 +292,24 @@ pub(super) fn totals(store: &Store, requested_year: i32) -> TotalsReply {
         FROM mix_sessions", [], |row| Ok(Totals { sessions:row.get(0)?,duration_ms:row.get(1)?,
         unique_tracks:row.get(2)?,mean_quality:row.get(3)?,last_week:row.get(4)?,last_month:row.get(5)?,genres:Vec::new(),
         first_year,year,current_year,months:Vec::new(),techniques:[0;6],quality_bands:[0;5] })).map_err(|e|e.to_string())?;
-    let mut distribution = store.connection.prepare(
-        "SELECT kind,count(*),
+    let mut distribution = store
+        .connection
+        .prepare(
+            "SELECT kind,count(*),
             count(*) FILTER(WHERE quality>=85),
             count(*) FILTER(WHERE quality BETWEEN 70 AND 84),
             count(*) FILTER(WHERE quality BETWEEN 60 AND 69),
             count(*) FILTER(WHERE quality<60),
             count(*) FILTER(WHERE quality IS NULL)
-         FROM mix_handoffs GROUP BY kind"
-    ).map_err(|e| e.to_string())?;
+         FROM mix_handoffs GROUP BY kind",
+        )
+        .map_err(|e| e.to_string())?;
     let mut counts = distribution.query([]).map_err(|e| e.to_string())?;
     while let Some(row) = counts.next().map_err(|e| e.to_string())? {
         let kind: String = row.get(0).map_err(|e| e.to_string())?;
         if let Some(i) = ["crossfade", "instant", "overlap", "echo", "spin", "brake"]
-            .iter().position(|&s| s == kind)
+            .iter()
+            .position(|&s| s == kind)
         {
             total.techniques[i] = row.get(1).map_err(|e| e.to_string())?;
         }
@@ -454,7 +460,9 @@ pub(super) fn loads(store: &Store, id: &str, after: u32, transitions: bool) -> L
                     decks: [r.get(16)?, r.get(17)?],
                     energies: [r.get(18)?, r.get(19)?],
                     curve: serde_json::from_str::<Vec<(i64, f32)>>(&r.get::<_, String>(20)?)
-                        .ok().filter(|points| points.len() <= 64).unwrap_or_default(),
+                        .ok()
+                        .filter(|points| points.len() <= 64)
+                        .unwrap_or_default(),
                     phrase_aligned: r.get(21)?,
                     overloaded: r.get(22)?,
                     balance_db: r.get(23)?,
@@ -695,7 +703,9 @@ impl Worker {
         archive: super::mix_restore::Archive,
     ) -> Result<mpsc::Receiver<super::MixRestoreReply>, String> {
         let (reply, result) = mpsc::channel();
-        self.tx.try_send(Command::MixRestore(archive, reply)).map_err(|e| e.to_string())?;
+        self.tx
+            .try_send(Command::MixRestore(archive, reply))
+            .map_err(|e| e.to_string())?;
         Ok(result)
     }
 

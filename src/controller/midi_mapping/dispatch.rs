@@ -38,8 +38,16 @@ pub(super) fn target_value(ui: &AppWindow, deck: u8, target: Target) -> f32 {
         } else {
             ui.get_fx_slot1_b()
         }),
-        Target::FxSlot2 => boolean(if a { ui.get_fx_slot2_a() } else { ui.get_fx_slot2_b() }),
-        Target::FxSlot3 => boolean(if a { ui.get_fx_slot3_a() } else { ui.get_fx_slot3_b() }),
+        Target::FxSlot2 => boolean(if a {
+            ui.get_fx_slot2_a()
+        } else {
+            ui.get_fx_slot2_b()
+        }),
+        Target::FxSlot3 => boolean(if a {
+            ui.get_fx_slot3_a()
+        } else {
+            ui.get_fx_slot3_b()
+        }),
         Target::FxEnable | Target::FxSlot1 => boolean(if a {
             ui.get_fx_active_a()
         } else {
@@ -65,9 +73,21 @@ pub(super) fn target_value(ui: &AppWindow, deck: u8, target: Target) -> f32 {
         } else {
             ui.get_right_loop_active()
         }),
-        Target::Mute => boolean(if a { ui.get_mixer_mute_a() } else { ui.get_mixer_mute_b() }),
-        Target::Solo => boolean(if a { ui.get_mixer_solo_a() } else { ui.get_mixer_solo_b() }),
-        Target::Vinyl => boolean(if a { ui.get_left_vinyl() } else { ui.get_right_vinyl() }),
+        Target::Mute => boolean(if a {
+            ui.get_mixer_mute_a()
+        } else {
+            ui.get_mixer_mute_b()
+        }),
+        Target::Solo => boolean(if a {
+            ui.get_mixer_solo_a()
+        } else {
+            ui.get_mixer_solo_b()
+        }),
+        Target::Vinyl => boolean(if a {
+            ui.get_left_vinyl()
+        } else {
+            ui.get_right_vinyl()
+        }),
         Target::SplitCue => boolean(ui.get_monitor_split()),
         Target::Quantize => boolean(ui.get_quantize_enabled()),
         Target::Master => ui.get_mixer_master(),
@@ -94,39 +114,44 @@ pub(super) fn target_value(ui: &AppWindow, deck: u8, target: Target) -> f32 {
     }
 }
 pub(super) fn held_target(target: Target) -> bool {
-    target.performance_control() || matches!(
-        target,
-        Target::Cue
-            | Target::HotCue1
-            | Target::HotCue2
-            | Target::HotCue3
-            | Target::HotCue4
-            | Target::HotCue5
-            | Target::HotCue6
-            | Target::HotCue7
-            | Target::HotCue8
-            | Target::Shift
-            | Target::FxTap
-            | Target::PlatterTouch
-            | Target::Censor
-            | Target::PitchBendDown
-            | Target::PitchBendUp
-            | Target::SeekBack
-            | Target::SeekForward
-            | Target::PadMode
-            | Target::Sampler1
-            | Target::Sampler2
-            | Target::Sampler3
-            | Target::Sampler4
-            | Target::Sampler5
-            | Target::Sampler6
-            | Target::Sampler7
-            | Target::Sampler8
-    )
+    target.performance_control()
+        || matches!(
+            target,
+            Target::Cue
+                | Target::HotCue1
+                | Target::HotCue2
+                | Target::HotCue3
+                | Target::HotCue4
+                | Target::HotCue5
+                | Target::HotCue6
+                | Target::HotCue7
+                | Target::HotCue8
+                | Target::Shift
+                | Target::FxTap
+                | Target::PlatterTouch
+                | Target::Censor
+                | Target::PitchBendDown
+                | Target::PitchBendUp
+                | Target::SeekBack
+                | Target::SeekForward
+                | Target::PadMode
+                | Target::Sampler1
+                | Target::Sampler2
+                | Target::Sampler3
+                | Target::Sampler4
+                | Target::Sampler5
+                | Target::Sampler6
+                | Target::Sampler7
+                | Target::Sampler8
+        )
 }
 
 fn relative_delta(p: Packet) -> i32 {
-    let raw = i32::from(if p.max == 16383 { p.value >> 7 } else { p.value });
+    let raw = i32::from(if p.max == 16383 {
+        p.value >> 7
+    } else {
+        p.value
+    });
     match raw {
         1..=63 => raw,
         65..=127 => raw - 128,
@@ -150,7 +175,9 @@ fn encoder_step(b: Binding, p: Packet, edge: &mut Edge, down: bool) -> i8 {
         Mode::Momentary | Mode::Toggle => i32::from(down && !edge.down),
     };
     let magnitude = delta.unsigned_abs().min(63) as f32;
-    let steps = (b.curve.apply(magnitude / 63.) * 63.).round().clamp(1., 63.);
+    let steps = (b.curve.apply(magnitude / 63.) * 63.)
+        .round()
+        .clamp(1., 63.);
     delta.signum() as i8 * steps as i8
 }
 
@@ -376,8 +403,15 @@ fn hold_with_velocity(ui: &AppWindow, b: Binding, on: bool, holds: &mut Holds, v
         b.target,
         if matches!(
             b.target,
-            Shift | Sampler1 | Sampler2 | Sampler3 | Sampler4
-                | Sampler5 | Sampler6 | Sampler7 | Sampler8
+            Shift
+                | Sampler1
+                | Sampler2
+                | Sampler3
+                | Sampler4
+                | Sampler5
+                | Sampler6
+                | Sampler7
+                | Sampler8
         ) {
             0
         } else {
@@ -400,7 +434,10 @@ fn hold_with_velocity(ui: &AppWindow, b: Binding, on: bool, holds: &mut Holds, v
         }
         holds.remove(&key);
     }
-    if let Some(slot) = PERFORMANCE_PADS.iter().position(|target| *target == b.target) {
+    if let Some(slot) = PERFORMANCE_PADS
+        .iter()
+        .position(|target| *target == b.target)
+    {
         ui.invoke_mapped_performance_pad(
             i32::from(b.deck),
             slot as i32,

@@ -216,8 +216,8 @@ impl AudioController {
             return;
         }
         let settings = engine.extra_settings();
-        let any_solo = ui.get_mixer_solo_a() || ui.get_mixer_solo_b()
-            || settings.iter().any(|c| c.strip.solo);
+        let any_solo =
+            ui.get_mixer_solo_a() || ui.get_mixer_solo_b() || settings.iter().any(|c| c.strip.solo);
         let rows: Vec<_> = settings
             .into_iter()
             .enumerate()

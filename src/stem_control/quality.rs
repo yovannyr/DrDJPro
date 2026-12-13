@@ -32,9 +32,8 @@ impl Similarity {
 
     fn close_window(&mut self) {
         let n = f64::from(self.samples);
-        let energy: [f64; 4] = std::array::from_fn(|i| {
-            self.power[i] - self.sum[i] * self.sum[i] / n
-        });
+        let energy: [f64; 4] =
+            std::array::from_fn(|i| self.power[i] - self.sum[i] * self.sum[i] / n);
         // Ignore quiet windows below roughly -60 dBFS and remove the DC mean.
         let active = energy.map(|power| power >= n * 33.0 * 33.0);
         let mut shared = [false; 4];
@@ -62,7 +61,9 @@ impl Similarity {
             self.close_window();
         }
         std::array::from_fn(|i| {
-            (100 * self.shared[i]).checked_div(self.active[i]).map(|v| v as u8)
+            (100 * self.shared[i])
+                .checked_div(self.active[i])
+                .map(|v| v as u8)
         })
     }
 }

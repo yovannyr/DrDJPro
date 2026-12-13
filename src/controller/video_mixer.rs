@@ -88,7 +88,9 @@ impl AudioController {
         ui.on_video_frame_ready(move || {
             let Some(c) = weak.upgrade() else { return };
             let Some(view) = c.ui.upgrade() else { return };
-            let Ok(mut state) = c.video_mixer.try_borrow_mut() else { return };
+            let Ok(mut state) = c.video_mixer.try_borrow_mut() else {
+                return;
+            };
             state.present(&view.global::<VideoMixer>());
         });
         macro_rules! bind {($on:ident, |$c:ident,$view:ident,$s:ident,$panel:ident $(,$arg:ident)*| $body:block) => {{
@@ -185,7 +187,9 @@ impl AudioController {
             s.submit(&p, Instant::now(), true);
         });
         bind!(on_audio, |c, view, s, p, i| {
-            let Some(d) = s.decks.get_mut(i as usize) else { return };
+            let Some(d) = s.decks.get_mut(i as usize) else {
+                return;
+            };
             if !d.media.as_ref().is_some_and(|media| media.audio) {
                 return;
             }
@@ -206,7 +210,9 @@ impl AudioController {
             s.dirty = true;
         });
         bind!(on_seek, |c, view, s, p, i, v| {
-            let Some(d) = s.decks.get_mut(i as usize) else { return };
+            let Some(d) = s.decks.get_mut(i as usize) else {
+                return;
+            };
             let Some(m) = &d.media else { return };
             let seconds = f64::from(v.clamp(0., 1.)) * m.duration;
             match d.jump(&c, &view, i as usize, seconds) {
@@ -215,7 +221,9 @@ impl AudioController {
             }
         });
         bind!(on_transport, |c, view, s, p, i, delta| {
-            let Some(d) = s.decks.get_mut(i as usize) else { return };
+            let Some(d) = s.decks.get_mut(i as usize) else {
+                return;
+            };
             match d.transport(&c, &view, i as usize, &p, delta) {
                 Ok(()) => s.dirty = true,
                 Err(e) => p.set_status(e.into()),
@@ -317,7 +325,12 @@ impl AudioController {
                             media.height,
                             fps,
                             media.duration,
-                            media.path.extension().unwrap_or_default().to_string_lossy().to_ascii_uppercase(),
+                            media
+                                .path
+                                .extension()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .to_ascii_uppercase(),
                             media.codec
                         );
                         if i == 0 {

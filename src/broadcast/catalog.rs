@@ -147,7 +147,11 @@ fn page(db: &mut Connection, offset: usize) -> rusqlite::Result<History> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
     tx.commit()?;
-    Ok(History { rows, total, offset })
+    Ok(History {
+        rows,
+        total,
+        offset,
+    })
 }
 
 pub(crate) fn save(path: &Path, c: &Config) -> Result<(), String> {
@@ -188,9 +192,20 @@ pub(crate) fn finish(path: &Path, c: &Config, s: &Summary) -> Result<(), String>
                 chats, bitrate, reconnect, rehearsal, average
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
-                s.start, chrono::Utc::now().timestamp(), NAMES[c.platform as usize],
-                c.title, c.description, s.elapsed, s.bytes, s.drops, s.peak, s.chat,
-                kbps, s.reconnect, s.rehearsal, s.average,
+                s.start,
+                chrono::Utc::now().timestamp(),
+                NAMES[c.platform as usize],
+                c.title,
+                c.description,
+                s.elapsed,
+                s.bytes,
+                s.drops,
+                s.peak,
+                s.chat,
+                kbps,
+                s.reconnect,
+                s.rehearsal,
+                s.average,
             ],
         )
         .map_err(|e| e.to_string())?;

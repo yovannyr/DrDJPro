@@ -81,7 +81,10 @@ impl TableColumns {
         Ok(self)
     }
     pub fn validate(&self) -> Result<(), String> {
-        if self.sort.is_some_and(|(id, _)| id == 11 || !(0..COLUMN_COUNT as i32).contains(&id)) {
+        if self
+            .sort
+            .is_some_and(|(id, _)| id == 11 || !(0..COLUMN_COUNT as i32).contains(&id))
+        {
             return Err("Invalid library sort column".into());
         }
         if self.crate_icons.len() > crate::crates::MAX_CRATES

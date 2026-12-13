@@ -59,7 +59,11 @@ impl Catalog {
         self.results.clear();
         self.offset = 0;
         let online = d.get_online_view();
-        self.results = self.visible_tracks().iter().enumerate().filter_map(|(i, t)| {
+        self.results = self
+            .visible_tracks()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
                 (source.is_none_or(|s| s == t.service)
                     && (online || words.iter().all(|q| t.search.contains(*q)))
                     && (key.is_empty() || t.key.to_lowercase() == key)
@@ -67,7 +71,8 @@ impl Catalog {
                     && min.is_none_or(|lo| t.bpm.is_some_and(|b| b >= lo))
                     && max.is_none_or(|hi| t.bpm.is_some_and(|b| b <= hi)))
                 .then_some(i)
-            }).collect();
+            })
+            .collect();
         self.page(d);
         Ok(())
     }
@@ -180,7 +185,11 @@ impl AudioController {
             let Some(ui) = c.ui.upgrade() else { return };
             let d = ui.global::<MusicLinks>();
             let result = c.link_action(&ui, op, index);
-            d.set_status(result.err().map_or_else(Default::default, |s| crate::message_text::native(&s).into()));
+            d.set_status(
+                result
+                    .err()
+                    .map_or_else(Default::default, |s| crate::message_text::native(&s).into()),
+            );
         });
     }
     fn link_action(&self, ui: &AppWindow, op: i32, index: i32) -> Result<(), String> {

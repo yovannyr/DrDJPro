@@ -204,8 +204,18 @@ pub(super) fn mix(
     plan: &Plan,
     now: Instant,
 ) {
-    let masks = plan.key.iter().any(|key| key.on).then(|| plan.key.map(Mask::new));
-    let mixer = Mixer { a, b, masks, width, height };
+    let masks = plan
+        .key
+        .iter()
+        .any(|key| key.on)
+        .then(|| plan.key.map(Mask::new));
+    let mixer = Mixer {
+        a,
+        b,
+        masks,
+        width,
+        height,
+    };
     if (1..=3).contains(&plan.layout) {
         mixer.layout(out, plan.layout);
         return;

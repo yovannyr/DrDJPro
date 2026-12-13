@@ -1,6 +1,6 @@
 //! Session library state. File inspection runs on the control worker, not the UI/audio thread.
-pub(crate) mod gigs;
 pub(crate) mod cloud_tracks;
+pub(crate) mod gigs;
 use cloud_tracks::Document as CloudDocument;
 pub(crate) mod import_review;
 mod planning;
@@ -487,7 +487,10 @@ impl Track {
     }
 
     pub(crate) fn effective_key(&self) -> Option<drdjpro_ui_spike::analysis::keys::CamelotKey> {
-        self.metadata.music_labels.key().or_else(|| self.detected_key().map(|(key, _)| key))
+        self.metadata
+            .music_labels
+            .key()
+            .or_else(|| self.detected_key().map(|(key, _)| key))
     }
 
     /// A confirmed key is authoritative until reset. Never overwrite the measured score.
@@ -834,7 +837,10 @@ impl SearchRecord {
             ),
             13 | 15..=17 => {
                 let (a, b): (&str, &str) = match field {
-                    13 => (self.search.normalized_genre(), other.search.normalized_genre()),
+                    13 => (
+                        self.search.normalized_genre(),
+                        other.search.normalized_genre(),
+                    ),
                     15 => (&self.search.moods, &other.search.moods),
                     16 => (&self.search.year_text, &other.search.year_text),
                     _ => (&self.search.comment_text, &other.search.comment_text),
@@ -1054,7 +1060,10 @@ impl Library {
     fn search_membership(&self, index: usize) -> (bool, bool) {
         let row = &self.search_records[index / SEARCH_RECORD_CHUNK][index % SEARCH_RECORD_CHUNK];
         let in_rule = self.active_rule.matches(row);
-        (in_rule, in_rule && row.matches(&self.query) && self.filters.matches(row))
+        (
+            in_rule,
+            in_rule && row.matches(&self.query) && self.filters.matches(row),
+        )
     }
 
     fn update_search_record(&mut self, index: usize) {
@@ -1141,7 +1150,8 @@ impl Library {
     }
     fn mark_crate(&mut self, id: i32) {
         self.mark_crate_row(id);
-        self.edit_clock.record(CloudDocument::Playlist(id), self.revision);
+        self.edit_clock
+            .record(CloudDocument::Playlist(id), self.revision);
     }
 
     // The local folder hierarchy is not part of a cloud playlist.
@@ -1172,7 +1182,8 @@ impl Library {
             .expect("Search revision overflow");
         let mut tracks = tracks.into_iter().peekable();
         if tracks.peek().is_some() {
-            self.edit_clock.record(CloudDocument::Playlist(crate_id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Playlist(crate_id), self.revision);
         }
         for track_id in tracks {
             let index = self.id_indices[&track_id];
@@ -1204,7 +1215,8 @@ impl Library {
         self.analysis_revision
     }
     pub fn has_changes(&self) -> bool {
-        self.cloud_edit.is_some() || self.gig_dirty.has_changes()
+        self.cloud_edit.is_some()
+            || self.gig_dirty.has_changes()
             || self.changed_prep.is_some()
             || !self.changed_tracks.is_empty()
             || !self.changed_crates.is_empty()
@@ -1213,7 +1225,11 @@ impl Library {
     }
     pub fn acknowledge(&mut self, revision: u64) {
         self.edit_clock.acknowledge(revision);
-        if self.cloud_edit.as_ref().is_some_and(|(v, _)| *v <= revision) {
+        if self
+            .cloud_edit
+            .as_ref()
+            .is_some_and(|(v, _)| *v <= revision)
+        {
             self.cloud_edit = None;
         }
         self.gig_dirty.acknowledge(revision);
@@ -1224,7 +1240,8 @@ impl Library {
         self.changed_memberships
             .retain(|_, (changed, _)| *changed > revision);
         self.changed_crates.retain(|_, changed| *changed > revision);
-        self.sync_orders.retain(|_, (changed, _)| *changed > revision);
+        self.sync_orders
+            .retain(|_, (changed, _)| *changed > revision);
         self.changed_history
             .retain(|_, (changed, _)| *changed > revision);
     }
@@ -1536,7 +1553,8 @@ impl Library {
         }
         self.mark_track(index);
         if changed {
-            self.edit_clock.record(CloudDocument::Cues(self.tracks[index].id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Cues(self.tracks[index].id), self.revision);
         }
         Ok(())
     }
@@ -1575,10 +1593,12 @@ impl Library {
         self.mark_track(index);
         let id = self.tracks[index].id;
         if changed {
-            self.edit_clock.record(CloudDocument::Grid(id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Grid(id), self.revision);
         }
         if bpm_changed {
-            self.edit_clock.record(CloudDocument::Library(id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Library(id), self.revision);
         }
         Ok(())
     }
@@ -1723,7 +1743,10 @@ impl Library {
     /// Direct SQLite reorder commands do not produce a catalog delta, but must
     /// invalidate any cloud snapshot prepared before the order was committed.
     pub(crate) fn playlist_order_committed(&mut self) {
-        self.revision = self.revision.checked_add(1).expect("Library revision overflow");
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .expect("Library revision overflow");
     }
 
     /// Apply a resolved playlist as one catalog change, preserving its local
@@ -1809,14 +1832,20 @@ impl Library {
     }
 
     fn crate_name_changes(&self, id: i32, name: &str) -> bool {
-        self.crates.entries.iter().find(|entry| entry.id == id)
-            .is_some_and(|entry| crate::crates::name_key(&entry.name) != crate::crates::name_key(name))
+        self.crates
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .is_some_and(|entry| {
+                crate::crates::name_key(&entry.name) != crate::crates::name_key(name)
+            })
     }
 
     fn mark_crate_edit(&mut self, id: i32, renamed: bool) {
         self.mark_crate(id);
         if renamed {
-            self.edit_clock.record(CloudDocument::PlaylistName(id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::PlaylistName(id), self.revision);
         }
     }
 
@@ -1977,7 +2006,8 @@ impl Library {
         self.bump_search_revision();
         self.mark_track(index);
         if key_changed {
-            self.edit_clock.record(CloudDocument::Library(id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Library(id), self.revision);
         }
         Ok(true)
     }
@@ -2066,14 +2096,17 @@ impl Library {
             }
             if self.tracks[index].metadata != metadata {
                 let old = &self.tracks[index].metadata;
-                let tags_changed = old.title != metadata.title || old.artist != metadata.artist
-                    || old.album != metadata.album || old.duration_ms != metadata.duration_ms;
+                let tags_changed = old.title != metadata.title
+                    || old.artist != metadata.artist
+                    || old.album != metadata.album
+                    || old.duration_ms != metadata.duration_ms;
                 self.tracks[index].metadata = metadata;
                 self.refresh_track_search(index);
                 self.bump_search_revision();
                 self.mark_track(index);
                 if tags_changed {
-                    self.edit_clock.record(CloudDocument::Library(self.tracks[index].id), self.revision);
+                    self.edit_clock
+                        .record(CloudDocument::Library(self.tracks[index].id), self.revision);
                 }
             }
         }
@@ -2103,19 +2136,23 @@ impl Library {
         let old = track.metadata.analysis.as_ref();
         let beats_changed = track.metadata.remote_beats.is_some()
             || old.and_then(|a| a.detected_beats.as_ref()) != analysis.detected_beats.as_ref();
-        let tags_changed = old.is_none_or(|a| a.is_corrupt != analysis.is_corrupt
-            || a.musical_key != analysis.musical_key
-            || (track.grid.is_none() && a.bpm != analysis.bpm));
+        let tags_changed = old.is_none_or(|a| {
+            a.is_corrupt != analysis.is_corrupt
+                || a.musical_key != analysis.musical_key
+                || (track.grid.is_none() && a.bpm != analysis.bpm)
+        });
         self.tracks[index].metadata.remote_beats = None;
         self.tracks[index].metadata.analysis = Some(analysis);
         self.refresh_track_search(index);
         self.analysis_revision += 1;
         self.mark_track_dirty(index);
         if beats_changed {
-            self.edit_clock.record(CloudDocument::Grid(track_id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Grid(track_id), self.revision);
         }
         if tags_changed {
-            self.edit_clock.record(CloudDocument::Library(track_id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Library(track_id), self.revision);
         }
         Ok(true)
     }
@@ -2148,7 +2185,9 @@ impl Library {
         metadata.music_labels = track.metadata.music_labels;
         metadata.added_ms = track.metadata.added_ms;
         metadata.remote.clone_from(&track.metadata.remote);
-        metadata.remote_beats.clone_from(&track.metadata.remote_beats);
+        metadata
+            .remote_beats
+            .clone_from(&track.metadata.remote_beats);
         metadata.retain_manual_fields(&track.metadata);
         metadata.rating_percent = track.metadata.rating_percent;
         if track.path == path && track.available && track.metadata == metadata {
@@ -2174,7 +2213,8 @@ impl Library {
         self.refresh_track_search(index);
         self.bump_search_revision();
         self.mark_track(index);
-        self.edit_clock.record(CloudDocument::Library(track_id), self.revision);
+        self.edit_clock
+            .record(CloudDocument::Library(track_id), self.revision);
         Ok(true)
     }
     /// Called by the storage worker: availability checks never run in the UI tick.
@@ -2348,7 +2388,8 @@ impl Library {
             #[cfg(test)]
             self.search_index.add(index, &self.tracks[index].search);
             self.mark_track(index);
-            self.edit_clock.record(CloudDocument::Library(id), self.revision);
+            self.edit_clock
+                .record(CloudDocument::Library(id), self.revision);
         }
         self.tracks.len() - before
     }
@@ -2933,7 +2974,9 @@ mod tests {
             ..Default::default()
         };
         library.set_metadata(&paths[0], tags(80));
-        library.set_music_labels(1, MusicLabels::parse("8A", "").unwrap()).unwrap();
+        library
+            .set_music_labels(1, MusicLabels::parse("8A", "").unwrap())
+            .unwrap();
         let grid = crate::beatgrid::BeatGrid::new(120., std::time::Duration::ZERO).unwrap();
         library.set_grid(&paths[0], Some(grid)).unwrap();
         let results = |lib: &Library| lib.search_projection().search(&lib.search_spec(1));
@@ -2944,7 +2987,10 @@ mod tests {
         library.set_filters("").unwrap();
         assert_eq!(results(&library).len(), 2);
 
-        let rule = format!("{}genre = house and year = 2021 or rating = 4", crate::library::rules::PREFIX);
+        let rule = format!(
+            "{}genre = house and year = 2021 or rating = 4",
+            crate::library::rules::PREFIX
+        );
         let id = library.create_smart_crate("Test", &rule).unwrap();
         library.select_crate(id).unwrap();
         assert_eq!(results(&library), vec![1]);

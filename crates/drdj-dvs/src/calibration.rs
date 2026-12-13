@@ -45,7 +45,11 @@ impl Window {
 
     fn measure(&self) -> (f64, f64, f64) {
         let n = f64::from(self.frames);
-        let rms = |i: usize| (self.power[i] / n - (self.sum[i] / n).powi(2)).max(0.0).sqrt();
+        let rms = |i: usize| {
+            (self.power[i] / n - (self.sum[i] / n).powi(2))
+                .max(0.0)
+                .sqrt()
+        };
         let left = rms(0);
         let right = rms(1);
         let covariance = self.product / n - self.sum[0] * self.sum[1] / (n * n);
@@ -54,9 +58,16 @@ impl Window {
         let balance = left.min(right) / left.max(right).max(1.0);
         let level = (left.min(right) / 128.0).min(1.0);
         let headroom = (1.0 - 8.0 * f64::from(self.clipped) / n).max(0.0);
-        let quality = 100.0 * level * coherence * headroom
+        let quality = 100.0
+            * level
+            * coherence
+            * headroom
             * (balance * (1.0 - correlation * correlation)).sqrt();
-        (quality, (left / right.max(1.0)).clamp(0.5, 2.0), correlation.asin())
+        (
+            quality,
+            (left / right.max(1.0)).clamp(0.5, 2.0),
+            correlation.asin(),
+        )
     }
 }
 
@@ -158,13 +169,21 @@ impl Processor {
         let peak = window.peak[0].max(b * window.peak[1] + c.abs() * window.peak[0]);
         let ceiling = 32767.0 / peak.max(1.0);
         let desired = (0.65 * ceiling * self.trim).min(0.90 * ceiling);
-        let gain = if usable { desired } else { desired.min(self.target[0]) };
+        let gain = if usable {
+            desired
+        } else {
+            desired.min(self.target[0])
+        };
         let next = matrix(gain.clamp(0.0631, 15.8489), balance, phase);
         // Acquire quickly, then follow drift over two seconds. Coefficients
         // move continuously with a separate 5 ms ramp in process().
         let fast = window.clipped > 0 || !self.acquired || self.target[0] > 0.90 * ceiling;
         let tau = if fast { 0.05 } else { 2.0 };
-        let weight = if fast && !self.acquired { 1.0 } else { 1.0 - (-0.04_f64 / tau).exp() };
+        let weight = if fast && !self.acquired {
+            1.0
+        } else {
+            1.0 - (-0.04_f64 / tau).exp()
+        };
         for (value, goal) in self.target.iter_mut().zip(next) {
             *value += weight * (goal - *value);
         }

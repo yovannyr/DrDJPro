@@ -40,20 +40,29 @@ impl Monitor {
         let hz = f64::from(rate);
         if let Some(last) = self.samples.back() {
             let elapsed = current.frame.saturating_sub(last.frame) as f64 / hz;
-            if current.frame < last.frame || elapsed > 0.5 || (0..2).any(|i| {
-                let expected = bpm[i] * elapsed / 60.;
-                (current.quarters[i] - last.quarters[i] - expected).abs() > 0.05
-            }) {
+            if current.frame < last.frame
+                || elapsed > 0.5
+                || (0..2).any(|i| {
+                    let expected = bpm[i] * elapsed / 60.;
+                    (current.quarters[i] - last.quarters[i] - expected).abs() > 0.05
+                })
+            {
                 self.reset_drift();
             } else if elapsed < 0.1 {
                 return;
             }
         }
-        while self.samples.front().is_some_and(|s| current.frame - s.frame > u64::from(rate) * 5) {
+        while self
+            .samples
+            .front()
+            .is_some_and(|s| current.frame - s.frame > u64::from(rate) * 5)
+        {
             self.samples.pop_front();
         }
         self.samples.push_back(current);
-        let Some(first) = self.samples.front() else { return };
+        let Some(first) = self.samples.front() else {
+            return;
+        };
         if current.frame - first.frame < u64::from(rate) * 2 {
             self.drift = None;
             return;
@@ -76,10 +85,15 @@ impl Monitor {
 
     // Use a separate observer so nudging remains visible without relaxing the sync controller.
     fn paired_positions(&mut self, engine: &DualDeckEngine) -> Option<(u64, [Duration; 2])> {
-        let sources = [engine.renderer_token(DeckId::A)?, engine.renderer_token(DeckId::B)?];
-        if !self.sources.as_ref().is_some_and(|old| {
-            old[0].ptr_eq(&sources[0]) && old[1].ptr_eq(&sources[1])
-        }) {
+        let sources = [
+            engine.renderer_token(DeckId::A)?,
+            engine.renderer_token(DeckId::B)?,
+        ];
+        if !self
+            .sources
+            .as_ref()
+            .is_some_and(|old| old[0].ptr_eq(&sources[0]) && old[1].ptr_eq(&sources[1]))
+        {
             self.reset_drift();
             self.clock = ClockObserver::default();
         }
@@ -95,7 +109,12 @@ impl Monitor {
         let after = engine.rendered_frames();
         (left.output_frame == right.output_frame
             && RenderClock::frame_is_fresh(left.output_frame, before, after, engine.output_rate()))
-            .then(|| (left.output_frame, [a.stamped_position(left), b.stamped_position(right)]))
+        .then(|| {
+            (
+                left.output_frame,
+                [a.stamped_position(left), b.stamped_position(right)],
+            )
+        })
     }
 
     pub(in crate::controller) fn update(
@@ -126,13 +145,23 @@ impl Monitor {
     ) {
         let monitor = ui.global::<BeatMonitor>();
         let lead = usize::from(self.master == Some(DeckId::B));
-        let bpm = decks.each_ref().map(|d| bpm_at(d.grid, d.position, d.tempo, d.effective_speed));
-        let delta = bpm[1 - lead].zip(bpm[lead]).map(|(f, m)| ((f - m) * 100.).round() as i32);
+        let bpm = decks
+            .each_ref()
+            .map(|d| bpm_at(d.grid, d.position, d.tempo, d.effective_speed));
+        let delta = bpm[1 - lead]
+            .zip(bpm[lead])
+            .map(|(f, m)| ((f - m) * 100.).round() as i32);
         if delta != self.last_delta {
             self.last_delta = delta;
-            monitor.set_delta_text(delta.map_or_else(|| "—".into(), |v| format!("{:+.2}", f64::from(v) / 100.).into()));
+            monitor.set_delta_text(delta.map_or_else(
+                || "—".into(),
+                |v| format!("{:+.2}", f64::from(v) / 100.).into(),
+            ));
         }
-        let paired = if decks.iter().all(|d| d.playing && d.grid.is_some() && !d.loop_active) {
+        let paired = if decks
+            .iter()
+            .all(|d| d.playing && d.grid.is_some() && !d.loop_active)
+        {
             self.paired_positions(engine)
         } else {
             self.reset_drift();
@@ -141,7 +170,9 @@ impl Monitor {
         let mut quarters = [0.; 2];
         for (i, deck) in decks.iter().enumerate() {
             let position = paired.map_or(deck.position, |(_, positions)| positions[i]);
-            let (bar, beat, count, q) = deck.grid.map_or((0, 0, 0, 0.), |g| g.monitor_position(position));
+            let (bar, beat, count, q) = deck
+                .grid
+                .map_or((0, 0, 0, 0.), |g| g.monitor_position(position));
             quarters[i] = q;
             if i == 0 {
                 monitor.set_left_bar(bar as i32);
@@ -155,9 +186,18 @@ impl Monitor {
         }
         let phase = if let (Some((frame, _)), [Some(a), Some(b)]) = (paired, bpm) {
             let bpm = [a, b];
-            self.observe_drift(Observation { frame, quarters }, engine.output_rate(), bpm, lead);
+            self.observe_drift(
+                Observation { frame, quarters },
+                engine.output_rate(),
+                bpm,
+                lead,
+            );
             let displacement = (quarters[lead] - quarters[1 - lead]).rem_euclid(1.);
-            let error = if displacement > 0.5 { displacement - 1. } else { displacement };
+            let error = if displacement > 0.5 {
+                displacement - 1.
+            } else {
+                displacement
+            };
             monitor.set_phase(error as f32);
             monitor.set_aligned(error.abs() * 60_000. / bpm[lead] <= 5.);
             Some((error * 360.).round() as i32)
@@ -174,7 +214,10 @@ impl Monitor {
         let drift = phase.and(self.drift).map(|d| (d * 10.).round() as i32);
         if drift != self.last_drift {
             self.last_drift = drift;
-            monitor.set_drift_text(drift.map_or_else(|| "—".into(), |v| format!("{:+.1}", f64::from(v) / 10.).into()));
+            monitor.set_drift_text(drift.map_or_else(
+                || "—".into(),
+                |v| format!("{:+.1}", f64::from(v) / 10.).into(),
+            ));
         }
     }
 }

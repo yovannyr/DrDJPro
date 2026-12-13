@@ -21,7 +21,9 @@ impl AudioController {
         let source = e.source.identity;
         let mut project = e.project.clone();
         project.mode = d.get_mode().clamp(0, 3) as u8;
-        project.interval = d.get_interval().clamp(0, if project.mode == 2 { 1 } else { 2 }) as u8;
+        project.interval = d
+            .get_interval()
+            .clamp(0, if project.mode == 2 { 1 } else { 2 }) as u8;
         project.repeat = d.get_repeat();
         if op == 13 || (op == 15 && !d.get_name().trim().is_empty()) {
             project.name = remix::label(d.get_name().as_str())?;
@@ -125,8 +127,12 @@ impl AudioController {
                             d.set_interval(i32::from(p.interval));
                             d.set_repeat(p.repeat);
                             d.set_pattern_index(0);
-                            d.set_preset_index(e.presets.iter().position(|(name, _)| name == &p.name)
-                                .unwrap_or_default() as i32);
+                            d.set_preset_index(
+                                e.presets
+                                    .iter()
+                                    .position(|(name, _)| name == &p.name)
+                                    .unwrap_or_default() as i32,
+                            );
                             d.set_name(p.name.as_str().into());
                             d.set_description(p.description.as_str().into());
                         }

@@ -322,7 +322,9 @@ fn worker(
         };
         let captured = captured.filter(|_| result.is_ok());
         progress.stage(SyncStage::Idle);
-        if !send(&backend, operation, result, captured, sets, observed, update) {
+        if !send(
+            &backend, operation, result, captured, sets, observed, update,
+        ) {
             return;
         }
     }
@@ -396,7 +398,8 @@ impl AudioController {
         if matches!(action, 6 | 7) && mask & MIXER == 0 {
             return Err("Enable mixer sync first".into());
         }
-        if matches!(action, 5 | 14) && mask & APP_SETTINGS != 0
+        if matches!(action, 5 | 14)
+            && mask & APP_SETTINGS != 0
             && (self.startup_audio_saving.get() || self.sampler.borrow().saving)
         {
             return Err("Wait for device and sampler settings to be saved".into());
@@ -410,7 +413,8 @@ impl AudioController {
             18 => Command::AfterEdit(value == 1),
             17 => Command::AddTracks(self.cloud_revision(mask)),
             16 => {
-                if mask & LIBRARY == 0 || value <= 0 || self.library.borrow().selected_id() != value {
+                if mask & LIBRARY == 0 || value <= 0 || self.library.borrow().selected_id() != value
+                {
                     return Err("Select the library recording again".into());
                 }
                 Command::Remove(value, self.cloud_revision(mask))
@@ -427,7 +431,9 @@ impl AudioController {
                     Command::Next(revision)
                 } else {
                     if preview.removal_token != email {
-                        return Err("Review the current change and confirm the removal again.".into());
+                        return Err(
+                            "Review the current change and confirm the removal again.".into()
+                        );
                     }
                     Command::Import(
                         revision,
@@ -563,7 +569,9 @@ impl AudioController {
     /// barrier and runs on the existing worker, including its retry policy.
     pub(super) fn schedule_metadata_sync(&self, grid_changed: bool, tags_changed: bool) {
         let mut clients = self.cloud.client.borrow_mut();
-        let Some(client) = clients.as_mut() else { return };
+        let Some(client) = clients.as_mut() else {
+            return;
+        };
         let Some(state) = &client.state else { return };
         // The library projection also includes the effective tempo.
         let relevant = (grid_changed && state.mask & (GRIDS | LIBRARY) != 0)
@@ -691,8 +699,14 @@ impl AudioController {
                 );
                 dialog.set_pending(state.outgoing);
                 dialog.set_downloads(state.downloads);
-                dialog.set_removal_token(state.preview.as_ref()
-                    .map(|p| p.removal_token.clone()).unwrap_or_default().into());
+                dialog.set_removal_token(
+                    state
+                        .preview
+                        .as_ref()
+                        .map(|p| p.removal_token.clone())
+                        .unwrap_or_default()
+                        .into(),
+                );
                 dialog.set_preview(
                     state
                         .preview
@@ -721,7 +735,8 @@ impl AudioController {
                 let interval_changed = c.state.as_ref().is_none_or(|old| {
                     old.interval != state.interval || old.account != state.account
                 });
-                if interval_changed || !state.sync_after_edit
+                if interval_changed
+                    || !state.sync_after_edit
                     || c.state.as_ref().is_some_and(|old| old.mask != state.mask)
                 {
                     c.edit_due = None;
@@ -764,7 +779,8 @@ impl AudioController {
                 if let Some((version, update)) = event.update {
                     drop(borrow);
                     let result = self.apply_cloud_update(version, update);
-                    ui.global::<crate::CloudDialog>().set_failed(result.is_err());
+                    ui.global::<crate::CloudDialog>()
+                        .set_failed(result.is_err());
                     ui.global::<crate::CloudDialog>()
                         .set_status(result.unwrap_or_else(|e| e).into());
                     return;
@@ -786,7 +802,11 @@ impl AudioController {
         if c.busy {
             let stage = i32::from(c.progress.stage.load(Ordering::Acquire));
             if stage != SyncStage::Idle as i32 {
-                let count = c.progress.committed.load(Ordering::Relaxed).min(i32::MAX as usize);
+                let count = c
+                    .progress
+                    .committed
+                    .load(Ordering::Relaxed)
+                    .min(i32::MAX as usize);
                 if status.get_stage() != stage {
                     status.set_stage(stage);
                 }
@@ -802,13 +822,17 @@ impl AudioController {
         }
         let current = self.engine.borrow().mixer_session();
         let stamp = chrono::Utc::now().timestamp_millis();
-        let ready = !self.saving.get() && !self.dirty.get() && !self.library.borrow().has_changes()
+        let ready = !self.saving.get()
+            && !self.dirty.get()
+            && !self.library.borrow().has_changes()
             && (state.mask & APP_SETTINGS == 0
                 || (!self.startup_audio_saving.get() && !self.sampler.borrow().saving));
         let version = self.cloud_revision(state.mask);
         let now = Instant::now();
         let periodic = now >= c.next;
-        let after_edit = state.sync_after_edit && !c.defer_edits && c.retries == 0
+        let after_edit = state.sync_after_edit
+            && !c.defer_edits
+            && c.retries == 0
             && c.edit_due.is_some_and(|due| now >= due);
         if state.interval > 0 && (periodic || after_edit) && (ready || state.mask == MIXER) {
             if c.tx

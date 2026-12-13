@@ -44,7 +44,9 @@ struct Query {
 }
 
 fn visible_hits(hits: &[Hit], excluded: Option<i32>) -> impl Iterator<Item = &Hit> {
-    hits.iter().filter(move |hit| Some(hit.id) != excluded).take(LIMIT)
+    hits.iter()
+        .filter(move |hit| Some(hit.id) != excluded)
+        .take(LIMIT)
 }
 
 #[derive(Default)]
@@ -72,8 +74,10 @@ fn key_label(key: CamelotKey) -> slint::SharedString {
 fn rank(source: CamelotKey, target: CamelotKey, expanded: bool) -> Option<u8> {
     let relation = source.relationship_to(target)?;
     let difficulty = relation.mix_transition().difficulty();
-    let include = matches!(relation.rating, HarmonicRating::Perfect | HarmonicRating::Good)
-        || (expanded && relation.rating == HarmonicRating::Fair)
+    let include = matches!(
+        relation.rating,
+        HarmonicRating::Perfect | HarmonicRating::Good
+    ) || (expanded && relation.rating == HarmonicRating::Fair)
         || (difficulty == 1 && (source.mode == target.mode || expanded));
     include.then_some(difficulty)
 }
@@ -332,10 +336,16 @@ impl AudioController {
             );
             let reference = super::camelot_wheel::key_at(state.source - 3)
                 .or_else(|| origin.as_ref().and_then(|track| track.key));
-            state.excluded = origin.as_ref().filter(|track| !track.avoid).map(|track| track.id);
+            state.excluded = origin
+                .as_ref()
+                .filter(|track| !track.avoid)
+                .map(|track| track.id);
             state.query = reference.map(|key| Query {
                 key,
-                tempo_bits: origin.as_ref().and_then(|track| track.bpm).map(f64::to_bits),
+                tempo_bits: origin
+                    .as_ref()
+                    .and_then(|track| track.bpm)
+                    .map(f64::to_bits),
                 revision: context.revision,
                 generation: context.generation,
                 expanded: context.expanded,
@@ -343,16 +353,17 @@ impl AudioController {
             });
             dialog.set_origin_key(reference.map_or_else(Default::default, key_label));
             let Some(query) = state.query else {
-                dialog.set_status("Choose a source track with an analyzed or confirmed key.".into());
+                dialog
+                    .set_status("Choose a source track with an analyzed or confirmed key.".into());
                 return;
             };
             if let Some(index) = state.cache.iter().position(|(old, _)| *old == query) {
                 cached = state.cache.remove(index).map(|(_, matches)| Ok(matches));
             } else {
                 let catalog = library.whole_planning_catalog();
-                state.lane.submit(Box::new(move |cancel| {
-                    search(catalog, query, cancel)
-                }));
+                state
+                    .lane
+                    .submit(Box::new(move |cancel| search(catalog, query, cancel)));
                 dialog.set_status("Finding compatible tracks…".into());
             }
         }
@@ -397,9 +408,14 @@ impl AudioController {
             });
         }
         // An eligible origin always matches its own key, even outside the top 101.
-        dialog.set_total(matches.total.saturating_sub(i32::from(state.excluded.is_some())));
+        dialog.set_total(
+            matches
+                .total
+                .saturating_sub(i32::from(state.excluded.is_some())),
+        );
         dialog.set_status(if rows.is_empty() && query.exact {
-            "No matches for this key. Turn off the exact key filter to find compatible tracks.".into()
+            "No matches for this key. Turn off the exact key filter to find compatible tracks."
+                .into()
         } else if rows.is_empty() {
             "No matches. Analyze more tracks or expand the search.".into()
         } else {

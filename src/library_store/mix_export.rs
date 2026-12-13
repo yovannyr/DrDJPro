@@ -73,12 +73,16 @@ const CSV_FIELDS: &[&str] = &[
 ];
 
 fn transition_metrics(item: &mut Map<String, Value>) {
-    let mut key = |name: &str| item.remove(name).and_then(|v| CamelotKey::parse(v.as_str()?));
+    let mut key = |name: &str| {
+        item.remove(name)
+            .and_then(|v| CamelotKey::parse(v.as_str()?))
+    };
     let compatible = key("source_key")
         .zip(key("target_key"))
         .and_then(|(a, b)| a.relationship_to(b))
         .map(|r| matches!(r.rating, HarmonicRating::Perfect | HarmonicRating::Good));
-    let position = item.get("curve")
+    let position = item
+        .get("curve")
         .and_then(Value::as_array)
         .and_then(|points| points.last())
         .and_then(|pair| pair.get(1))
@@ -91,8 +95,11 @@ fn transition_metrics(item: &mut Map<String, Value>) {
 
 fn contains_location(text: &str) -> bool {
     let text = text.trim();
-    text.contains("://") || text.contains('\\') || text.starts_with('/')
-        || text.contains(":/") || text.starts_with("~/")
+    text.contains("://")
+        || text.contains('\\')
+        || text.starts_with('/')
+        || text.contains(":/")
+        || text.starts_with("~/")
 }
 
 // Sessions are streamed first. Keep only the mapping needed by subsequent event rows.
@@ -103,16 +110,26 @@ struct Redactor {
 
 impl Redactor {
     fn apply(&mut self, group: &str, row: &mut Map<String, Value>) -> Result<(), String> {
-        let id = row.get("session_id").and_then(Value::as_str)
+        let id = row
+            .get("session_id")
+            .and_then(Value::as_str)
             .ok_or("Invalid mix session ID.")?;
         if group == "sessions" {
-            let start = row.get("started_ms").and_then(Value::as_i64)
+            let start = row
+                .get("started_ms")
+                .and_then(Value::as_i64)
                 .ok_or("Invalid mix session timestamp.")?;
-            self.sessions.insert(id.to_owned(), (self.sessions.len() + 1, start));
+            self.sessions
+                .insert(id.to_owned(), (self.sessions.len() + 1, start));
         }
-        let &(alias, start) = self.sessions.get(id)
+        let &(alias, start) = self
+            .sessions
+            .get(id)
             .ok_or("Recording session is no longer available.")?;
-        row.insert("session_id".into(), Value::String(format!("session-{alias}")));
+        row.insert(
+            "session_id".into(),
+            Value::String(format!("session-{alias}")),
+        );
         for field in ["started_ms", "ended_ms", "time_ms", "first_play_ms"] {
             if let Some(value) = row.get_mut(field) {
                 if let Some(ms) = value.as_i64() {
@@ -123,7 +140,10 @@ impl Redactor {
         // A load without title tags inherits its file stem. Treat it as path data.
         if let Some(Value::String(path)) = row.remove("path") {
             let file = path.rsplit(['/', '\\']).next().unwrap_or_default();
-            let stem = Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            let stem = Path::new(file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
             if row.get("title").and_then(Value::as_str).is_some_and(|t| {
                 t.trim().eq_ignore_ascii_case(file) || t.trim().eq_ignore_ascii_case(stem)
             }) {
@@ -134,7 +154,11 @@ impl Redactor {
             row.remove(key);
         }
         for key in ["title", "artist", "genre", "key"] {
-            if row.get(key).and_then(Value::as_str).is_some_and(contains_location) {
+            if row
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(contains_location)
+            {
                 row.remove(key);
             }
         }
@@ -228,7 +252,11 @@ pub(crate) fn choose_and_export(
     {
         let mut out = BufWriter::new(ExportWriter {
             file: output.as_file_mut(),
-            remaining: if backup { mix_restore::MAX_BYTES } else { u64::MAX },
+            remaining: if backup {
+                mix_restore::MAX_BYTES
+            } else {
+                u64::MAX
+            },
         });
         match format {
             Format::Pdf => pdf::write(
@@ -237,7 +265,14 @@ pub(crate) fn choose_and_export(
                 &mut out,
                 include_personal,
             )?,
-            _ => records(&tx, session.as_deref(), format, &mut out, cancel, include_personal)?,
+            _ => records(
+                &tx,
+                session.as_deref(),
+                format,
+                &mut out,
+                cancel,
+                include_personal,
+            )?,
         }
         out.flush().map_err(|e| e.to_string())?;
     }
@@ -271,7 +306,8 @@ fn records(
         out.write_all(br#"{"version":1"#)
             .map_err(|e| e.to_string())?;
         if !include_personal {
-            out.write_all(br#","redacted":true"#).map_err(|e| e.to_string())?;
+            out.write_all(br#","redacted":true"#)
+                .map_err(|e| e.to_string())?;
         }
     } else {
         writeln!(out, "{}\r", CSV_FIELDS.join(",")).map_err(|e| e.to_string())?;

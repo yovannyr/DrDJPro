@@ -99,7 +99,9 @@ impl Encoder {
 impl Drop for Encoder {
     fn drop(&mut self) {
         self.close_input();
-        let Some(mut child) = self.child.take() else { return };
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
         if matches!(child.try_wait(), Ok(Some(_))) {
             return;
         }
@@ -147,7 +149,9 @@ mod tests {
     fn p1_03_blocked_write_times_out() {
         let encoder = stalled();
         let start = Instant::now();
-        let error = encoder.write(&mut vec![0; 4 * 1024 * 1024], WRITE_TIMEOUT).unwrap_err();
+        let error = encoder
+            .write(&mut vec![0; 4 * 1024 * 1024], WRITE_TIMEOUT)
+            .unwrap_err();
         drop(encoder);
         assert!(error.contains("stopped accepting audio"), "{error}");
         assert!(start.elapsed() < WRITE_TIMEOUT + Duration::from_secs(3));

@@ -85,15 +85,32 @@ impl Controls {
                 self.changed.notify_all();
             }
             let changed = slot.latest.is_some();
-            if advance || (!original.is_empty() && (changed || transition_due.is_some_and(|t| t <= now))) {
+            if advance
+                || (!original.is_empty() && (changed || transition_due.is_some_and(|t| t <= now)))
+            {
                 if let Some(new) = slot.latest.take() {
                     *plan = new;
                 }
-                return Some(if advance { Step::Advance { changed } } else { Step::Repaint });
+                return Some(if advance {
+                    Step::Advance { changed }
+                } else {
+                    Step::Repaint
+                });
             }
-            let deadline = slot.decoded.as_ref().map(|_| due).into_iter().chain(transition_due).min();
+            let deadline = slot
+                .decoded
+                .as_ref()
+                .map(|_| due)
+                .into_iter()
+                .chain(transition_due)
+                .min();
             slot = match deadline {
-                Some(t) => self.changed.wait_timeout(slot, t.saturating_duration_since(now)).ok()?.0,
+                Some(t) => {
+                    self.changed
+                        .wait_timeout(slot, t.saturating_duration_since(now))
+                        .ok()?
+                        .0
+                }
                 None => self.changed.wait(slot).ok()?,
             };
         }
@@ -162,7 +179,8 @@ impl Renderer {
             .spawn(move || {
                 let mut active: Option<Running> = None;
                 while rx.recv().is_ok() {
-                    let Some((id, plan, controls)) = requests.lock().ok().and_then(|mut lock| lock.take())
+                    let Some((id, plan, controls)) =
+                        requests.lock().ok().and_then(|mut lock| lock.take())
                     else {
                         continue;
                     };
@@ -174,7 +192,12 @@ impl Renderer {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { next, wake, output, controls: Arc::default() })
+        Ok(Self {
+            next,
+            wake,
+            output,
+            controls: Arc::default(),
+        })
     }
 
     pub fn request(&mut self, id: u64, plan: Plan) {
@@ -193,7 +216,10 @@ impl Renderer {
     }
 }
 fn start(
-    id: u64, mut plan: Plan, output: Arc<Mutex<Option<Output>>>, controls: Arc<Controls>,
+    id: u64,
+    mut plan: Plan,
+    output: Arc<Mutex<Option<Output>>>,
+    controls: Arc<Controls>,
     ui: slint::Weak<crate::AppWindow>,
 ) -> Result<Running, String> {
     let active = plan.moving();
@@ -202,104 +228,139 @@ fn start(
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut running = Running { child, controls: controls.clone(), reader: None, painter: None };
+    let mut running = Running {
+        child,
+        controls: controls.clone(),
+        reader: None,
+        painter: None,
+    };
     let mut out = running.child.stdout.take().ok_or("Missing video stream.")?;
     let (w, h) = plan.size();
     let (w, h) = (w as usize, h as usize);
     let len = w * h * 3;
     let control = Arc::clone(&controls);
-    running.reader = Some(thread::Builder::new()
-        .name("video-mixer-frames".into())
-        .spawn(move || {
-            let mut pair = Vec::new();
-            loop {
-                pair.resize(len * 2, 0);
-                if out.read_exact(&mut pair).is_err() {
-                    if let Ok(mut slot) = control.pending.lock() {
-                        slot.failed = true;
-                        control.changed.notify_all();
+    running.reader = Some(
+        thread::Builder::new()
+            .name("video-mixer-frames".into())
+            .spawn(move || {
+                let mut pair = Vec::new();
+                loop {
+                    pair.resize(len * 2, 0);
+                    if out.read_exact(&mut pair).is_err() {
+                        if let Ok(mut slot) = control.pending.lock() {
+                            slot.failed = true;
+                            control.changed.notify_all();
+                        }
+                        return;
                     }
-                    return;
+                    let Some(next) = control.offer(pair, active) else {
+                        return;
+                    };
+                    pair = next;
                 }
-                let Some(next) = control.offer(pair, active) else { return };
-                pair = next;
-            }
-        }).map_err(|e| e.to_string())?);
-    running.painter = Some(thread::Builder::new()
-        .name("video-mixer-paint".into())
-        .spawn(move || {
-            let mut original = Vec::new();
-            let mut adjusted = Vec::new();
-            let mut inset = if w == W && h == H { Vec::new() } else { vec![0; len] };
-            let mut fx = super::effects::Effects::default();
-            let (recycle, pool) = mpsc::sync_channel::<Buffers>(2);
-            let clock = plan.clock;
-            let mut serial = 0u64;
-            let mut posted = None;
-            loop {
-                let due = clock + Duration::from_secs_f64(serial as f64 / 30.);
-                let transition_due = posted.filter(|_| !active && plan.transition.is_some())
-                    .map(|t: Instant| t + Duration::from_secs_f64(1. / 30.));
-                match controls.next(&mut original, &mut plan, due, transition_due) {
-                    None => break,
-                    Some(Step::Failed) => {
-                        publish(&ui, &output, (id, Err("Video frame rendering failed.".into())));
-                        break;
+            })
+            .map_err(|e| e.to_string())?,
+    );
+    running.painter = Some(
+        thread::Builder::new()
+            .name("video-mixer-paint".into())
+            .spawn(move || {
+                let mut original = Vec::new();
+                let mut adjusted = Vec::new();
+                let mut inset = if w == W && h == H {
+                    Vec::new()
+                } else {
+                    vec![0; len]
+                };
+                let mut fx = super::effects::Effects::default();
+                let (recycle, pool) = mpsc::sync_channel::<Buffers>(2);
+                let clock = plan.clock;
+                let mut serial = 0u64;
+                let mut posted = None;
+                loop {
+                    let due = clock + Duration::from_secs_f64(serial as f64 / 30.);
+                    let transition_due = posted
+                        .filter(|_| !active && plan.transition.is_some())
+                        .map(|t: Instant| t + Duration::from_secs_f64(1. / 30.));
+                    match controls.next(&mut original, &mut plan, due, transition_due) {
+                        None => break,
+                        Some(Step::Failed) => {
+                            publish(
+                                &ui,
+                                &output,
+                                (id, Err("Video frame rendering failed.".into())),
+                            );
+                            break;
+                        }
+                        Some(Step::Advance { changed }) => {
+                            // Only source frames advance the 30 Hz clock. Never discard an FX edit.
+                            serial = serial.saturating_add(1);
+                            if active
+                                && !changed
+                                && due.elapsed() > Duration::from_millis(60)
+                                && posted.is_some_and(|p| p.elapsed() < Duration::from_millis(32))
+                            {
+                                continue;
+                            }
+                        }
+                        Some(Step::Repaint) => {}
                     }
-                    Some(Step::Advance { changed }) => {
-                        // Only source frames advance the 30 Hz clock. Never discard an FX edit.
-                        serial = serial.saturating_add(1);
-                        if active && !changed && due.elapsed() > Duration::from_millis(60)
-                            && posted.is_some_and(|p| p.elapsed() < Duration::from_millis(32))
-                        {
-                            continue;
+                    let now = Instant::now();
+                    if let Some(t) = plan.transition {
+                        if now.saturating_duration_since(t.at).as_secs_f64() >= t.duration {
+                            plan.cross = t.to;
+                            plan.transition = None;
                         }
                     }
-                    Some(Step::Repaint) => {}
-                }
-                let now = Instant::now();
-                if let Some(t) = plan.transition {
-                    if now.saturating_duration_since(t.at).as_secs_f64() >= t.duration {
-                        plan.cross = t.to;
-                        plan.transition = None;
+                    // Repeated edits must start from untouched pixels even during playback.
+                    let pair = if plan.fx[..2]
+                        .iter()
+                        .all(|effect| *effect == Default::default())
+                    {
+                        &original
+                    } else {
+                        adjusted.clone_from(&original);
+                        let (a, b) = adjusted.split_at_mut(len);
+                        fx.apply(a, w, h, plan.fx[0]);
+                        fx.apply(b, w, h, plan.fx[1]);
+                        &adjusted
+                    };
+                    let (a, b) = pair.split_at(len);
+                    let (mut rgb, mut preview) = pool
+                        .try_recv()
+                        .unwrap_or_else(|_| (vec![0; W * H * 3], vec![0; 640 * 360 * 3]));
+                    let dst = if inset.is_empty() {
+                        &mut rgb
+                    } else {
+                        &mut inset
+                    };
+                    super::composite::mix(a, b, dst, w, h, &plan, now);
+                    fx.apply(dst, w, h, plan.fx[2]);
+                    if !inset.is_empty() {
+                        // The pool belongs to this decoder, so the surrounding bars stay black.
+                        let origin = ((H - h) / 2 * W + (W - w) / 2) * 3;
+                        for (y, row) in inset.chunks_exact(w * 3).enumerate() {
+                            let offset = origin + y * W * 3;
+                            rgb[offset..offset + row.len()].copy_from_slice(row);
+                        }
                     }
-                }
-                // Repeated edits must start from untouched pixels even during playback.
-                let pair = if plan.fx[..2].iter().all(|effect| *effect == Default::default()) {
-                    &original
-                } else {
-                    adjusted.clone_from(&original);
-                    let (a, b) = adjusted.split_at_mut(len);
-                    fx.apply(a, w, h, plan.fx[0]);
-                    fx.apply(b, w, h, plan.fx[1]);
-                    &adjusted
-                };
-                let (a, b) = pair.split_at(len);
-                let (mut rgb, mut preview) = pool.try_recv().unwrap_or_else(|_| {
-                    (vec![0; W * H * 3], vec![0; 640 * 360 * 3])
-                });
-                let dst = if inset.is_empty() { &mut rgb } else { &mut inset };
-                super::composite::mix(a, b, dst, w, h, &plan, now);
-                fx.apply(dst, w, h, plan.fx[2]);
-                if !inset.is_empty() {
-                    // The pool belongs to this decoder, so the surrounding bars stay black.
-                    let origin = ((H - h) / 2 * W + (W - w) / 2) * 3;
-                    for (y, row) in inset.chunks_exact(w * 3).enumerate() {
-                        let offset = origin + y * W * 3;
-                        rgb[offset..offset + row.len()].copy_from_slice(row);
+                    for y in 0..360 {
+                        for x in 0..640 {
+                            let src = (y * 3 * W + x * 3) * 3;
+                            let dst = (y * 640 + x) * 3;
+                            preview[dst..dst + 3].copy_from_slice(&rgb[src..src + 3]);
+                        }
                     }
+                    let rendered = Arc::new(Frame {
+                        rgb,
+                        preview,
+                        recycle: recycle.clone(),
+                    });
+                    publish(&ui, &output, (id, Ok(rendered)));
+                    posted = Some(now);
                 }
-                for y in 0..360 {
-                    for x in 0..640 {
-                        let src = (y * 3 * W + x * 3) * 3;
-                        let dst = (y * 640 + x) * 3;
-                        preview[dst..dst + 3].copy_from_slice(&rgb[src..src + 3]);
-                    }
-                }
-                let rendered = Arc::new(Frame { rgb, preview, recycle: recycle.clone() });
-                publish(&ui, &output, (id, Ok(rendered)));
-                posted = Some(now);
-            }
-        }).map_err(|e| e.to_string())?);
+            })
+            .map_err(|e| e.to_string())?,
+    );
     Ok(running)
 }

@@ -49,9 +49,10 @@ impl Position {
 
     /// Submit gain and effect changes without moving the trigger's playhead.
     pub fn update_slice(&self, slice: Slice) -> Result<(), String> {
-        let Some(mut live) = self.trigger.filter(|s| {
-            s.id == slice.id && s.start == slice.start && s.end == slice.end
-        }) else {
+        let Some(mut live) = self
+            .trigger
+            .filter(|s| s.id == slice.id && s.start == slice.start && s.end == slice.end)
+        else {
             return Err("This slice is not playing as a live trigger.".into());
         };
         if self.done.load(Ordering::Acquire) {
@@ -59,14 +60,19 @@ impl Position {
         }
         live.fx = slice.fx;
         live.gain = slice.gain;
-        let changes = self.changes.get_or_init(|| Box::new(Changes {
-            pending: ArrayQueue::new(8),
-            rendered: ArrayQueue::new(128),
-            reserved: AtomicUsize::new(0),
-        }));
+        let changes = self.changes.get_or_init(|| {
+            Box::new(Changes {
+                pending: ArrayQueue::new(8),
+                rendered: ArrayQueue::new(128),
+                reserved: AtomicUsize::new(0),
+            })
+        });
         // Every submitted change already owns its receipt slot before rendering.
         if changes.reserved.fetch_add(1, Ordering::AcqRel) >= changes.rendered.capacity()
-            || changes.pending.push(Parameters::new(live, self.rate)).is_err()
+            || changes
+                .pending
+                .push(Parameters::new(live, self.rate))
+                .is_err()
         {
             changes.reserved.fetch_sub(1, Ordering::AcqRel);
             return Err("Live slice edit limit reached. Trigger the slice again.".into());
@@ -194,7 +200,11 @@ impl Voice {
                     let slice = trigger.slice;
                     let period = scale((slice.end - slice.start) as u64, source_rate, rate);
                     if period > 0 {
-                        let end = if slice.looped { cut } else { cut.min(origin + period) };
+                        let end = if slice.looped {
+                            cut
+                        } else {
+                            cut.min(origin + period)
+                        };
                         append(begin, end, origin, period, slice);
                     }
                 }
@@ -277,7 +287,9 @@ impl Voice {
         }
         if self.frame.is_multiple_of(128) {
             let progress = self.frame as f32 / self.end as f32;
-            self.position.progress.store(progress.to_bits(), Ordering::Relaxed);
+            self.position
+                .progress
+                .store(progress.to_bits(), Ordering::Relaxed);
         }
         // Consume at most one prepared edit at a frame boundary, before any channel is read.
         if let Some(changes) = self.position.changes.get() {
@@ -296,11 +308,19 @@ impl Voice {
             let offset = (self.frame - part.origin) % part.period;
             let t = offset as f64 * self.ratio;
             let p = &part.params;
-            let wet = if p.slice.fx.bypass { 0. } else { f32::from(p.slice.fx.wet) / 100. };
+            let wet = if p.slice.fx.bypass {
+                0.
+            } else {
+                f32::from(p.slice.fx.wet) / 100.
+            };
             if offset == 0 || p.slice.fx.filter == 0 || wet == 0. {
                 self.filter = [0.; 2];
             }
-            let mut mixed = if wet > 0. { self.pitched(p, t) } else { [0.; 2] };
+            let mut mixed = if wet > 0. {
+                self.pitched(p, t)
+            } else {
+                [0.; 2]
+            };
             let sr = f64::from(self.material.identity.rate);
             if wet > 0. && p.slice.fx.delay > 0 {
                 let echo = self.pitched(p, t - 0.22 * sr);
@@ -334,9 +354,8 @@ impl Voice {
                 [0.; 2]
             };
             let gain = f32::from(p.slice.gain) / 100.;
-            self.stereo = std::array::from_fn(|ch| {
-                gain * (dry[ch] * (1. - wet) + processed[ch] * wet)
-            });
+            self.stereo =
+                std::array::from_fn(|ch| gain * (dry[ch] * (1. - wet) + processed[ch] * wet));
             if self.frame == part.begin || offset == 0 || self.frame.is_multiple_of(128) {
                 self.position.slice.store(p.slice.id, Ordering::Relaxed);
                 let rel = (t as usize).min(p.slice.end - p.slice.start - 1);
@@ -380,7 +399,9 @@ impl Iterator for Voice {
                     self.frame = 0;
                     self.next = 0;
                 } else {
-                    self.position.progress.store(1f32.to_bits(), Ordering::Relaxed);
+                    self.position
+                        .progress
+                        .store(1f32.to_bits(), Ordering::Relaxed);
                     self.position.done.store(true, Ordering::Release);
                 }
             }
@@ -399,9 +420,7 @@ impl Source for Voice {
         None
     }
     fn total_duration(&self) -> Option<Duration> {
-        (!self.repeat).then(|| Duration::from_secs_f64(
-            self.end as f64 / f64::from(self.rate),
-        ))
+        (!self.repeat).then(|| Duration::from_secs_f64(self.end as f64 / f64::from(self.rate)))
     }
 }
 

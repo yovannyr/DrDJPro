@@ -11,11 +11,14 @@ fn p1_01_layout_change_preserves_playing_extra_deck_and_cue() {
         let ui = AppWindow::new().unwrap();
         let (mixer, _output) = rodio::mixer::mixer(4, 48_000);
         let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 4, 48_000));
-        let controller = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let controller =
+            AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
         ui.invoke_menu_dispatch(crate::MenuAction::FourSlots);
         controller.sync_mixer_mode(&engine, &ui);
         assert!(engine.mixer_routing().1);
-        engine.extra_install(slot, track.clone(), Duration::ZERO).unwrap();
+        engine
+            .extra_install(slot, track.clone(), Duration::ZERO)
+            .unwrap();
         engine.extra_play(slot, true).unwrap();
         engine.extra_cue(slot, true).unwrap();
         let gains = engine.routed_gains();
@@ -36,7 +39,9 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         ui.on_block_deck_change(move |four| {
             let Some(c) = weak.upgrade() else { return true };
-            let Some(ui) = c.ui.upgrade() else { return true };
+            let Some(ui) = c.ui.upgrade() else {
+                return true;
+            };
             let engine = c.engine.borrow();
             c.block_deck_change(&engine, &ui, four)
         });
@@ -52,7 +57,8 @@ impl AudioController {
             let mut session = engine.mixer_session();
             let mut routing = session.routing;
             let four = session.four_decks;
-            if four == ui.get_four_decks() && routing.assign(four, deck as usize, channel as usize) {
+            if four == ui.get_four_decks() && routing.assign(four, deck as usize, channel as usize)
+            {
                 session.reroute(routing, four);
                 engine.install_channels(&session);
                 Self::show_channels(&ui, &session);
@@ -132,10 +138,16 @@ impl AudioController {
         };
         let engine = self.engine.borrow();
         if self.block_deck_change(&engine, &ui, session.four_decks) {
-            ui.set_status("Mixer in use. Saved settings preserved. Restart to restore and enable saving.".into());
+            ui.set_status(
+                "Mixer in use. Saved settings preserved. Restart to restore and enable saving."
+                    .into(),
+            );
             return;
         }
-        if let Err(error) = engine.mastering.set_full(session.mastering, session.mastering_extras) {
+        if let Err(error) = engine
+            .mastering
+            .set_full(session.mastering, session.mastering_extras)
+        {
             ui.set_status(error.into());
             return;
         }

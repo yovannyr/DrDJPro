@@ -10,7 +10,11 @@ use std::time::Instant;
 use zeroize::Zeroizing;
 
 enum Reply {
-    Profile(Config, catalog::History, Result<Option<overlays::Thumbnail>, String>),
+    Profile(
+        Config,
+        catalog::History,
+        Result<Option<overlays::Thumbnail>, String>,
+    ),
     History(catalog::History),
     Logo(Option<overlays::Thumbnail>),
     Status(&'static str),
@@ -115,7 +119,9 @@ impl AudioController {
             let Some(ui) = c.ui.upgrade() else { return };
             let d = ui.global::<BroadcastDialog>();
             let mut state = c.broadcasting.borrow_mut();
-            let Some(path) = state.profile.clone() else { return };
+            let Some(path) = state.profile.clone() else {
+                return;
+            };
             if state.request.is_some() {
                 return;
             }
@@ -142,7 +148,8 @@ impl AudioController {
                 s.request(&d, move || {
                     let (profile, history) = catalog::load(&path)?;
                     let image = (!profile.logo.is_empty())
-                        .then(|| overlays::Thumbnail::load(profile.logo.clone())).transpose();
+                        .then(|| overlays::Thumbnail::load(profile.logo.clone()))
+                        .transpose();
                     Ok(Reply::Profile(profile, history, image))
                 })
             });
@@ -312,8 +319,13 @@ impl AudioController {
             if !snap.playing {
                 continue;
             }
-            let Some(path) = snap.path.as_deref() else { continue };
-            if let Some(row) = library.track_id_for_path(path).and_then(|i| library.track_by_id(i)) {
+            let Some(path) = snap.path.as_deref() else {
+                continue;
+            };
+            if let Some(row) = library
+                .track_id_for_path(path)
+                .and_then(|i| library.track_by_id(i))
+            {
                 names.push(row.display_title().to_string());
             } else if let Some(stem) = path.file_stem() {
                 names.push(stem.to_string_lossy().into_owned());
@@ -362,12 +374,16 @@ impl AudioController {
         if s.reload_history && s.request.is_none() {
             s.reload_history = false;
             if let Some(path) = s.profile.clone() {
-                if let Err(e) = s.request(&d, move || catalog::history(&path, 0).map(Reply::History)) {
+                if let Err(e) =
+                    s.request(&d, move || catalog::history(&path, 0).map(Reply::History))
+                {
                     d.set_status(tr(&e).into());
                 }
             }
         }
-        if s.refresh.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
+        if s.refresh
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(300))
+        {
             return;
         }
         s.refresh = Some(Instant::now());
@@ -396,24 +412,38 @@ impl AudioController {
         if let Some((viewers, peak, count, notice, chat)) = audience {
             let viewers = viewers.map_or_else(|| "—".into(), |v| v.to_string());
             d.set_viewer_text(viewers.as_str().into());
-            d.set_audience(format!(
-                "{} {}  ·  {} {}  ·  Chat {}  {}",
-                tr("Viewers"), viewers, tr("Peak viewers"),
-                peak.map_or_else(|| "—".into(), |v| v.to_string()),
-                count, notice
-            ).into());
+            d.set_audience(
+                format!(
+                    "{} {}  ·  {} {}  ·  Chat {}  {}",
+                    tr("Viewers"),
+                    viewers,
+                    tr("Peak viewers"),
+                    peak.map_or_else(|| "—".into(), |v| v.to_string()),
+                    count,
+                    notice
+                )
+                .into(),
+            );
             if let Some((lines, colors)) = chat {
                 s.chat_count = count;
                 let newest = lines.back().map(|line| line.as_str()).unwrap_or_default();
-                let rows = lines.iter().enumerate().map(|(index, line)| {
-                    let (author, message) = line.split_once(" · ").unwrap_or(("", line));
-                    let rgb = colors.get(index).copied().flatten().unwrap_or(0x74c9e8);
-                    BroadcastLine {
-                        author: author.into(),
-                        message: message.into(),
-                        tint: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
-                    }
-                }).collect::<Vec<_>>();
+                let rows = lines
+                    .iter()
+                    .enumerate()
+                    .map(|(index, line)| {
+                        let (author, message) = line.split_once(" · ").unwrap_or(("", line));
+                        let rgb = colors.get(index).copied().flatten().unwrap_or(0x74c9e8);
+                        BroadcastLine {
+                            author: author.into(),
+                            message: message.into(),
+                            tint: slint::Color::from_rgb_u8(
+                                (rgb >> 16) as u8,
+                                (rgb >> 8) as u8,
+                                rgb as u8,
+                            ),
+                        }
+                    })
+                    .collect::<Vec<_>>();
                 d.set_messages(Rc::new(VecModel::from(rows)).into());
                 d.set_last_line(newest.into());
             }
@@ -433,14 +463,27 @@ impl AudioController {
             d.set_status(tr("Stopped").into());
         }
         let seconds = status.uptime;
-        d.set_metrics(format!(
-            "{:02}:{:02}:{:02}  ·  {:.0} kb/s  ·  {:.1} fps  ·  {:.2} MiB  ·  {} {}",
-            seconds / 3600, seconds / 60 % 60, seconds % 60, status.rate, status.fps,
-            status.bytes as f64 / 1048576., tr("Dropped frames"), status.drops
-        ).into());
+        d.set_metrics(
+            format!(
+                "{:02}:{:02}:{:02}  ·  {:.0} kb/s  ·  {:.1} fps  ·  {:.2} MiB  ·  {} {}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60,
+                status.rate,
+                status.fps,
+                status.bytes as f64 / 1048576.,
+                tr("Dropped frames"),
+                status.drops
+            )
+            .into(),
+        );
         d.set_health(tr(&status.health).into());
         d.set_quality(status.quality.map_or(-1, i32::from));
-        let chart = status.history.iter().map(|rate| *rate / s.target.max(1) as f32).collect::<Vec<_>>();
+        let chart = status
+            .history
+            .iter()
+            .map(|rate| *rate / s.target.max(1) as f32)
+            .collect::<Vec<_>>();
         d.set_rates(Rc::new(VecModel::from(chart)).into());
         if status.done {
             s.job = None;

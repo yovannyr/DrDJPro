@@ -9,21 +9,40 @@ impl Capture {
     pub(super) fn finish(self, end: u64) -> Take {
         let start = self.start;
         let mut triggers = Vec::with_capacity(self.actions());
-        let mut played = self.receipts.into_iter().filter_map(|(receipt, slice)| {
-            let frame = receipt.first.load(Ordering::Acquire);
-            (frame >= start && frame < start.saturating_add(end))
-                .then_some((frame, receipt, slice))
-        }).peekable();
+        let mut played = self
+            .receipts
+            .into_iter()
+            .filter_map(|(receipt, slice)| {
+                let frame = receipt.first.load(Ordering::Acquire);
+                (frame >= start && frame < start.saturating_add(end))
+                    .then_some((frame, receipt, slice))
+            })
+            .peekable();
         while let Some((first, receipt, slice)) = played.next() {
-            let until = played.peek().map_or_else(|| start.saturating_add(end), |p| p.0);
-            triggers.push(Trigger { frame: first - start, slice, update: false });
+            let until = played
+                .peek()
+                .map_or_else(|| start.saturating_add(end), |p| p.0);
+            triggers.push(Trigger {
+                frame: first - start,
+                slice,
+                update: false,
+            });
             for (at, slice) in receipt.edits() {
                 if at >= first && at < until {
-                    triggers.push(Trigger { frame: at - start, slice, update: true });
+                    triggers.push(Trigger {
+                        frame: at - start,
+                        slice,
+                        update: true,
+                    });
                 }
             }
         }
-        Take { started_at: self.started_at, rate: self.rate, end, triggers }
+        Take {
+            started_at: self.started_at,
+            rate: self.rate,
+            end,
+            triggers,
+        }
     }
 }
 
@@ -54,9 +73,17 @@ pub(super) fn timeline(slices: &[Slice]) -> ModelRc<f32> {
 }
 
 pub(super) fn preview(pattern: &Pattern, rate: u32) -> String {
-    let duration = pattern.slices.iter().map(|s| (s.end - s.start) as f64).sum::<f64>() / f64::from(rate);
+    let duration = pattern
+        .slices
+        .iter()
+        .map(|s| (s.end - s.start) as f64)
+        .sum::<f64>()
+        / f64::from(rate);
     let mut label = format!(
-        "{} · {} × · {:.2} s{}", pattern.name, pattern.slices.len(), duration,
+        "{} · {} × · {:.2} s{}",
+        pattern.name,
+        pattern.slices.len(),
+        duration,
         if pattern.repeat { " ↻" } else { "" }
     );
     if !pattern.description.is_empty() {
@@ -79,7 +106,10 @@ pub(super) fn apply_fx(e: &mut Editor, fx: Fx, gain: Option<u16>) -> Result<(), 
     if let (Playback::Trigger(id), Some(position)) = (e.playback, &e.position) {
         if e.selected.contains(&id) && !position.done.load(Ordering::Acquire) {
             if let Some(mut slice) = e.project.slices.iter().find(|s| s.id == id).copied() {
-                if e.take.as_ref().is_some_and(|t| t.actions() >= remix::MAX_EVENTS) {
+                if e.take
+                    .as_ref()
+                    .is_some_and(|t| t.actions() >= remix::MAX_EVENTS)
+                {
                     return Err("Take event limit reached. Finish the take.".into());
                 }
                 apply(&mut slice);

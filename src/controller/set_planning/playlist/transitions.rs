@@ -24,7 +24,8 @@ fn audio<'a>(library: &'a crate::library::Library, entry: &'a Entry) -> Transiti
 
 fn live(library: &crate::library::Library, entry: &Entry) -> bool {
     entry.live_track_id == Some(entry.track_id)
-        && library.track_by_id(entry.track_id)
+        && library
+            .track_by_id(entry.track_id)
             .is_some_and(|track| track.available && track.path == entry.path)
 }
 
@@ -38,7 +39,8 @@ pub(super) fn with_history(
         .windows(2)
         .enumerate()
         .map(|(index, pair)| {
-            let past = history.lookup(pair[0].track_id, pair[1].track_id)
+            let past = history
+                .lookup(pair[0].track_id, pair[1].track_id)
                 .filter(|_| live(library, &pair[0]) && live(library, &pair[1]));
             let mut row = transition_row(
                 index,
@@ -50,9 +52,11 @@ pub(super) fn with_history(
             let a = ordering::features(library, &pair[0]);
             let b = ordering::features(library, &pair[1]);
             let score = drdjpro_ui_spike::compare_catalog_pair(&a, &b);
-            row.duration_seconds = pair[0].duration_ms
+            row.duration_seconds = pair[0]
+                .duration_ms
                 .map_or(-1, |ms| (ms / 1000).min(i32::MAX as u64) as i32);
-            row.incoming_seconds = pair[1].duration_ms
+            row.incoming_seconds = pair[1]
+                .duration_ms
                 .map_or(-1, |ms| (ms / 1000).min(i32::MAX as u64) as i32);
             row.same_genre = a.genre.is_some() && a.genre == b.genre;
             row.mix_score = score.overall.map_or(-1, |s| (s * 100.).round() as i32);
@@ -115,12 +119,21 @@ fn transition_row(
             .genre_score
             .map_or_else(|| tr("Unknown"), |g| format!("{:.0}%", g * 100.0));
         let history = past.map_or_else(String::new, |past| {
-            format!(" · {} {} (Ø {:.0}/100)", tr("Past transitions"), past.count, past.mean)
+            format!(
+                " · {} {} (Ø {:.0}/100)",
+                tr("Past transitions"),
+                past.count,
+                past.mean
+            )
         });
         format!("{position} · {label} · {score}/100{history} · Δ {:.1} BPM · {} {:.0}% · Δ {} {:.2} · {} {genre}",
                 p.bpm_delta, tr("Key"), p.key_transition.score() * 100.0, tr("Energy"), p.energy_delta, tr("Genre"))
     });
-    crate::PlaylistTransitionView { message, score, ..Default::default() }
+    crate::PlaylistTransitionView {
+        message,
+        score,
+        ..Default::default()
+    }
 }
 
 pub(super) fn mix_message(p: &drdjpro_ui_spike::PairComparison) -> crate::LocalizedDetail {
@@ -148,8 +161,11 @@ pub(super) fn mix_message(p: &drdjpro_ui_spike::PairComparison) -> crate::Locali
         if p.genre.is_some_and(|s| s < 0.7) {
             parts.push(tr("Different genres."));
         }
-        if parts.len() == 4 && p.overall.is_some_and(|v| v >= 0.9)
-            && [p.bpm, p.key, p.energy, p.genre].iter().all(Option::is_some)
+        if parts.len() == 4
+            && p.overall.is_some_and(|v| v >= 0.9)
+            && [p.bpm, p.key, p.energy, p.genre]
+                .iter()
+                .all(Option::is_some)
         {
             parts.insert(0, tr("Excellent match"));
         }

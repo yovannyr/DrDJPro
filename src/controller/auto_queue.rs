@@ -2,9 +2,7 @@
 //! drives the fade. Decoder jobs and SQLite operations stay off the audio thread.
 pub(super) mod preferences;
 use super::*;
-use crate::{
-    library_store::smart_playlists::Vote, message_text::native, playback::DeckSnapshot,
-};
+use crate::{library_store::smart_playlists::Vote, message_text::native, playback::DeckSnapshot};
 use drdjpro_ui_spike::{compare_catalog_pair, PairFeatures};
 
 #[cfg(test)]
@@ -15,7 +13,8 @@ fn p1_02_automix_guard_checks_bypass_and_hidden_solo() {
     let ui = AppWindow::new().unwrap();
     let (mixer, _output) = rodio::mixer::mixer(4, 48_000);
     let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 4, 48_000));
-    let controller = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+    let controller =
+        AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
     ui.set_audio_enabled(true);
     ui.invoke_menu_dispatch(crate::MenuAction::FourSlots);
     controller.sync_mixer_mode(&engine, &ui);
@@ -122,12 +121,16 @@ fn features(t: &crate::library::Track, deck: Option<&DeckSnapshot>) -> PairFeatu
     let analysis = t.metadata.analysis.as_ref().filter(|a| !a.is_corrupt);
     let genre = t.metadata.genre.trim();
     PairFeatures {
-        bpm: deck.and_then(deck_bpm)
+        bpm: deck
+            .and_then(deck_bpm)
             .or_else(|| t.grid.map(|grid| grid.bpm()))
             .or_else(|| analysis.map(|a| f64::from(a.bpm)))
             .or_else(|| t.metadata.remote.as_ref()?.bpm.map(|b| b as f64)),
         key: t.effective_key().map(|k| k.to_string()),
-        energy: t.metadata.music_labels.energy()
+        energy: t
+            .metadata
+            .music_labels
+            .energy()
             .or_else(|| t.estimated_energy())
             .filter(|v| (1..=10).contains(v))
             .map(|v| f64::from(v - 1) / 9.),
@@ -176,7 +179,12 @@ impl AudioController {
         if routing.bypass {
             return Err("Disable crossfader bypass before using Automix.".into());
         }
-        if four && engine.extra_settings().iter().any(|channel| channel.strip.solo) {
+        if four
+            && engine
+                .extra_settings()
+                .iter()
+                .any(|channel| channel.strip.solo)
+        {
             return Err("Clear solo on C and D before using Automix.".into());
         }
         if ui.get_mixer_assign_a() != 0
@@ -254,7 +262,8 @@ impl AudioController {
     fn describe_mix_pair(&self, run: &Run, loaded: bool) -> Result<String, String> {
         let library = self.library.borrow();
         let lookup = |entry: &Item| {
-            library.track_by_id(entry.id)
+            library
+                .track_by_id(entry.id)
                 .filter(|t| t.available && t.path == entry.path)
                 .ok_or("Playlist track unavailable or changed")
         };
@@ -322,9 +331,7 @@ impl AudioController {
         if let Some(ui) = self.ui.upgrade() {
             let panel = ui.planning_dialog();
             panel.set_auto_ready(false);
-            panel.set_auto_status(
-                format!("{target:?} · {description} · …").into(),
-            );
+            panel.set_auto_status(format!("{target:?} · {description} · …").into());
         }
         Ok(())
     }
@@ -354,9 +361,8 @@ impl AudioController {
         run.next_version = self.engine.borrow().command_version(id);
         if let Some(ui) = self.ui.upgrade() {
             ui.planning_dialog().set_auto_ready(true);
-            ui.planning_dialog().set_auto_status(
-                format!("{id:?} · {} · {description}", native("Ready")).into(),
-            );
+            ui.planning_dialog()
+                .set_auto_status(format!("{id:?} · {} · {description}", native("Ready")).into());
         }
     }
     fn trigger_mix(&self) -> Result<(), String> {
@@ -446,9 +452,10 @@ impl AudioController {
                 self.tempo_match_target(target)?
             } else {
                 // Only tempo, never phase, can be inferred from a plain BPM estimate.
-                if [source, incoming].iter().any(|s| {
-                    s.grid.is_some_and(|grid| !grid.is_constant_tempo())
-                }) {
+                if [source, incoming]
+                    .iter()
+                    .any(|s| s.grid.is_some_and(|grid| !grid.is_constant_tempo()))
+                {
                     return Err("Tempo matching currently requires constant-tempo grids".into());
                 }
                 let (from, to) = deck_bpm(source).zip(deck_bpm(incoming)).ok_or_else(|| {

@@ -271,17 +271,23 @@ impl SmartPlaylists {
             .map_err(|_| "Playlist preferences unavailable".to_string())?
     }
 
-    pub(crate) fn preferences(&self,source:i32)->Result<std::collections::HashMap<i32,bool>,String>{
-        self.begin(|tx|Request::Preferences(source,tx))?
+    pub(crate) fn preferences(
+        &self,
+        source: i32,
+    ) -> Result<std::collections::HashMap<i32, bool>, String> {
+        self.begin(|tx| Request::Preferences(source, tx))?
             .recv_timeout(std::time::Duration::from_secs(3))
-            .map_err(|_|"Playlist preferences unavailable".to_string())?
+            .map_err(|_| "Playlist preferences unavailable".to_string())?
     }
     pub(crate) fn begin_feedback(&self, vote: Option<Vote>) -> Pending<(u64, u64)> {
         self.begin(|reply| Request::Feedback(vote, reply))
     }
 
     /// Load the library's Automix defaults or save the explicit selection.
-    pub(crate) fn begin_mix_preferences(&self, save: Option<MixPreferences>) -> Pending<MixPreferences> {
+    pub(crate) fn begin_mix_preferences(
+        &self,
+        save: Option<MixPreferences>,
+    ) -> Pending<MixPreferences> {
         self.begin(|reply| Request::MixPreferences(save, reply))
     }
 
@@ -314,8 +320,12 @@ impl SmartPlaylists {
 
     /// Optional evidence for a new preview. Only called on the planning worker.
     pub(crate) fn past_transitions(&self, entries: &[Entry]) -> history::History {
-        let tracks = entries.iter().map(|e| (e.track_id, e.path.clone())).collect();
-        self.begin(|reply| Request::History(tracks, reply)).ok()
+        let tracks = entries
+            .iter()
+            .map(|e| (e.track_id, e.path.clone()))
+            .collect();
+        self.begin(|reply| Request::History(tracks, reply))
+            .ok()
             .and_then(|rx| rx.recv_timeout(std::time::Duration::from_millis(500)).ok())
             .and_then(Result::ok)
             .unwrap_or_default()
@@ -338,13 +348,17 @@ impl Request {
             Self::MixVotes(ids, reply) => {
                 let _ = reply.send(feedback::mix_votes(&store.connection, &ids));
             }
-            Self::Preferences(source,reply)=>{
-                let result = store.connection.prepare("SELECT target_id,accepted FROM smart_playlist_feedback WHERE source_id=?")
-                    .and_then(|mut stmt|{
-                        let rows=stmt.query_map([source],|r|Ok((r.get(0)?,r.get(1)?)))?;
-                        rows.collect::<rusqlite::Result<std::collections::HashMap<i32,bool>>>()
+            Self::Preferences(source, reply) => {
+                let result = store
+                    .connection
+                    .prepare(
+                        "SELECT target_id,accepted FROM smart_playlist_feedback WHERE source_id=?",
+                    )
+                    .and_then(|mut stmt| {
+                        let rows = stmt.query_map([source], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                        rows.collect::<rusqlite::Result<std::collections::HashMap<i32, bool>>>()
                     });
-                let _=reply.send(result.map_err(|e|e.to_string()));
+                let _ = reply.send(result.map_err(|e| e.to_string()));
             }
             Self::Feedback(vote, reply) => {
                 let result = if let Some(vote) = vote {
@@ -499,7 +513,11 @@ fn read(db: &mut Connection, id: i64) -> StoreResult<Saved> {
     let (summary, draft) = snapshot(&tx, id)?;
     let history = history::load(&tx, id)?;
     tx.commit()?;
-    Ok(Saved { summary, draft, history })
+    Ok(Saved {
+        summary,
+        draft,
+        history,
+    })
 }
 
 /// Read the definition and saved order in the caller's catalog snapshot.
@@ -843,8 +861,15 @@ fn save_snapshot(
                     "INSERT INTO smart_playlist_entry_details
                      (playlist_id,position,artist,genre,musical_key,rating_percent,moods)
                      VALUES(?,?,?,?,?,?,?)",
-                    params![id, position as i64, details.artist, details.genre, entry.key,
-                        details.rating_percent, details.moods],
+                    params![
+                        id,
+                        position as i64,
+                        details.artist,
+                        details.genre,
+                        entry.key,
+                        details.rating_percent,
+                        details.moods
+                    ],
                 )?;
                 continue;
             }

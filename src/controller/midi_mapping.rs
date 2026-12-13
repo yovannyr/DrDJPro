@@ -151,7 +151,8 @@ impl State {
         p.set_connected(port.is_some_and(|p| p.feed.is_some()));
         p.set_output(port.is_some_and(|p| p.output));
         p.set_feedback_enabled(profile::feedback_enabled(
-            &self.name, self.catalog.settings.devices.get(&self.name),
+            &self.name,
+            self.catalog.settings.devices.get(&self.name),
         ));
         p.set_model(
             if port.is_some() {
@@ -248,8 +249,12 @@ impl State {
             let reset_queue = changed || input.bindings != bindings;
             input.edges.retain(|key, edge| {
                 // Discarded packets may include the release of an unchanged performance pad.
-                let keep = !changed && bindings.get(key) == input.bindings.get(key)
-                    && !(reset_queue && bindings.get(key).is_some_and(|b| b.target.performance_control()));
+                let keep = !changed
+                    && bindings.get(key) == input.bindings.get(key)
+                    && !(reset_queue
+                        && bindings
+                            .get(key)
+                            .is_some_and(|b| b.target.performance_control()));
                 if !keep && edge.on {
                     if let Some(b) = input.bindings.get(key) {
                         if dispatch::held_target(b.target) {
@@ -329,9 +334,9 @@ impl AudioController {
     }
     pub(crate) fn start_midi_mapping(&self, wake: crate::midi_wake::Wake) {
         let mut s = self.midi_mapping.borrow_mut();
-        match crate::library_store::default_path()
-            .and_then(|p| ports::Service::spawn(crate::library_store::side_path(&p, ".midi.json"), wake))
-        {
+        match crate::library_store::default_path().and_then(|p| {
+            ports::Service::spawn(crate::library_store::side_path(&p, ".midi.json"), wake)
+        }) {
             Ok(worker) => s.service = Some(worker),
             Err(err) => s.notice = err,
         }
@@ -446,14 +451,20 @@ impl AudioController {
                                     }
                                     let key = manual_key(&p).ok_or("Invalid MIDI mappings.")?;
                                     if s.rows().iter().any(|b| b.key == key) {
-                                        return Err("Already assigned. Select the existing row to edit it.".into());
+                                        return Err(
+                                            "Already assigned. Select the existing row to edit it."
+                                                .into(),
+                                        );
                                     }
                                     let binding = form(&p, key).ok_or("Invalid MIDI mappings.")?;
                                     s.edit(Some(key), Some(binding), None)?;
                                     s.row = Some(key);
                                 }
                                 6 => {
-                                    if s.pending.is_some() || !s.catalog.writable || s.name.is_empty() {
+                                    if s.pending.is_some()
+                                        || !s.catalog.writable
+                                        || s.name.is_empty()
+                                    {
                                         return Err("MIDI mapping storage unavailable.".into());
                                     }
                                     let mut next = s.catalog.settings.clone();
@@ -516,7 +527,9 @@ impl AudioController {
     }
 
     pub(crate) fn dispatch_midi_mapping(&self, wake: &crate::midi_wake::Wake) {
-        let Ok(mut s) = self.midi_mapping.try_borrow_mut() else { return };
+        let Ok(mut s) = self.midi_mapping.try_borrow_mut() else {
+            return;
+        };
         let Some(worker) = &s.service else { return };
         let next = worker.changed(s.catalog.rev);
         let Some(ui) = self.ui.upgrade() else { return };
@@ -597,8 +610,11 @@ impl AudioController {
                 }
                 if let Some(b) = input.bindings.get(&event.key) {
                     let mut event = event;
-                    if pioneer && b.target == profile::Target::Jog && b.mode == Mode::Relative
-                        && event.key.status >> 4 == 11 && (33..=35).contains(&event.key.number)
+                    if pioneer
+                        && b.target == profile::Target::Jog
+                        && b.mode == Mode::Relative
+                        && event.key.status >> 4 == 11
+                        && (33..=35).contains(&event.key.number)
                     {
                         // Pioneer uses 64 as the neutral point for wheel deltas.
                         event.value = (event.value + 64) & 127;

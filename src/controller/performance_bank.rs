@@ -49,7 +49,9 @@ impl AudioController {
             if let Some(c) = weak.upgrade() {
                 c.release_bank(deck);
                 if (2..4).contains(&deck) {
-                    c.engine.borrow().cancel_extra_loop_capture(deck as usize - 2);
+                    c.engine
+                        .borrow()
+                        .cancel_extra_loop_capture(deck as usize - 2);
                     c.publish_performance_pads();
                 }
             }
@@ -82,7 +84,13 @@ impl AudioController {
 
     fn release_bank(&self, deck: i32) {
         if let Some(Some(owner)) = self.performance.owners.get().get(deck as usize).copied() {
-            self.run_pad(deck, owner.mode, owner.slot as i32, false, owner.midi.then_some(127));
+            self.run_pad(
+                deck,
+                owner.mode,
+                owner.slot as i32,
+                false,
+                owner.midi.then_some(127),
+            );
         }
     }
 
@@ -93,7 +101,11 @@ impl AudioController {
         let Some(ui) = self.ui.upgrade() else { return };
         let index = deck as usize;
         let slot = slot as usize;
-        let owner = Held { mode, slot, midi: velocity.is_some() };
+        let owner = Held {
+            mode,
+            slot,
+            midi: velocity.is_some(),
+        };
         let mut owners = self.performance.owners.get();
         if !held {
             // A late NoteOff or pointer release must not cut off a newer gesture.
@@ -102,8 +114,10 @@ impl AudioController {
             }
             owners[index] = None;
             self.performance.owners.set(owners);
-        } else if ui.get_dialog_stack().row_count() != 0 || !ui.get_audio_enabled()
-            || self.pending_device_switch.borrow().is_some() || self.engine.borrow().output_failed()
+        } else if ui.get_dialog_stack().row_count() != 0
+            || !ui.get_audio_enabled()
+            || self.pending_device_switch.borrow().is_some()
+            || self.engine.borrow().output_failed()
             || (deck >= 2 && !ui.get_four_decks())
         {
             return;
@@ -131,7 +145,8 @@ impl AudioController {
         }
         // Do not republish waveforms or the full library on every pad edge.
         self.publish_performance_pads();
-        let message = if index >= 2 && mode == 3
+        let message = if index >= 2
+            && mode == 3
             && self.engine.borrow().pending_extra_loop(index - 2) == Some(slot)
         {
             "Loop In set. Press the same pad for Out or right-click to cancel."
@@ -164,7 +179,13 @@ impl AudioController {
         Ok(())
     }
 
-    fn performance_pad(&self, id: DeckId, mode: i32, slot: usize, held: bool) -> Result<(), String> {
+    fn performance_pad(
+        &self,
+        id: DeckId,
+        mode: i32,
+        slot: usize,
+        held: bool,
+    ) -> Result<(), String> {
         if held && !self.can_control_deck(id) {
             return Err("Finish loading the deck first".into());
         }
@@ -177,7 +198,8 @@ impl AudioController {
                         DeckId::B => (ui.get_right_auto_loop_snap(), ui.get_right_quantize_step()),
                     };
                     (enabled && ui.get_quantize_enabled())
-                        .then(|| crate::beatgrid::QuantizeStep::try_from(step)).transpose()?
+                        .then(|| crate::beatgrid::QuantizeStep::try_from(step))
+                        .transpose()?
                 } else {
                     None
                 };
@@ -188,7 +210,9 @@ impl AudioController {
             0 => self.change_hot_cue(id, slot as i32, false),
             1 => {
                 let ui = self.ui.upgrade().ok_or("Window closed")?;
-                let snap = if ui.get_quantize_enabled() && ui.global::<crate::TempoSync>().get_snap_jumps() {
+                let snap = if ui.get_quantize_enabled()
+                    && ui.global::<crate::TempoSync>().get_snap_jumps()
+                {
                     Some(crate::beatgrid::QuantizeStep::try_from(match id {
                         DeckId::A => ui.get_left_quantize_step(),
                         DeckId::B => ui.get_right_quantize_step(),
@@ -206,7 +230,8 @@ impl AudioController {
                     return self.saved_loop_at(id, 0, slot, "").map(|_| ());
                 };
                 let engine = self.engine.borrow();
-                if snapshot.loop_active && snapshot.loop_in == Some(saved.start())
+                if snapshot.loop_active
+                    && snapshot.loop_in == Some(saved.start())
                     && snapshot.loop_out == Some(saved.end())
                 {
                     return engine.exit_loop(id);
@@ -230,8 +255,14 @@ impl AudioController {
             let (token, region) = engine.extra_pad_state(i);
             let path = engine.mixer_track_identity(i + 2);
             let library = self.library.borrow();
-            let cues = path.as_deref().map(|p| library.hot_cues(p)).unwrap_or_default();
-            let loops = path.as_deref().map(|p| library.saved_loops(p)).unwrap_or_default();
+            let cues = path
+                .as_deref()
+                .map(|p| library.hot_cues(p))
+                .unwrap_or_default();
+            let loops = path
+                .as_deref()
+                .map(|p| library.saved_loops(p))
+                .unwrap_or_default();
             let pending = engine.pending_extra_loop(i).map_or(-1, |slot| {
                 if loops.slots()[slot].is_some() {
                     // The same title may have been edited on another deck.
@@ -241,9 +272,14 @@ impl AudioController {
                     slot as i32
                 }
             });
-            let active = region.and_then(|bounds| loops.slots().iter().position(|v|
-                v.as_ref().is_some_and(|v| (v.start(), v.end()) == bounds)
-            )).map_or(-1, |slot| slot as i32);
+            let active = region
+                .and_then(|bounds| {
+                    loops
+                        .slots()
+                        .iter()
+                        .position(|v| v.as_ref().is_some_and(|v| (v.start(), v.end()) == bounds))
+                })
+                .map_or(-1, |slot| slot as i32);
             if i == 0 {
                 ui.set_c_performance_token(token as i32);
                 ui.set_c_active_pad_loop(active);
@@ -254,23 +290,47 @@ impl AudioController {
                 ui.set_d_pending_pad_loop(pending);
             }
             let mut cache = self.performance.extra.borrow_mut();
-            if cache[i].as_ref().is_some_and(|(a, b)| a == &cues && b == &loops) {
+            if cache[i]
+                .as_ref()
+                .is_some_and(|(a, b)| a == &cues && b == &loops)
+            {
                 continue;
             }
-            let cue_rows = cues.slots().iter().map(|cue| {
-                let Some(cue) = cue else { return crate::HotCueRow::default() };
-                let rgb = cue.rgb();
-                crate::HotCueRow {
-                    occupied: true, valid: true, name: cue.name().into(),
-                    description: format!("{} · {:.3} s", cue.name(), cue.position().as_secs_f64()).into(),
-                    tint: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
-                    ..Default::default()
-                }
-            }).collect::<Vec<_>>();
-            let loop_rows = loops.slots().iter().map(|l| crate::SavedLoopRow {
-                occupied: l.is_some(),
-                description: l.as_ref().map_or("", |v| v.name()).into(),
-            }).collect::<Vec<_>>();
+            let cue_rows = cues
+                .slots()
+                .iter()
+                .map(|cue| {
+                    let Some(cue) = cue else {
+                        return crate::HotCueRow::default();
+                    };
+                    let rgb = cue.rgb();
+                    crate::HotCueRow {
+                        occupied: true,
+                        valid: true,
+                        name: cue.name().into(),
+                        description: format!(
+                            "{} · {:.3} s",
+                            cue.name(),
+                            cue.position().as_secs_f64()
+                        )
+                        .into(),
+                        tint: slint::Color::from_rgb_u8(
+                            (rgb >> 16) as u8,
+                            (rgb >> 8) as u8,
+                            rgb as u8,
+                        ),
+                        ..Default::default()
+                    }
+                })
+                .collect::<Vec<_>>();
+            let loop_rows = loops
+                .slots()
+                .iter()
+                .map(|l| crate::SavedLoopRow {
+                    occupied: l.is_some(),
+                    description: l.as_ref().map_or("", |v| v.name()).into(),
+                })
+                .collect::<Vec<_>>();
             if i == 0 {
                 ui.set_c_hot_cues(Rc::new(VecModel::from(cue_rows)).into());
                 ui.set_c_saved_loops(Rc::new(VecModel::from(loop_rows)).into());

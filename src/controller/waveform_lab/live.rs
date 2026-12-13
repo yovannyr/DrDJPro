@@ -25,7 +25,8 @@ impl Live {
             .spawn(move || {
                 let mut seen = None;
                 while let Ok((position, style)) = input.recv() {
-                    let Some((pcm, channels, rate, generation)) = source.spectrum_window(fft) else {
+                    let Some((pcm, channels, rate, generation)) = source.spectrum_window(fft)
+                    else {
                         // The producer may still be filling its first block.
                         continue;
                     };
@@ -42,7 +43,12 @@ impl Live {
             })
             .map_err(|e| e.to_string())?;
         tap.spectrum_enable(true);
-        Ok(Self { tap, requests, results, last: None })
+        Ok(Self {
+            tap,
+            requests,
+            results,
+            last: None,
+        })
     }
 
     pub fn uses(&self, tap: &Arc<ChannelMeter>) -> bool {
@@ -58,7 +64,9 @@ impl Live {
         match self.results.try_recv() {
             Ok(frame) => Some(frame),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("Waveform analysis unavailable.".into())),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err("Waveform analysis unavailable.".into()))
+            }
         }
     }
 }

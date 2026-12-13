@@ -222,7 +222,11 @@ impl AudioController {
                             [4, 8, 16][d.get_interval().clamp(0, 2) as usize]
                         };
                         let cuts = grid.remix_cuts(
-                            d.get_mode() != 0, step, source.rate, source.frames, remix::MAX_SLICES,
+                            d.get_mode() != 0,
+                            step,
+                            source.rate,
+                            source.frames,
+                            remix::MAX_SLICES,
                         )?;
                         let status = if phrases {
                             format!("No phrase markers. Used an approximate {step}-bar grid.")
@@ -255,7 +259,9 @@ impl AudioController {
                 state.generation = state.generation.wrapping_add(1);
             }
             8 | 19 => {
-                let fx = if action == 19 { Fx::default() } else {
+                let fx = if action == 19 {
+                    Fx::default()
+                } else {
                     Fx {
                         reverse: d.get_reverse(),
                         pitch: d.get_pitch().clamp(-12, 12) as i8,
@@ -266,7 +272,11 @@ impl AudioController {
                         bypass: d.get_bypass(),
                     }
                 };
-                performance::apply_fx(e, fx, (action == 8).then(|| d.get_gain().clamp(0, 200) as u16))?;
+                performance::apply_fx(
+                    e,
+                    fx,
+                    (action == 8).then(|| d.get_gain().clamp(0, 200) as u16),
+                )?;
                 if matches!(e.playback, Playback::Arrangement) {
                     engine.remix_stop();
                     e.position = None;
@@ -327,15 +337,24 @@ impl AudioController {
                 if existing + e.project.slices.len() > 16_384 {
                     return Err("Pattern limit reached.".into());
                 }
-                let created_at = e.project.patterns.iter().find(|p| p.name == name)
-                    .map(|p| p.created_at).filter(|v| *v > 0).unwrap_or_else(|| chrono::Utc::now().timestamp());
+                let created_at = e
+                    .project
+                    .patterns
+                    .iter()
+                    .find(|p| p.name == name)
+                    .map(|p| p.created_at)
+                    .filter(|v| *v > 0)
+                    .unwrap_or_else(|| chrono::Utc::now().timestamp());
                 let p = Pattern {
                     created_at,
                     description: d.get_description().trim().chars().take(256).collect(),
                     labels: e.project.labels.clone(),
                     repeat: d.get_repeat(),
                     mode: d.get_mode().clamp(0, 3) as u8,
-                    interval: d.get_interval().clamp(0, if d.get_mode() == 2 { 1 } else { 2 }) as u8,
+                    interval: d
+                        .get_interval()
+                        .clamp(0, if d.get_mode() == 2 { 1 } else { 2 })
+                        as u8,
                     name: name.clone(),
                     slices: e.project.slices.clone(),
                 };

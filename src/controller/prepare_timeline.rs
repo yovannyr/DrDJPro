@@ -19,7 +19,8 @@ fn overview(beats: &DetectedBeats, duration: u32) -> slint::Image {
         let x = (u64::from(marker.time_ms) * (WIDTH - 1) as u64 / u64::from(duration)) as usize;
         columns[x] = columns[x].max(marker.strength_percent);
     }
-    let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WIDTH as u32, HEIGHT as u32);
+    let mut buffer =
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WIDTH as u32, HEIGHT as u32);
     let pixels = buffer.make_mut_bytes();
     for (x, strength) in columns.into_iter().enumerate() {
         if strength == 0 {
@@ -42,11 +43,18 @@ impl Cache {
     pub(super) fn publish(&mut self, ui: &AppWindow, track: Option<&Track>, generation: u64) {
         let view = ui.global::<PrepareTimeline>();
         let identity = (generation, track.map_or(-1, |t| t.id));
-        let duration = track.and_then(|t| {
-            t.metadata.analysis.as_ref().and_then(|a| a.analyzed_ms)
-                .or_else(|| u32::try_from(t.metadata.duration_ms?).ok())
-        }).unwrap_or(0);
-        let beats = track.filter(|_| duration != 0).and_then(|t| t.metadata.beat_markers());
+        let duration = track
+            .and_then(|t| {
+                t.metadata
+                    .analysis
+                    .as_ref()
+                    .and_then(|a| a.analyzed_ms)
+                    .or_else(|| u32::try_from(t.metadata.duration_ms?).ok())
+            })
+            .unwrap_or(0);
+        let beats = track
+            .filter(|_| duration != 0)
+            .and_then(|t| t.metadata.beat_markers());
         let same = match (&beats, &self.beats) {
             (Some(a), Some(b)) => a.same_source(b),
             (None, None) => true,
@@ -60,7 +68,12 @@ impl Cache {
             view.set_track_id(identity.1);
             view.set_selected(-1);
             view.set_count(self.beats.as_ref().map_or(0, |b| b.len() as i32));
-            view.set_markers(self.beats.as_ref().map(|b| overview(b, duration)).unwrap_or_default());
+            view.set_markers(
+                self.beats
+                    .as_ref()
+                    .map(|b| overview(b, duration))
+                    .unwrap_or_default(),
+            );
         }
         let mut rows = Vec::new();
         if let Some(track) = track.filter(|_| duration > 0) {
@@ -87,13 +100,18 @@ impl Cache {
     }
 
     fn show(&mut self, ui: &AppWindow, track: &Track, index: usize) {
-        let Some(marker) = self.beats.as_ref().and_then(|b| b.marker(index)) else { return };
+        let Some(marker) = self.beats.as_ref().and_then(|b| b.marker(index)) else {
+            return;
+        };
         let view = ui.global::<PrepareTimeline>();
         let estimate = track.metadata.analysis.as_ref().and_then(|a| {
             let anchor = Duration::from_millis(u64::from(a.beat_anchor_ms?));
             crate::beatgrid::BeatGrid::new(f64::from(a.bpm), anchor).ok()
         });
-        let (bar, beat) = track.grid.as_ref().or(estimate.as_ref())
+        let (bar, beat) = track
+            .grid
+            .as_ref()
+            .or(estimate.as_ref())
             .map(|grid| detected_beats::bar_position(grid, marker.time_ms))
             .unwrap_or_default();
         self.selected = Some(index);
@@ -115,18 +133,25 @@ impl AudioController {
             let Some(c) = weak.upgrade() else { return };
             let Some(ui) = c.ui.upgrade() else { return };
             let library = c.library.borrow();
-            let Some(track) = library.track_by_id(id) else { return };
+            let Some(track) = library.track_by_id(id) else {
+                return;
+            };
             let mut cache = c.prepare_timeline.borrow_mut();
             if cache.identity != (c.library_generation.get(), id)
-                || library.selected_id() != id || ui.get_library_tab() != 4
+                || library.selected_id() != id
+                || ui.get_library_tab() != 4
                 || !position.is_finite()
             {
                 return;
             }
             let Some(beats) = &cache.beats else { return };
             let index = match step {
-                0 => beats.nearest_index((position.clamp(0., 1.) * cache.duration_ms as f32).round() as u32),
-                -1 => cache.selected.map_or_else(|| beats.len().checked_sub(1), |i| i.checked_sub(1)),
+                0 => beats.nearest_index(
+                    (position.clamp(0., 1.) * cache.duration_ms as f32).round() as u32,
+                ),
+                -1 => cache
+                    .selected
+                    .map_or_else(|| beats.len().checked_sub(1), |i| i.checked_sub(1)),
                 1 => Some(cache.selected.map_or(0, |i| i + 1)),
                 _ => None,
             };
@@ -137,7 +162,9 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         view.on_trim(move |id, slot| {
             let Some(c) = weak.upgrade() else { return };
-            let Ok(slot) = usize::try_from(slot) else { return };
+            let Ok(slot) = usize::try_from(slot) else {
+                return;
+            };
             if slot < crate::hot_cues::SLOT_COUNT
                 && c.prepare_timeline.borrow().identity == (c.library_generation.get(), id)
                 && c.library.borrow().selected_id() == id

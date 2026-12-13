@@ -1,4 +1,7 @@
-use super::{feedback::Lights, profile::{self, Binding, Key, Settings}};
+use super::{
+    feedback::Lights,
+    profile::{self, Binding, Key, Settings},
+};
 use crossbeam::queue::ArrayQueue;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -61,13 +64,20 @@ impl Native {
             return Ok(());
         }
         for binding in &self.bindings {
-            let Some(on) = lights.active(binding) else { continue };
+            let Some(on) = lights.active(binding) else {
+                continue;
+            };
             if self.led.and_then(|last| last.active(binding)) == Some(on) {
                 continue;
             }
             let key = binding.key;
-            let status = if self.party_mix && !on { key.status - 0x10 } else { key.status };
-            output.send(&[status, key.number, if on { 127 } else { 0 }])
+            let status = if self.party_mix && !on {
+                key.status - 0x10
+            } else {
+                key.status
+            };
+            output
+                .send(&[status, key.number, if on { 127 } else { 0 }])
                 .map_err(|e| e.to_string())?;
         }
         self.led = Some(lights);

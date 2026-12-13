@@ -17,13 +17,19 @@ enum Route {
 }
 
 fn timing(d: &Deck) -> Option<BeatGrid> {
-    d.last_live_grid.or_else(|| d.context.and_then(|ctx| ctx.3))
+    d.last_live_grid
+        .or_else(|| d.context.and_then(|ctx| ctx.3))
         .or_else(|| d.map.as_ref().map(|map| map.grid))
 }
 
 // Each type of sync learns from its own confirmed operations. Eight prior observations
 // keep one unusual transition from deciding the next set.
-fn choose_route(data: &GuideData, o: Options, decks: &[Deck; 2], best: Option<ranking::Suggestion>) -> Route {
+fn choose_route(
+    data: &GuideData,
+    o: Options,
+    decks: &[Deck; 2],
+    best: Option<ranking::Suggestion>,
+) -> Route {
     match o.mode {
         0 => return Route::Beat,
         1 => return Route::Bar,
@@ -34,9 +40,13 @@ fn choose_route(data: &GuideData, o: Options, decks: &[Deck; 2], best: Option<ra
         let (yes, n) = data.outcomes.get(key).copied().unwrap_or_default();
         (prior * 8. + yes as f32) / (8. + n as f32)
     };
-    let bar_ok = decks.iter().all(|d| timing(d).is_some_and(|grid| {
-        grid.beats_per_bar() == 4 && grid.meter_denominator() == 4 && grid.meter_changes().is_empty()
-    }));
+    let bar_ok = decks.iter().all(|d| {
+        timing(d).is_some_and(|grid| {
+            grid.beats_per_bar() == 4
+                && grid.meter_denominator() == 4
+                && grid.meter_changes().is_empty()
+        })
+    });
     let mut route = Route::Beat;
     let mut score = utility("Beat", 0.53);
     if bar_ok {
@@ -135,7 +145,12 @@ fn send(
         .phrase_guide(action)
 }
 fn signature(state: &State, source: i32, o: Options) -> Selection {
-    (source, o, std::array::from_fn(|i| state.decks[i].context), std::array::from_fn(|i| state.decks[i].epoch))
+    (
+        source,
+        o,
+        std::array::from_fn(|i| state.decks[i].context),
+        std::array::from_fn(|i| state.decks[i].epoch),
+    )
 }
 fn key_score(s: Option<f32>, tr: &dyn Fn(&str) -> String) -> String {
     s.map(|x| format!("{:.0}%", x * 100.))
@@ -147,7 +162,12 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         panel.on_stop_following(move || {
             let Some(c) = weak.upgrade() else { return };
-            if !c.sync_session.borrow().as_ref().is_some_and(|s| s.guide_estimates.is_some()) {
+            if !c
+                .sync_session
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.guide_estimates.is_some())
+            {
                 return;
             }
             let result = c.disable_sync();
@@ -214,8 +234,10 @@ impl AudioController {
         self.section_ready(DeckId::A)?;
         self.section_ready(DeckId::B)?;
         let grids = [
-            timing(&s.decks[0]).ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?,
-            timing(&s.decks[1]).ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?,
+            timing(&s.decks[0])
+                .ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?,
+            timing(&s.decks[1])
+                .ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?,
         ];
         let factor = self.match_target_with_grids(follower, Some(&grids))?;
         if self.keylock_requested(follower) && !self.keylock_active(follower) {
@@ -230,7 +252,10 @@ impl AudioController {
                 .as_deref()
                 .and_then(|path| lib.track_id_for_path(path));
             id.unwrap_or(0) != s.decks[i].context.map_or(0, |ctx| ctx.2)
-                || !decks[i].path.as_ref().zip(s.decks[i].last_path.as_ref())
+                || !decks[i]
+                    .path
+                    .as_ref()
+                    .zip(s.decks[i].last_path.as_ref())
                     .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
                 || s.decks[i].context.is_none_or(|ctx| {
                     ctx.0 != self.library_generation.get() || ctx.1 != lib.revision()
@@ -328,14 +353,22 @@ impl AudioController {
             last_good: engine.control_now(),
             alignment: v.alignment,
         };
-        if !session.grid_matches(0, a.grid) || !session.grid_matches(1, b.grid)
-            || !a.playing || !b.playing || a.loop_active || b.loop_active
+        if !session.grid_matches(0, a.grid)
+            || !session.grid_matches(1, b.grid)
+            || !a.playing
+            || !b.playing
+            || a.loop_active
+            || b.loop_active
         {
             return None;
         }
-        if v.ticket.is_some() && v.grids.iter().all(|grid| {
-            grid.beats_per_bar() == 4 && grid.meter_denominator() == 4 && grid.meter_changes().is_empty()
-        }) {
+        if v.ticket.is_some()
+            && v.grids.iter().all(|grid| {
+                grid.beats_per_bar() == 4
+                    && grid.meter_denominator() == 4
+                    && grid.meter_changes().is_empty()
+            })
+        {
             session.alignment = Alignment::Bar4;
         }
         *self.sync_session.borrow_mut() = Some(session);
@@ -348,7 +381,11 @@ impl AudioController {
         let mut s = self.phrase_guide.borrow_mut();
         let open = s.open;
         let c = &mut s.controls;
-        let following = self.sync_session.borrow().as_ref().is_some_and(|s| s.guide_estimates.is_some());
+        let following = self
+            .sync_session
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.guide_estimates.is_some());
         if panel.get_following() != following {
             panel.set_following(following);
             if !following {
@@ -450,7 +487,9 @@ impl AudioController {
                     .filter(|(_, frame, _)| *frame > v.earliest_frame)
                     .map(|(beats, _, _)| {
                         let snap = engine.snapshot(v.follower);
-                        beats.abs() * 60. / (v.grids[Self::grid_index(v.follower)].bpm() * snap.effective_speed) <= 0.010
+                        beats.abs() * 60.
+                            / (v.grids[Self::grid_index(v.follower)].bpm() * snap.effective_speed)
+                            <= 0.010
                     })
             };
             if let Some(ok) = result {
@@ -492,8 +531,12 @@ impl AudioController {
         let engine = self.engine.borrow();
         let snaps = [engine.snapshot(DeckId::A), engine.snapshot(DeckId::B)];
         let follower = if ix == 0 { DeckId::B } else { DeckId::A };
-        let grids = timing(&s.decks[0]).zip(timing(&s.decks[1])).map(|(a, b)| [a, b]);
-        let matched = grids.as_ref().and_then(|pair| self.match_target_with_grids(follower, Some(pair)).ok());
+        let grids = timing(&s.decks[0])
+            .zip(timing(&s.decks[1]))
+            .map(|(a, b)| [a, b]);
+        let matched = grids
+            .as_ref()
+            .and_then(|pair| self.match_target_with_grids(follower, Some(pair)).ok());
         let ranked = if o.mode >= 2 {
             ranking::rank(
                 &s.decks[ix],
@@ -501,7 +544,10 @@ impl AudioController {
                 snaps[ix].position.as_millis() as u64,
                 snaps[1 - ix].position.as_millis() as u64,
                 &data,
-                (snaps[ix].effective_speed, matched.unwrap_or(snaps[1 - ix].effective_speed)),
+                (
+                    snaps[ix].effective_speed,
+                    matched.unwrap_or(snaps[1 - ix].effective_speed),
+                ),
             )
         } else {
             ranking::Ranked::default()
@@ -555,11 +601,14 @@ impl AudioController {
                 tr("Blend smoothness"), 100. * h.smoothness)
         })).collect::<Vec<_>>();
         panel.set_suggestions(ModelRc::new(VecModel::from(suggestions)));
-        panel.set_route(match route {
-            Route::Phrase => "Phrase sync",
-            Route::Beat => "Beat sync",
-            Route::Bar => "Bar sync",
-        }.into());
+        panel.set_route(
+            match route {
+                Route::Phrase => "Phrase sync",
+                Route::Beat => "Beat sync",
+                Route::Bar => "Bar sync",
+            }
+            .into(),
+        );
         panel.set_can_apply(
             c.checking.is_none()
                 && c.outcome.is_none()

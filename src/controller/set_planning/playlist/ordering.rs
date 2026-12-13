@@ -33,19 +33,31 @@ pub(super) struct Order {
 }
 
 fn current(storage: &Storage) -> Option<&Draft> {
-    storage.draft.as_ref().or_else(|| storage.opened.as_ref().map(|saved| &saved.draft))
+    storage
+        .draft
+        .as_ref()
+        .or_else(|| storage.opened.as_ref().map(|saved| &saved.draft))
 }
 
 pub(super) fn features(library: &crate::library::Library, e: &Entry) -> PairFeatures {
     let legacy = track_details::legacy_track(library, e);
-    let genre = e.details.as_ref().map(|d| d.genre.as_str())
+    let genre = e
+        .details
+        .as_ref()
+        .map(|d| d.genre.as_str())
         .or(e.generated_genre.as_deref())
         .or_else(|| legacy.map(|track| track.metadata.genre.as_str()))
-        .map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     PairFeatures {
         bpm: (e.bpm.is_finite() && e.bpm > 0.).then_some(e.bpm),
         energy: e.energy.filter(|v| (0.0..=1.0).contains(v)).map(f64::from),
-        key: e.key.clone().or_else(|| legacy.and_then(|t| t.effective_key()).map(|k| k.to_string())),
+        key: e.key.clone().or_else(|| {
+            legacy
+                .and_then(|t| t.effective_key())
+                .map(|k| k.to_string())
+        }),
         genre,
     }
 }
@@ -70,14 +82,18 @@ fn plan(
                 continue;
             }
             let pair = compare_catalog_pair(a, b);
-            if pair.exceeds_tempo_limit || (options.auto_tempo && pair.bpm.is_none())
+            if pair.exceeds_tempo_limit
+                || (options.auto_tempo && pair.bpm.is_none())
                 || pair.key.is_some_and(|k| k < 0.8)
                 || (options.require_keys && pair.key.is_none())
             {
                 continue;
             }
             let Some(score) = pair.overall else { continue };
-            let known = [pair.bpm, pair.key, pair.energy, pair.genre].iter().flatten().count();
+            let known = [pair.bpm, pair.key, pair.energy, pair.genre]
+                .iter()
+                .flatten()
+                .count();
             // A single known field should not outrank a well-supported match.
             let evidence = score - 0.045 * (4 - known) as f64;
             for (from, to) in [(i, j), (j, i)] {
@@ -107,7 +123,10 @@ fn plan(
         let mut from = start;
         loop {
             let needed = if path.len() == 1 { fade } else { 2 * fade };
-            if entries[from].duration_ms.is_some_and(|ms| ms <= needed + 500) {
+            if entries[from]
+                .duration_ms
+                .is_some_and(|ms| ms <= needed + 500)
+            {
                 break;
             }
             let mut next = None;
@@ -116,7 +135,9 @@ fn plan(
                 if used[j] || entries[j].duration_ms.is_some_and(|ms| ms <= fade + 500) {
                     continue;
                 }
-                let Some(mut score) = scores[from * n + j] else { continue };
+                let Some(mut score) = scores[from * n + j] else {
+                    continue;
+                };
                 if let Some((a, b)) = last_energy.zip(features[j].energy) {
                     let delta = b - a;
                     match options.flow {
@@ -154,7 +175,11 @@ fn plan(
     }
     let mut slots: Vec<_> = entries.into_iter().map(Some).collect();
     let entries = best.into_iter().filter_map(|i| slots[i].take()).collect();
-    Ok(Order { entries, original_count: n, options })
+    Ok(Order {
+        entries,
+        original_count: n,
+        options,
+    })
 }
 
 impl AudioController {
@@ -165,32 +190,49 @@ impl AudioController {
             c.poll_set_planning();
             let mut state = c.set_planning.borrow_mut();
             let state = &mut *state;
-            let Some(session) = &state.session else { return };
+            let Some(session) = &state.session else {
+                return;
+            };
             let panel = session.view.planning_dialog();
             let storage = &mut state.stored_playlists;
-            if storage.busy() || c.auto_queue.borrow().is_some()
+            if storage.busy()
+                || c.auto_queue.borrow().is_some()
                 || session.generation != c.library_generation.get()
             {
                 return;
             }
-            let Some(draft) = current(storage) else { return };
+            let Some(draft) = current(storage) else {
+                return;
+            };
             if !(2..=200).contains(&draft.entries.len()) {
                 panel.set_playlist_storage_status(NO_PAIR.into());
                 return;
             }
             let library = c.library.borrow();
-            if draft.entries.iter().any(|e| library.track_by_id(e.track_id)
-                .is_none_or(|t| !t.available || t.path != e.path || e.live_track_id != Some(t.id)))
-            {
-                panel.set_playlist_storage_status("Remove unavailable tracks before saving the mix plan.".into());
+            if draft.entries.iter().any(|e| {
+                library.track_by_id(e.track_id).is_none_or(|t| {
+                    !t.available || t.path != e.path || e.live_track_id != Some(t.id)
+                })
+            }) {
+                panel.set_playlist_storage_status(
+                    "Remove unavailable tracks before saving the mix plan.".into(),
+                );
                 return;
             }
             let engine = c.engine.borrow();
-            let mut playing = [DeckId::A, DeckId::B].into_iter()
-                .map(|id| engine.snapshot(id)).filter(|deck| deck.playing);
-            let anchor = playing.next().filter(|_| playing.next().is_none()).and_then(|deck| {
-                draft.entries.iter().position(|e| Some(e.path.as_path()) == deck.path.as_deref())
-            });
+            let mut playing = [DeckId::A, DeckId::B]
+                .into_iter()
+                .map(|id| engine.snapshot(id))
+                .filter(|deck| deck.playing);
+            let anchor = playing
+                .next()
+                .filter(|_| playing.next().is_none())
+                .and_then(|deck| {
+                    draft
+                        .entries
+                        .iter()
+                        .position(|e| Some(e.path.as_path()) == deck.path.as_deref())
+                });
             let store = match c.playlist_store() {
                 Ok(store) => store,
                 Err(e) => {
@@ -213,9 +255,13 @@ impl AudioController {
 }
 
 pub(super) fn poll(
-    storage: &mut Storage, panel: &crate::PlanningDialog<'_>, library: &crate::library::Library,
+    storage: &mut Storage,
+    panel: &crate::PlanningDialog<'_>,
+    library: &crate::library::Library,
 ) {
-    let Some(result) = storage.order.poll() else { return };
+    let Some(result) = storage.order.poll() else {
+        return;
+    };
     let applied = result.and_then(|order| {
         if current(storage).is_none_or(|d| Options::read(panel, d) != order.options) {
             return Err("Settings changed. Plan Automix again.".to_string());

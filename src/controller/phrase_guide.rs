@@ -140,13 +140,18 @@ impl AudioController {
         snap: &DeckSnapshot,
     ) -> Vec<u64> {
         let library = self.library.borrow();
-        if let Some(analysis) = snap.path.as_deref()
+        if let Some(analysis) = snap
+            .path
+            .as_deref()
             .and_then(|path| library.track_id_for_path(path))
             .and_then(|id| library.track_by_id(id))
             .and_then(|track| track.metadata.analysis.as_ref())
             .filter(|analysis| !analysis.is_corrupt)
         {
-            let starts: Vec<_> = analysis.phrase_boundaries_ms.iter().copied()
+            let starts: Vec<_> = analysis
+                .phrase_boundaries_ms
+                .iter()
+                .copied()
                 .map(u64::from)
                 .filter(|&ms| ms > 0 && Duration::from_millis(ms) < snap.duration)
                 .collect();
@@ -158,7 +163,9 @@ impl AudioController {
         // Discard any map from a previous load, grid or analysis.
         self.refresh_phrase_guide(ui, id, snap);
         let state = self.phrase_guide.borrow();
-        state.decks[Self::grid_index(id)].map.as_ref()
+        state.decks[Self::grid_index(id)]
+            .map
+            .as_ref()
             .map(|map| map.phrases.iter().map(|p| p.start).collect())
             .unwrap_or_default()
     }
@@ -177,7 +184,8 @@ impl AudioController {
             _ => true,
         };
         let load_pcm = open && d.deferred_pcm;
-        if source_changed || load_pcm
+        if source_changed
+            || load_pcm
             || d.last_live_grid != snap.grid
             || d.context.is_none_or(|v| {
                 v.0 != self.library_generation.get() || v.1 != library.revision() || v.4 != duration
@@ -223,7 +231,8 @@ impl AudioController {
                 h.finish()
             });
             d.key = track.and_then(|t| t.effective_key());
-            let rebuild = source_changed || load_pcm
+            let rebuild = source_changed
+                || load_pcm
                 || d.evidence != evidence
                 || d.context.is_none_or(|v| {
                     (v.0, v.2, v.3, v.4) != (context.0, context.2, context.3, context.4)
@@ -238,7 +247,8 @@ impl AudioController {
                 d.last_live = None;
                 d.status = "Phrase analysis needs an analyzed waveform and a downbeat grid.".into();
                 let mut submitted = false;
-                if let (Some(a), Some(grid)) = (a.filter(|a| a.waveform_overview.len() >= 32), grid) {
+                if let (Some(a), Some(grid)) = (a.filter(|a| a.waveform_overview.len() >= 32), grid)
+                {
                     if let Some(ms) = a.analyzed_ms.map(u64::from).or_else(|| {
                         track.and_then(|t| {
                             t.metadata.duration_ms.filter(|_| t.metadata.duration_exact)
@@ -260,7 +270,9 @@ impl AudioController {
                 if !submitted && snap.path.is_some() && duration > 0 {
                     if !open {
                         d.deferred_pcm = true;
-                    } else if let Some((pcm, channels, rate)) = self.engine.borrow().waveform_source(id) {
+                    } else if let Some((pcm, channels, rate)) =
+                        self.engine.borrow().waveform_source(id)
+                    {
                         d.lane.submit(Box::new(move |cancel| {
                             analysis::analyze_loaded(pcm, channels, rate, duration, grid, cancel)
                         }));
@@ -318,8 +330,13 @@ impl AudioController {
                     } else {
                         String::new()
                     };
-                    let summary = format!("{}:{:02} · {:.2} BPM · {:.1} ms",
-                        duration / 60_000, duration / 1000 % 60, map.grid.bpm(), map.elapsed_ms);
+                    let summary = format!(
+                        "{}:{:02} · {:.2} BPM · {:.1} ms",
+                        duration / 60_000,
+                        duration / 1000 % 60,
+                        map.grid.bpm(),
+                        map.elapsed_ms
+                    );
                     if left {
                         panel.set_left_summary(summary.into());
                         panel.set_left_regions(regions);

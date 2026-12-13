@@ -84,7 +84,9 @@ pub(super) struct Plan {
 }
 impl Plan {
     pub fn moving(&self) -> bool {
-        self.sources.iter().any(|d| d.media.is_some() && d.rate > 0.)
+        self.sources
+            .iter()
+            .any(|d| d.media.is_some() && d.rate > 0.)
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -118,11 +120,15 @@ impl Plan {
             let timing = if let Some(media) = &s.media {
                 let last = (media.duration - 1. / media.fps.max(1.)).max(0.);
                 cmd.args([
-                    "-threads", "2", "-ss", &format!("{:.6}", s.position.clamp(0., last)),
+                    "-threads",
+                    "2",
+                    "-ss",
+                    &format!("{:.6}", s.position.clamp(0., last)),
                 ]);
                 video_media::local_input(&mut cmd, &media.path)?;
                 if s.rate <= 0. {
-                    "trim=end_frame=1,loop=loop=-1:size=1:start=0,settb=AVTB,setpts=N/(30*TB)".into()
+                    "trim=end_frame=1,loop=loop=-1:size=1:start=0,settb=AVTB,setpts=N/(30*TB)"
+                        .into()
                 } else {
                     format!(
                         "settb=AVTB,setpts=(PTS-STARTPTS)/{:.8},fps=30,tpad=stop_mode=clone:stop=-1",
@@ -145,8 +151,20 @@ impl Plan {
             cmd.args(["-frames:v", "1"]);
         }
         cmd.args([
-            "-filter_complex", &graph.join(";"), "-map", "[out]", "-an", "-sn", "-dn",
-            "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+            "-filter_complex",
+            &graph.join(";"),
+            "-map",
+            "[out]",
+            "-an",
+            "-sn",
+            "-dn",
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "pipe:1",
         ]);
         Ok(cmd)
     }

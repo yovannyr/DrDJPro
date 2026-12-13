@@ -44,7 +44,11 @@ fn edge(map: &Map, phrase: Phrase, outgoing: bool) -> Edge {
         &map.energies[start..(start + phrase.bars.min(4) as usize).min(map.energies.len())]
     };
     let (Some(&first), Some(&last)) = (bars.first(), bars.last()) else {
-        return Edge { adjacent: phrase.energy, average: phrase.energy, slope: 0. };
+        return Edge {
+            adjacent: phrase.energy,
+            average: phrase.energy,
+            slope: 0.,
+        };
     };
     Edge {
         adjacent: if outgoing { last } else { first },
@@ -90,7 +94,11 @@ pub(super) fn rank(
     };
     let o = data.options;
     let (reference_rate, matched_rate) = playback;
-    if !o.phrase || ![reference_rate, matched_rate].iter().all(|v| v.is_finite() && *v > 0.) {
+    if !o.phrase
+        || ![reference_rate, matched_rate]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.)
+    {
         return Ranked::default();
     }
     let key = source
@@ -108,7 +116,10 @@ pub(super) fn rank(
     if o.key && key.is_none_or(|k| k < floor(o.key_tol)) {
         return Ranked::default();
     }
-    let mut ranked = Ranked { hits: Vec::with_capacity(LIMIT + 1), energy_gap: false };
+    let mut ranked = Ranked {
+        hits: Vec::with_capacity(LIMIT + 1),
+        energy_gap: false,
+    };
     let remaining_ms = bm.duration.saturating_sub(bpos) as f64 / matched_rate;
     for &a in &am.phrases {
         let wait_ms = a.start.saturating_sub(apos) as f64 / reference_rate;
@@ -130,7 +141,9 @@ pub(super) fn rank(
             }
             let kind = match (a.kind, b.kind) {
                 (PhraseType::Custom, _) | (_, PhraseType::Custom) => 0.35,
-                (PhraseType::Intro, PhraseType::Outro) | (PhraseType::Outro, PhraseType::Intro) => 0.95,
+                (PhraseType::Intro, PhraseType::Outro) | (PhraseType::Outro, PhraseType::Intro) => {
+                    0.95
+                }
                 _ => a.kind.is_compatible_with(b.kind).score(),
             };
             let length = a.bars.min(b.bars) as f32 / a.bars.max(b.bars) as f32;

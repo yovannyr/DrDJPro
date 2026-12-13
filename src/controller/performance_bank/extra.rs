@@ -17,7 +17,13 @@ impl AudioController {
         let engine = self.engine.borrow();
         if !held && !clear {
             return if matches!(mode, 4 | 5) {
-                engine.extra_pad_action(index, PadAction::Release { slot, slice: mode == 5 })
+                engine.extra_pad_action(
+                    index,
+                    PadAction::Release {
+                        slot,
+                        slice: mode == 5,
+                    },
+                )
             } else {
                 Ok(())
             };
@@ -32,10 +38,16 @@ impl AudioController {
         if engine.output_failed() || self.pending_device_switch.borrow().is_some() {
             return Err("Audio output unavailable".into());
         }
-        if ui.get_extra_rows().row_data(index).is_some_and(|row| row.busy) {
+        if ui
+            .get_extra_rows()
+            .row_data(index)
+            .is_some_and(|row| row.busy)
+        {
             return Err("Track is loading".into());
         }
-        let path = engine.mixer_track_identity(index + 2).ok_or("Load a track first")?;
+        let path = engine
+            .mixer_track_identity(index + 2)
+            .ok_or("Load a track first")?;
         let mut inserted = false;
         match mode {
             0 => {
@@ -47,15 +59,22 @@ impl AudioController {
                     (None, true) => return Err("Cue slot is empty".into()),
                     (Some(_), true) => None,
                     (None, false) => {
-                        let (_, position, duration, _) = engine.extra_view(index).ok_or("Load a track first")?;
+                        let (_, position, duration, _) =
+                            engine.extra_view(index).ok_or("Load a track first")?;
                         if position >= duration {
-                            return Err("A cue needs a playable position before the end of the track".into());
+                            return Err(
+                                "A cue needs a playable position before the end of the track"
+                                    .into(),
+                            );
                         }
                         const COLORS: [u32; 8] = [
-                            0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x1abc9c, 0x3498db, 0x9b59b6, 0xe84393,
+                            0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x1abc9c, 0x3498db, 0x9b59b6,
+                            0xe84393,
                         ];
                         Some(crate::hot_cues::HotCue::new(
-                            position, format!("Cue {}", slot + 1), COLORS[slot],
+                            position,
+                            format!("Cue {}", slot + 1),
+                            COLORS[slot],
                         )?)
                     }
                 };
@@ -69,12 +88,15 @@ impl AudioController {
                     engine.cancel_extra_loop_capture(index);
                     let bounds = (entry.start(), entry.end());
                     if !clear || engine.extra_pad_state(index).1 == Some(bounds) {
-                        engine.extra_pad_action(index, PadAction::ToggleLoop(bounds.0, bounds.1))?;
+                        engine
+                            .extra_pad_action(index, PadAction::ToggleLoop(bounds.0, bounds.1))?;
                     }
                     if !clear {
                         return Ok(());
                     }
-                    self.library.borrow_mut().set_saved_loop(&path, slot, None)?;
+                    self.library
+                        .borrow_mut()
+                        .set_saved_loop(&path, slot, None)?;
                 } else if clear {
                     if engine.pending_extra_loop(index) != Some(slot) {
                         return Err("Saved loop slot is empty".into());
@@ -86,7 +108,9 @@ impl AudioController {
                         return Ok(());
                     };
                     let saved = crate::saved_loops::SavedLoop::new(
-                        start, end, format!("Loop {}", slot + 1),
+                        start,
+                        end,
+                        format!("Loop {}", slot + 1),
                     )?;
                     let mut library = self.library.borrow_mut();
                     inserted = library.insert([path.to_path_buf()]) > 0;
@@ -95,11 +119,22 @@ impl AudioController {
                 }
             }
             1 | 4 | 5 if !clear => {
-                let grid = self.library.borrow().grid(&path).ok_or("Set a beat grid first")?;
+                let grid = self
+                    .library
+                    .borrow()
+                    .grid(&path)
+                    .ok_or("Set a beat grid first")?;
                 let action = if mode == 1 {
-                    PadAction::Jump { grid: &grid, beats: [-32, -16, -8, -4, 4, 8, 16, 32][slot] }
+                    PadAction::Jump {
+                        grid: &grid,
+                        beats: [-32, -16, -8, -4, 4, 8, 16, 32][slot],
+                    }
                 } else {
-                    PadAction::Hold { grid: &grid, slot, slice: mode == 5 }
+                    PadAction::Hold {
+                        grid: &grid,
+                        slot,
+                        slice: mode == 5,
+                    }
                 };
                 return engine.extra_pad_action(index, action);
             }

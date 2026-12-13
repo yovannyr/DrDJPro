@@ -1,14 +1,14 @@
 //! SQLite catalog storage. The worker owns every database/file operation.
 mod chords;
+pub(crate) mod cloud_clock;
+pub(crate) mod cloud_settings;
+mod cloud_tracks;
 pub(crate) mod crate_order;
 mod cue_trim;
 mod gigs;
 pub(crate) mod hooks;
 mod local_keys;
 pub(crate) mod phrase_guide;
-pub(crate) mod cloud_settings;
-pub(crate) mod cloud_clock;
-mod cloud_tracks;
 pub(crate) mod portable;
 mod prepare_grid;
 mod prepare_tags;
@@ -411,11 +411,17 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
     catalog.validate().map_err(InspectError::Damaged)?;
     Ok(Some(catalog))
 }
-pub(crate) fn cloud_grid(db: &Connection, track: i32) -> Result<Option<crate::beatgrid::BeatGrid>, String> {
+pub(crate) fn cloud_grid(
+    db: &Connection,
+    track: i32,
+) -> Result<Option<crate::beatgrid::BeatGrid>, String> {
     let mut statement = db.prepare("SELECT track_id,bpm,anchor_ns,beats_per_bar,base_meter_denominator,meter_changes,tempo_changes,warp_markers,locked FROM track_grids WHERE track_id=?")
         .map_err(|e| e.to_string())?;
     let mut rows = statement.query([track]).map_err(|e| e.to_string())?;
-    rows.next().map_err(|e| e.to_string())?.map(read_grid_row).transpose()
+    rows.next()
+        .map_err(|e| e.to_string())?
+        .map(read_grid_row)
+        .transpose()
         .map_err(|_| "Cannot read the saved beat grid".into())
 }
 fn read_grid_row(row: &rusqlite::Row<'_>) -> Result<crate::beatgrid::BeatGrid, InspectError> {
@@ -2379,8 +2385,8 @@ impl Worker {
                     table_columns: store.read_table_columns(),
                     startup_audio: startup_selection(&store.connection),
                     fx_preferences: store.read_fx_preferences(),
-                    mixer:mixer_session::read(&store.connection),
-                    sampler_preferences:store.read_sampler(),
+                    mixer: mixer_session::read(&store.connection),
+                    sampler_preferences: store.read_sampler(),
                     deck_session,
                     library,
                     note,
@@ -2416,29 +2422,52 @@ impl Worker {
                         }
                     };
                     match command {
-                        Command::TrackGain(path,value,reply)=>{let _=reply.send(mixer_session::track_gain(&mut store,&path,value));}
-                        Command::SaveMixer(before,after,reply)=>{let _=reply.send(mixer_session::write(&mut store,before,after));}
-                        Command::Pattern(write)=>write.run(&mut store),
-                        Command::SaveSampler(prefs,reply)=>{
-                            let result=store.save_sampler(&prefs);
-                            if let Some(reply)=reply{let _=reply.send(result.clone());}
-                            let _=events_tx.send(Event::SamplerSaved(result.map(|()|Box::new(prefs))));
+                        Command::TrackGain(path, value, reply) => {
+                            let _ = reply.send(mixer_session::track_gain(&mut store, &path, value));
                         }
-                        Command::SaveStartupAudio(selection)=>{
-                            let result=(|| {
+                        Command::SaveMixer(before, after, reply) => {
+                            let _ = reply.send(mixer_session::write(&mut store, before, after));
+                        }
+                        Command::Pattern(write) => write.run(&mut store),
+                        Command::SaveSampler(prefs, reply) => {
+                            let result = store.save_sampler(&prefs);
+                            if let Some(reply) = reply {
+                                let _ = reply.send(result.clone());
+                            }
+                            let _ = events_tx
+                                .send(Event::SamplerSaved(result.map(|()| Box::new(prefs))));
+                        }
+                        Command::SaveStartupAudio(selection) => {
+                            let result = (|| {
                                 selection.validate()?;
-                                let raw=serde_json::to_string(&selection).map_err(|e|e.to_string())?;
-                                if raw.len()>4096 {return Err("Startup audio preferences exceed size limit".into());}
-                                let tx=store.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
-                                let app:i32=tx.pragma_query_value(None,"application_id",|r|r.get(0)).map_err(|e|e.to_string())?;
-                                let version:i32=tx.pragma_query_value(None,"user_version",|r|r.get(0)).map_err(|e|e.to_string())?;
-                                if app!=APPLICATION_ID || version!=SCHEMA_VERSION {return Err("Library schema changed; output selection not saved".into());}
+                                let raw =
+                                    serde_json::to_string(&selection).map_err(|e| e.to_string())?;
+                                if raw.len() > 4096 {
+                                    return Err(
+                                        "Startup audio preferences exceed size limit".into()
+                                    );
+                                }
+                                let tx = store
+                                    .connection
+                                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                                    .map_err(|e| e.to_string())?;
+                                let app: i32 = tx
+                                    .pragma_query_value(None, "application_id", |r| r.get(0))
+                                    .map_err(|e| e.to_string())?;
+                                let version: i32 = tx
+                                    .pragma_query_value(None, "user_version", |r| r.get(0))
+                                    .map_err(|e| e.to_string())?;
+                                if app != APPLICATION_ID || version != SCHEMA_VERSION {
+                                    return Err(
+                                        "Library schema changed; output selection not saved".into(),
+                                    );
+                                }
                                 cloud_clock::preference(&tx, "startup_audio_device_v1", &raw)?;
-                                tx.commit().map_err(|e|e.to_string())?;
-                                store.backup_pending=true;
+                                tx.commit().map_err(|e| e.to_string())?;
+                                store.backup_pending = true;
                                 Ok(selection)
                             })();
-                            let _=events_tx.send(Event::StartupAudioSaved(result));
+                            let _ = events_tx.send(Event::StartupAudioSaved(result));
                         }
                         Command::PrepareGrid(request) => {
                             let result = store.apply_prepare_grid(&request);
@@ -2457,17 +2486,49 @@ impl Worker {
                         Command::SmartPlaylist(request) => request.run(&mut store),
                         Command::PhraseGuide(request) => request.run(&mut store),
                         Command::PrepareTags(request) => request.run(&mut store),
-                        Command::MixRestore(archive, reply) => { let _ = reply.send(mix_restore::restore(&mut store, archive)); }
-                        Command::MixHeader(header, reply) => { let _ = reply.send(mix_history::save(&mut store, header)); }
-                        Command::MixRecording(id, path, reply) => { let _ = reply.send(mix_history::recording(&mut store, &id, &path)); }
-                        Command::MixLoads(id, after, transitions, reply) => { let _ = reply.send(mix_history::loads(&store, &id, after, transitions)); }
-                        Command::MixPage(query, before, reply) => { let _ = reply.send(mix_history::page(&store, &query, before)); }
-                        Command::MixTotals(year,reply) => { let _ = reply.send(mix_history::totals(&store,year)); }
-                        Command::MixReplay(id,reply) => { let _ = reply.send(mix_history::replay(&store,&id)); }
-                        Command::MixBreakdown(id,kind,offset,reply) => { let _ = reply.send(mix_history::breakdown(&store,&id,kind,offset)); }
-                        Command::MixDelete(id,root,query,reply) => { let _ = reply.send(mix_history::delete_session(&mut store,&id,root.as_deref(),&query)); }
-                        Command::MixLimit(limit, query, reply) => { let _ = reply.send(mix_history::set_limit(&mut store, limit, &query)); }
-                        Command::SaveDelta(delta, preferences, output, fx, deck_session, columns) => {
+                        Command::MixRestore(archive, reply) => {
+                            let _ = reply.send(mix_restore::restore(&mut store, archive));
+                        }
+                        Command::MixHeader(header, reply) => {
+                            let _ = reply.send(mix_history::save(&mut store, header));
+                        }
+                        Command::MixRecording(id, path, reply) => {
+                            let _ = reply.send(mix_history::recording(&mut store, &id, &path));
+                        }
+                        Command::MixLoads(id, after, transitions, reply) => {
+                            let _ = reply.send(mix_history::loads(&store, &id, after, transitions));
+                        }
+                        Command::MixPage(query, before, reply) => {
+                            let _ = reply.send(mix_history::page(&store, &query, before));
+                        }
+                        Command::MixTotals(year, reply) => {
+                            let _ = reply.send(mix_history::totals(&store, year));
+                        }
+                        Command::MixReplay(id, reply) => {
+                            let _ = reply.send(mix_history::replay(&store, &id));
+                        }
+                        Command::MixBreakdown(id, kind, offset, reply) => {
+                            let _ = reply.send(mix_history::breakdown(&store, &id, kind, offset));
+                        }
+                        Command::MixDelete(id, root, query, reply) => {
+                            let _ = reply.send(mix_history::delete_session(
+                                &mut store,
+                                &id,
+                                root.as_deref(),
+                                &query,
+                            ));
+                        }
+                        Command::MixLimit(limit, query, reply) => {
+                            let _ = reply.send(mix_history::set_limit(&mut store, limit, &query));
+                        }
+                        Command::SaveDelta(
+                            delta,
+                            preferences,
+                            output,
+                            fx,
+                            deck_session,
+                            columns,
+                        ) => {
                             let result = store.save_session_state_with_columns(
                                 &delta,
                                 preferences,
@@ -2479,7 +2540,14 @@ impl Worker {
                             retry_wait = result.is_err();
                             let _ = events_tx.send(Event::Saved(result));
                         }
-                        Command::CloseDelta(delta, preferences, output, fx, deck_session, columns) => {
+                        Command::CloseDelta(
+                            delta,
+                            preferences,
+                            output,
+                            fx,
+                            deck_session,
+                            columns,
+                        ) => {
                             if delta.is_some()
                                 || preferences.is_some()
                                 || output.is_some()
@@ -2490,7 +2558,7 @@ impl Worker {
                                 let delta = delta.unwrap_or(crate::library::CatalogDelta {
                                     edit_times: Vec::new(),
                                     cloud_edit: None,
-                                    gigs:Default::default(),
+                                    gigs: Default::default(),
                                     prep_queue: None,
                                     revision: 0,
                                     tracks: vec![],
@@ -2898,10 +2966,15 @@ mod tests {
         drop(store);
 
         let (store, library, _) = Store::open(db.clone()).unwrap();
-        assert_eq!(library.track_by_id(1).unwrap().metadata.added_ms, Some(added));
+        assert_eq!(
+            library.track_by_id(1).unwrap().metadata.added_ms,
+            Some(added)
+        );
         store
             .connection
-            .execute_batch("ALTER TABLE track_metadata DROP COLUMN added_ms; PRAGMA user_version=47;")
+            .execute_batch(
+                "ALTER TABLE track_metadata DROP COLUMN added_ms; PRAGMA user_version=47;",
+            )
             .unwrap();
         drop(store);
         let (_store, library, _) = Store::open(db).unwrap();
@@ -2950,7 +3023,10 @@ mod tests {
         let upgraded = store.read_table_columns().unwrap();
         assert_eq!(upgraded.order.len(), crate::table_columns::COLUMN_COUNT);
         assert_eq!(upgraded.sort, None);
-        assert_eq!(upgraded.hidden, vec![3, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+        assert_eq!(
+            upgraded.hidden,
+            vec![3, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        );
         store
             .save_session_state_with_columns(
                 &Library::default().changes(),

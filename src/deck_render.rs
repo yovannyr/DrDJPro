@@ -232,18 +232,27 @@ impl RenderControl {
     }
 
     pub(crate) fn arm_beat_start(&self, frame: u64) -> bool {
-        let Some(launch) = self.launch.get() else { return false };
-        let Some(deadline) = frame.checked_add(2) else { return false };
+        let Some(launch) = self.launch.get() else {
+            return false;
+        };
+        let Some(deadline) = frame.checked_add(2) else {
+            return false;
+        };
         if self.output_enabled.load(Ordering::Acquire)
             || launch.clock.completed.load(Ordering::Acquire) >= frame
         {
             return false;
         }
-        launch.slot().compare_exchange(0, deadline, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        launch
+            .slot()
+            .compare_exchange(0, deadline, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
     }
 
     pub(crate) fn pending_beat_start(&self) -> bool {
-        self.launch.get().is_some_and(|l| l.slot().load(Ordering::Acquire) > 1)
+        self.launch
+            .get()
+            .is_some_and(|l| l.slot().load(Ordering::Acquire) > 1)
     }
 
     pub(crate) fn cancel_beat_start(&self) {
@@ -266,7 +275,9 @@ impl RenderControl {
         if self.output_enabled.load(Ordering::Acquire) {
             return true;
         }
-        let Some(launch) = self.launch.get() else { return false };
+        let Some(launch) = self.launch.get() else {
+            return false;
+        };
         let slot = launch.slot();
         let armed = slot.load(Ordering::Acquire);
         if armed < 2 {
@@ -277,7 +288,9 @@ impl RenderControl {
             return false;
         }
         let open = frame == armed - 2;
-        slot.compare_exchange(armed, u64::from(open), Ordering::AcqRel, Ordering::Acquire).is_ok() && open
+        slot.compare_exchange(armed, u64::from(open), Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            && open
     }
 
     // Single control-plane writer (the engine is !Send/!Sync). All payload fields are atomic.
@@ -312,7 +325,10 @@ impl RenderControl {
             seek.frame as u64 * u64::from(self.format.output_rate),
             Ordering::SeqCst,
         );
-        let serial = self.seek_serial.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let serial = self
+            .seek_serial
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
         self.pad_seek_serial.store(serial, Ordering::SeqCst);
         self.sequence.fetch_add(1, Ordering::SeqCst);
     }
@@ -326,7 +342,8 @@ impl RenderControl {
     pub(crate) fn active_pad_token(&self) -> usize {
         if self.pad_end.load(Ordering::SeqCst) == 0
             || self.stopped.load(Ordering::Acquire)
-            || self.current_units() >= self.format.frames as u128 * u128::from(self.format.output_rate)
+            || self.current_units()
+                >= self.format.frames as u128 * u128::from(self.format.output_rate)
         {
             return 0;
         }
@@ -702,7 +719,10 @@ impl RenderControl {
     }
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
-            && !self.launch.get().is_some_and(|l| l.slot().load(Ordering::Acquire) == 1)
+            && !self
+                .launch
+                .get()
+                .is_some_and(|l| l.slot().load(Ordering::Acquire) == 1)
     }
     pub fn frame(&self) -> usize {
         (self.current_units() / u128::from(self.format.output_rate)) as usize
@@ -854,8 +874,14 @@ impl DeckRenderer {
             stem_reader: crate::stem_control::Reader::new(rate),
             censor_serial: 0,
             reverse_phase: 0,
-            pad_phase: settings.pad.map_or(0, |r| r.start as u128 * u128::from(rate)),
-            pad_fade: if settings.pad.is_some() { (rate / 200).max(2) } else { 0 },
+            pad_phase: settings
+                .pad
+                .map_or(0, |r| r.start as u128 * u128::from(rate)),
+            pad_fade: if settings.pad.is_some() {
+                (rate / 200).max(2)
+            } else {
+                0
+            },
             pad_seek_fading: false,
             reverse_exhausted: false,
             scratch_serial: 0,
@@ -972,7 +998,9 @@ impl DeckRenderer {
             self.settings = settings;
         }
         let settings = self.settings;
-        if settings.pad != prior_pad || (settings.pad.is_some() && settings.pad_serial != prior_pad_serial) {
+        if settings.pad != prior_pad
+            || (settings.pad.is_some() && settings.pad_serial != prior_pad_serial)
+        {
             self.pad_phase = settings
                 .pad
                 .map_or(0, |r| r.start as u128 * u128::from(self.output_rate));
@@ -982,8 +1010,13 @@ impl DeckRenderer {
         }
         // Only a direct pad seek owns this ramp. A newer seek may have overtaken
         // the command before the audio thread observed its target.
-        if self.pad_seek_fading && (settings.seek_serial != prior_seek || settings.paused
-            || settings.scratch || settings.censor || settings.external || settings.region.is_some())
+        if self.pad_seek_fading
+            && (settings.seek_serial != prior_seek
+                || settings.paused
+                || settings.scratch
+                || settings.censor
+                || settings.external
+                || settings.region.is_some())
         {
             self.pad_fade = 0;
             self.pad_seek_fading = false;
@@ -1078,9 +1111,14 @@ impl DeckRenderer {
                 self.phase = u128::from(settings.seek_units);
             }
             if settings.seek_serial == settings.pad_seek_serial
-                && !prior_paused && !settings.paused && !settings.scratch
-                && !settings.external && !settings.censor && settings.pad.is_none()
-                && settings.region.is_none() && self.phase < self.end_units
+                && !prior_paused
+                && !settings.paused
+                && !settings.scratch
+                && !settings.external
+                && !settings.censor
+                && settings.pad.is_none()
+                && settings.region.is_none()
+                && self.phase < self.end_units
             {
                 self.pad_fade = self.external_fade_frames;
                 self.pad_seek_fading = true;

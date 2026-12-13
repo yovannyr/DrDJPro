@@ -13,23 +13,32 @@ impl Thumbnail {
         let file = std::fs::File::open(broadcast::logo_path(&path)?)
             .map_err(|_| "Cannot read the PNG logo.")?;
         let mut bytes = Vec::new();
-        file.take((4 << 20) + 1).read_to_end(&mut bytes).map_err(|_| "Cannot read the PNG logo.")?;
+        file.take((4 << 20) + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Cannot read the PNG logo.")?;
         if bytes.len() > 4 << 20 {
             return Err("Choose a local PNG logo under 4 MiB.".into());
         }
-        let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        let mut reader =
+            image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(128 << 20);
         reader.limits(limits);
         let image = reader.decode().map_err(|_| "Cannot read the PNG logo.")?;
-        Ok(Self { path, pixels: image.thumbnail(384, 240).into_rgba8() })
+        Ok(Self {
+            path,
+            pixels: image.thumbnail(384, 240).into_rgba8(),
+        })
     }
 
     pub(super) fn apply(self, d: &BroadcastDialog<'_>) {
         let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(
-            self.pixels.width(), self.pixels.height(),
+            self.pixels.width(),
+            self.pixels.height(),
         );
-        pixels.make_mut_bytes().copy_from_slice(self.pixels.as_raw());
+        pixels
+            .make_mut_bytes()
+            .copy_from_slice(self.pixels.as_raw());
         d.set_logo_image(slint::Image::from_rgba8(pixels));
         d.set_loaded_logo(self.path.as_str().into());
         d.set_logo(self.path.into());
@@ -38,7 +47,13 @@ impl Thumbnail {
 
 pub(super) fn layers(d: &BroadcastDialog<'_>) -> Result<[Placement; 5], String> {
     let model = d.get_layers();
-    let mut result = [Placement { x: 0, y: 0, size: 1, opacity: 100, visible: false }; 5];
+    let mut result = [Placement {
+        x: 0,
+        y: 0,
+        size: 1,
+        opacity: 100,
+        visible: false,
+    }; 5];
     for (i, p) in result.iter_mut().enumerate() {
         let row = model.row_data(i).ok_or("Wait for the broadcast profile.")?;
         *p = Placement {
@@ -58,16 +73,18 @@ pub(super) fn layers(d: &BroadcastDialog<'_>) -> Result<[Placement; 5], String> 
 pub(super) fn populate(d: &BroadcastDialog<'_>, config: &Config) {
     d.set_loaded_logo(Default::default());
     d.set_logo_image(Default::default());
-    let rows = (0..5).map(|i| {
-        let p = config.placement(i);
-        BroadcastLayer {
-            left_pct: p.x as i32,
-            top_pct: p.y as i32,
-            scale: p.size as i32,
-            alpha: p.opacity as i32,
-            shown: p.visible,
-        }
-    }).collect::<Vec<_>>();
+    let rows = (0..5)
+        .map(|i| {
+            let p = config.placement(i);
+            BroadcastLayer {
+                left_pct: p.x as i32,
+                top_pct: p.y as i32,
+                scale: p.size as i32,
+                alpha: p.opacity as i32,
+                shown: p.visible,
+            }
+        })
+        .collect::<Vec<_>>();
     d.set_layers(Rc::new(VecModel::from(rows)).into());
     select(d, 0);
 }
@@ -85,13 +102,16 @@ fn select(d: &BroadcastDialog<'_>, index: i32) {
 
 // Only explicit web links from the DJ's own overlay are interactive.
 fn links(text: &str) -> Vec<&str> {
-    text.split_whitespace().filter(|s| {
-        (s.starts_with("https://") || s.starts_with("http://"))
-            && !s.contains('\\')
-            && url::Url::parse(s).is_ok_and(|url| {
-                url.has_host() && url.username().is_empty() && url.password().is_none()
-            })
-    }).take(8).collect()
+    text.split_whitespace()
+        .filter(|s| {
+            (s.starts_with("https://") || s.starts_with("http://"))
+                && !s.contains('\\')
+                && url::Url::parse(s).is_ok_and(|url| {
+                    url.has_host() && url.username().is_empty() && url.password().is_none()
+                })
+        })
+        .take(8)
+        .collect()
 }
 
 pub(super) fn wire(controller: &Rc<AudioController>, ui: &AppWindow) {
@@ -109,13 +129,16 @@ pub(super) fn wire(controller: &Rc<AudioController>, ui: &AppWindow) {
         if d.get_busy() || d.get_active() || !(0..5).contains(&i) {
             return;
         }
-        d.get_layers().set_row_data(i as usize, BroadcastLayer {
-            left_pct: x.clamp(0, 95),
-            top_pct: y.clamp(0, 95),
-            scale: size.clamp(1, 12),
-            alpha: alpha.clamp(0, 100),
-            shown,
-        });
+        d.get_layers().set_row_data(
+            i as usize,
+            BroadcastLayer {
+                left_pct: x.clamp(0, 95),
+                top_pct: y.clamp(0, 95),
+                scale: size.clamp(1, 12),
+                alpha: alpha.clamp(0, 100),
+                shown,
+            },
+        );
         select(&d, i);
     });
     let weak = Rc::downgrade(controller);
@@ -127,7 +150,9 @@ pub(super) fn wire(controller: &Rc<AudioController>, ui: &AppWindow) {
             return;
         }
         let mut state = c.broadcasting.borrow_mut();
-        let Some(path) = state.profile.clone() else { return };
+        let Some(path) = state.profile.clone() else {
+            return;
+        };
         let result = layers(&d).and_then(|layers| {
             state.request(&d, move || {
                 catalog::save_layers(&path, layers)?;
@@ -150,8 +175,12 @@ pub(super) fn wire(controller: &Rc<AudioController>, ui: &AppWindow) {
         let current = d.get_logo().to_string();
         let result = c.broadcasting.borrow_mut().request(&d, move || {
             let path = if let Some(picker) = picker {
-                let Some(path) = picker.pick_file() else { return Ok(Reply::Logo(None)) };
-                path.into_os_string().into_string().map_err(|_| "Cannot read the PNG logo.")?
+                let Some(path) = picker.pick_file() else {
+                    return Ok(Reply::Logo(None));
+                };
+                path.into_os_string()
+                    .into_string()
+                    .map_err(|_| "Cannot read the PNG logo.")?
             } else {
                 current
             };
@@ -169,7 +198,9 @@ pub(super) fn wire(controller: &Rc<AudioController>, ui: &AppWindow) {
     d.on_open_link(move |link| {
         let Some(ui) = view.upgrade() else { return };
         let d = ui.global::<BroadcastDialog>();
-        if links(&d.get_social()).contains(&link.as_str()) && webbrowser::open(link.as_str()).is_err() {
+        if links(&d.get_social()).contains(&link.as_str())
+            && webbrowser::open(link.as_str()).is_err()
+        {
             d.set_status(tr("Could not open your browser").into());
         }
     });

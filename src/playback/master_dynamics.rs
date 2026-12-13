@@ -14,7 +14,10 @@ pub(crate) struct Extras {
 
 impl Default for Extras {
     fn default() -> Self {
-        Self { mono_bass_hz: 0., bands: [true; 3] }
+        Self {
+            mono_bass_hz: 0.,
+            bands: [true; 3],
+        }
     }
 }
 
@@ -100,53 +103,95 @@ pub(crate) const VENUES: [[f32; 32]; 6] = [
         [1., -14., 3., 15., 100., 5., 5., 100., 0.],
         [-0.5, -0.5, 100., 2.],
         [85., 1.5, 380., -0.8, 8200., 0.6, 8.],
-        [[-15., 5., 8., 180.], [-14., 2., 12., 200.], [-14., 2., 6., 160.]],
+        [
+            [-15., 5., 8., 180.],
+            [-14., 2., 12., 200.],
+            [-14., 2., 6., 160.],
+        ],
     ),
     // Festival: wider image, presence and high shelf.
     profile(
         [1., -15., 2.5, 20., 150., 6., 4., 120., 0.5],
         [-0.8, -0.8, 120., 2.],
         [90., 0.5, 2400., 1.2, 9000., 1.5, 10.],
-        [[-14., 2., 10., 250.], [-13., 1.5, 15., 220.], [-14., 2., 8., 180.]],
+        [
+            [-14., 2., 10., 250.],
+            [-13., 1.5, 15., 220.],
+            [-14., 2., 8., 180.],
+        ],
     ),
     // Radio: fast bus compression, narrower image and more limiting.
     profile(
         [1., -19., 4., 5., 100., 6., 5., 95., 0.],
         [-2., -1., 90., 4.],
         [100., -1.2, 1700., 1.5, 7500., 0.8, 4.],
-        [[-16., 3., 5., 150.], [-14., 2., 6., 120.], [-12., 2., 4., 100.]],
+        [
+            [-16., 3., 5., 150.],
+            [-14., 2., 6., 120.],
+            [-12., 2., 4., 100.],
+        ],
     ),
     // Streaming: spare peak headroom before subsequent encoding.
     profile(
         [1., -16., 2., 15., 150., 6., 2.5, 100., 0.],
         [-1.5, -1.5, 160., 2.],
         [100., 0., 1500., 0.4, 8000., 0.6, 3.],
-        [[-14., 1.5, 20., 300.], [-14., 1.5, 25., 260.], [-14., 1.8, 15., 240.]],
+        [
+            [-14., 1.5, 20., 300.],
+            [-14., 1.5, 25., 260.],
+            [-14., 1.8, 15., 240.],
+        ],
     ),
     // Lounge: gentle, slow compression and no additional band processing.
     profile(
         [1., -12., 1.5, 35., 250., 8., 0., 100., 0.],
         [-1., -1., 200., 1.],
         [120., 1., 800., -0.5, 7000., -0.6, 3.],
-        [[-16., 1.5, 30., 400.], [-15., 1.5, 35., 350.], [-14., 1.5, 25., 300.]],
+        [
+            [-16., 1.5, 30., 400.],
+            [-15., 1.5, 35., 350.],
+            [-14., 1.5, 25., 300.],
+        ],
     ),
     // Outdoor: center low frequencies and preserve midrange intelligibility.
     profile(
         [1., -15., 2.5, 20., 160., 6., 3., 92., 0.],
         [-1., -1., 140., 3.],
         [90., 1., 2200., 1.4, 8500., 0.5, 6.],
-        [[-15., 3., 8., 240.], [-14., 1.6, 12., 200.], [-14., 2., 8., 180.]],
+        [
+            [-15., 3., 8., 240.],
+            [-14., 1.6, 12., 200.],
+            [-14., 2., 8., 180.],
+        ],
     ),
 ];
 
 /// Companion controls in the same order as the six venue profiles.
 pub(crate) const VENUE_EXTRAS: [Extras; 6] = [
-    Extras { mono_bass_hz: 120., bands: [true, false, false] },
-    Extras { mono_bass_hz: 100., bands: [true; 3] },
-    Extras { mono_bass_hz: 150., bands: [true, true, false] },
-    Extras { mono_bass_hz: 90., bands: [false, true, true] },
-    Extras { mono_bass_hz: 0., bands: [false; 3] },
-    Extras { mono_bass_hz: 130., bands: [true, true, false] },
+    Extras {
+        mono_bass_hz: 120.,
+        bands: [true, false, false],
+    },
+    Extras {
+        mono_bass_hz: 100.,
+        bands: [true; 3],
+    },
+    Extras {
+        mono_bass_hz: 150.,
+        bands: [true, true, false],
+    },
+    Extras {
+        mono_bass_hz: 90.,
+        bands: [false, true, true],
+    },
+    Extras {
+        mono_bass_hz: 0.,
+        bands: [false; 3],
+    },
+    Extras {
+        mono_bass_hz: 130.,
+        bands: [true, true, false],
+    },
 ];
 pub(crate) const LIMITS: [(f32, f32); 32] = [
     (-120., 120.),
@@ -225,7 +270,8 @@ impl Controls {
         for (dst, v) in self.settings.iter().zip(values) {
             dst.store(v.to_bits(), Ordering::SeqCst);
         }
-        self.mono_bass_hz.store(extras.mono_bass_hz.to_bits(), Ordering::SeqCst);
+        self.mono_bass_hz
+            .store(extras.mono_bass_hz.to_bits(), Ordering::SeqCst);
         for (dst, enabled) in self.bands.iter().zip(extras.bands) {
             dst.store(enabled, Ordering::SeqCst);
         }

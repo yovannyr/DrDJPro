@@ -11,23 +11,33 @@ pub(super) fn catalog_grid(track: &crate::library::Track, input: &str) -> Result
     if let Some(reason) = track.grid.as_ref().and_then(TempoComparison::protection) {
         return Err(reason.into());
     }
-    let anchor = track.grid.map(BeatGrid::anchor)
+    let anchor = track
+        .grid
+        .map(BeatGrid::anchor)
         .or_else(|| {
-            track.metadata.analysis.as_ref()
+            track
+                .metadata
+                .analysis
+                .as_ref()
                 .filter(|a| !a.is_corrupt)
                 .and_then(|a| a.beat_anchor_ms)
                 .map(|ms| Duration::from_millis(u64::from(ms)))
         })
         .unwrap_or_default();
     let duration = Duration::from_millis(
-        track.metadata.duration_ms.unwrap_or(crate::track_metadata::MAX_DURATION_MS),
+        track
+            .metadata
+            .duration_ms
+            .unwrap_or(crate::track_metadata::MAX_DURATION_MS),
     );
     if anchor >= duration {
         return Err("The downbeat is outside the selected track".into());
     }
     let mut draft = crate::beatgrid::GridDraft::new(track.grid, 120.0, anchor, duration)?;
     draft.set_bpm(input)?;
-    draft.value().ok_or_else(|| "Enter a decimal BPM between 40 and 240".into())
+    draft
+        .value()
+        .ok_or_else(|| "Enter a decimal BPM between 40 and 240".into())
 }
 
 pub(super) struct Comparison {
@@ -226,7 +236,9 @@ impl AudioController {
     pub(super) fn wire_tempo_comparison(self: &Rc<Self>, ui: &AppWindow) {
         let weak = Rc::downgrade(self);
         ui.on_save_prepare_bpm(move |id, value| {
-            let Some(c) = weak.upgrade() else { return false };
+            let Some(c) = weak.upgrade() else {
+                return false;
+            };
             let result = c.save_prepare_bpm(id, value.as_str());
             let saved = result.is_ok();
             c.comparison_feedback(result);
@@ -473,7 +485,9 @@ impl AudioController {
             .as_ref()
             .ok_or("Library unavailable for saving")?
             .commit_prepare_grid(id, &path, original, candidate)?;
-        self.library.borrow_mut().reflect_saved(|lib| lib.set_grid(&path, Some(candidate)))?;
+        self.library
+            .borrow_mut()
+            .reflect_saved(|lib| lib.set_grid(&path, Some(candidate)))?;
         self.library_changed();
         self.schedule_metadata_sync(true, false);
         self.notify_prepare_row(id);

@@ -1,7 +1,9 @@
 //! Explicitly accepted application preferences are saved for the next launch.
 use super::{phrase_guide, portable::Sets, Command, Store, APPLICATION_ID, SCHEMA_VERSION};
 use crate::{
-    audio_devices::StartupSelection, delay_fx::FxPreferences, output_preferences::OutputRoutes,
+    audio_devices::StartupSelection,
+    delay_fx::FxPreferences,
+    output_preferences::OutputRoutes,
     sampler::{PadSettings, Preferences as SamplerPreferences, SLOT_COUNT},
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -83,7 +85,10 @@ impl Setting {
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        raw.as_deref().map(decode).transpose().map(Option::unwrap_or_default)
+        raw.as_deref()
+            .map(decode)
+            .transpose()
+            .map(Option::unwrap_or_default)
     }
 
     pub(crate) fn read(self, db: &Connection) -> Result<String, String> {
@@ -186,14 +191,20 @@ impl Write {
         if self.setting == Setting::Language {
             return crate::language::save_synced(&self.expected, &self.raw);
         }
-        let tx = store.connection
+        let tx = store
+            .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-        let app: i32 = tx.pragma_query_value(None, "application_id", |r| r.get(0))
+        let app: i32 = tx
+            .pragma_query_value(None, "application_id", |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))
+        let version: i32 = tx
+            .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if app != APPLICATION_ID || version != SCHEMA_VERSION || self.setting.read(&tx)? != self.expected {
+        if app != APPLICATION_ID
+            || version != SCHEMA_VERSION
+            || self.setting.read(&tx)? != self.expected
+        {
             return Err("Local preferences changed. Synchronize again.".into());
         }
         let value = self.setting.merged(&tx, &self.raw)?;
@@ -204,7 +215,8 @@ impl Write {
             "INSERT INTO library_meta(key,value) VALUES(?1,?2)
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [self.setting.key(), value.as_str()],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         store.backup_pending = true;
         Ok(())
@@ -220,12 +232,16 @@ impl Sets {
         raw: String,
     ) -> Result<(), String> {
         let (reply, result) = mpsc::channel();
-        self.0.try_send(Command::CloudSettings(Write {
-            setting,
-            expected,
-            raw,
-            reply,
-        })).map_err(|_| "Library busy. Try applying this setting again.".to_string())?;
-        result.recv().map_err(|_| "Library storage stopped".to_string())?
+        self.0
+            .try_send(Command::CloudSettings(Write {
+                setting,
+                expected,
+                raw,
+                reply,
+            }))
+            .map_err(|_| "Library busy. Try applying this setting again.".to_string())?;
+        result
+            .recv()
+            .map_err(|_| "Library storage stopped".to_string())?
     }
 }

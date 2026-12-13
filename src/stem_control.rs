@@ -216,8 +216,7 @@ impl EffectRamp {
 
     fn signal(&self, audio: &Audio, i: usize, p: f64) -> [f32; 2] {
         const DELAY: &[(f64, f32)] = &[(0.20, 0.5), (0.40, 0.2)];
-        const REVERB: &[(f64, f32)] =
-            &[(0.019, 0.27), (0.037, 0.18), (0.063, 0.14), (0.113, 0.08)];
+        const REVERB: &[(f64, f32)] = &[(0.019, 0.27), (0.037, 0.18), (0.063, 0.14), (0.113, 0.08)];
         let mut sample = audio.sample(p, i);
         for (wet, taps) in self.wet.into_iter().zip([DELAY, REVERB]) {
             if wet == 0. {

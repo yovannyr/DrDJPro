@@ -1,8 +1,8 @@
 use super::*;
 use crate::beatgrid::{BeatGrid, TempoComparison};
 use crate::track_metadata::EditableTags;
-use drdjpro_ui_spike::analysis::keys::CamelotKey;
 use crate::{DialogPage, PrepareTagsDialog};
+use drdjpro_ui_spike::analysis::keys::CamelotKey;
 
 pub(super) struct Session {
     generation: u64,
@@ -25,7 +25,8 @@ struct Pending {
 impl Session {
     fn apply(&self, c: &AudioController, edit: &Pending) -> Result<(), String> {
         let mut library = c.library.borrow_mut();
-        let track = library.track_by_id(self.id)
+        let track = library
+            .track_by_id(self.id)
             .filter(|t| t.path == self.path && self.generation == c.library_generation.get())
             .ok_or("Track changed. Reopen its metadata editor.")?;
         let labels = track.metadata.music_labels;
@@ -123,11 +124,23 @@ impl AudioController {
         // must never turn it into a manual confirmation on an unrelated edit.
         let key = track.metadata.music_labels.key();
         dialog.set_key(key.map(|k| k.to_string()).unwrap_or_default().into());
-        dialog.set_key_hint(track.detected_key()
-            .map_or_else(|| "8A / Am".into(), |(key, _)| key.to_string().into()));
-        dialog.set_bpm(track.grid.map(|grid| grid.bpm().to_string()).unwrap_or_default().into());
-        dialog.set_bpm_hint(track.catalog_bpm()
-            .map_or_else(|| "40–240".into(), |bpm| format!("{bpm:.2}").into()));
+        dialog.set_key_hint(
+            track
+                .detected_key()
+                .map_or_else(|| "8A / Am".into(), |(key, _)| key.to_string().into()),
+        );
+        dialog.set_bpm(
+            track
+                .grid
+                .map(|grid| grid.bpm().to_string())
+                .unwrap_or_default()
+                .into(),
+        );
+        dialog.set_bpm_hint(
+            track
+                .catalog_bpm()
+                .map_or_else(|| "40–240".into(), |bpm| format!("{bpm:.2}").into()),
+        );
         let protection = track.grid.as_ref().and_then(TempoComparison::protection);
         dialog.set_bpm_editable(track.available && protection.is_none());
         dialog.set_bpm_notice(if track.available {
@@ -135,7 +148,11 @@ impl AudioController {
         } else {
             "The selected library track is missing".into()
         });
-        dialog.set_original_stars(original.rating_percent.map_or(-1, |p| (i32::from(p) + 10) / 20));
+        dialog.set_original_stars(
+            original
+                .rating_percent
+                .map_or(-1, |p| (i32::from(p) + 10) / 20),
+        );
         dialog.set_rating_choice(0);
         dialog.set_rating_label(
             original
@@ -204,7 +221,12 @@ impl AudioController {
             return Err("Track changed. Reopen its metadata editor.".into());
         }
         let bpm = dialog.get_bpm();
-        let grid = if bpm.trim() == session.grid.map(|grid| grid.bpm().to_string()).unwrap_or_default() {
+        let grid = if bpm.trim()
+            == session
+                .grid
+                .map(|grid| grid.bpm().to_string())
+                .unwrap_or_default()
+        {
             None
         } else {
             if track.grid != session.grid || !track.available {
@@ -213,7 +235,8 @@ impl AudioController {
             let candidate = super::tempo_comparison::catalog_grid(track, bpm.as_str())?;
             (Some(candidate) != session.grid).then_some(candidate)
         };
-        let confirmation = crate::track_metadata::MusicLabels::parse(dialog.get_key().as_str(), "")?.key();
+        let confirmation =
+            crate::track_metadata::MusicLabels::parse(dialog.get_key().as_str(), "")?.key();
         let key = (confirmation != session.key).then_some(confirmation);
         if key.is_some() && track.metadata.music_labels.key() != session.key {
             return Err("Track changed. Reopen its metadata editor.".into());
@@ -229,10 +252,12 @@ impl AudioController {
                 &session.original,
                 &edited,
                 grid.map(|candidate| (session.grid, candidate)),
-                key.map(|value| (
-                    session.key.map(|k| k.to_string()),
-                    value.map(|k| k.to_string()),
-                )),
+                key.map(|value| {
+                    (
+                        session.key.map(|k| k.to_string()),
+                        value.map(|k| k.to_string()),
+                    )
+                }),
             )?
         };
         session.pending = Some(Pending {
@@ -258,28 +283,41 @@ impl AudioController {
     }
 
     pub(super) fn metadata_write_pending(&self) -> bool {
-        self.prepare_tags.borrow().as_ref().is_some_and(|s| s.pending.is_some())
+        self.prepare_tags
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.pending.is_some())
     }
 
     /// During shutdown the final library snapshot must include any just-committed
     /// override. Only the shutdown path waits on the existing storage worker.
     pub(super) fn finish_metadata_write(&self) -> Result<(), String> {
         let mut state = self.prepare_tags.borrow_mut();
-        let Some(session) = state.as_mut() else { return Ok(()) };
-        let Some(edit) = session.pending.take() else { return Ok(()) };
-        edit.reply.recv().map_err(|_| "Metadata storage worker stopped.")??;
+        let Some(session) = state.as_mut() else {
+            return Ok(());
+        };
+        let Some(edit) = session.pending.take() else {
+            return Ok(());
+        };
+        edit.reply
+            .recv()
+            .map_err(|_| "Metadata storage worker stopped.")??;
         session.apply(self, &edit)
     }
 
     pub(super) fn poll_prepare_tags(&self) {
         let mut state = self.prepare_tags.borrow_mut();
-        let Some(session) = state.as_mut() else { return };
+        let Some(session) = state.as_mut() else {
+            return;
+        };
         if session.generation != self.library_generation.get() || !self.storage_ready.get() {
             drop(state);
             self.close_prepare_tags();
             return;
         }
-        let Some(edit) = session.pending.as_ref() else { return };
+        let Some(edit) = session.pending.as_ref() else {
+            return;
+        };
         let result = match edit.reply.try_recv() {
             Ok(result) => result.and_then(|()| session.apply(self, edit)),
             Err(TryRecvError::Empty) => return,

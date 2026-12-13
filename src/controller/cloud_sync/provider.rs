@@ -128,7 +128,10 @@ impl Provider {
                 413 => "Upload too large. Reduce the selected content and try again.".into(),
                 408 | 429 | 500..=599 => {
                     self.issue.set(Some(NetworkIssue::Temporary));
-                    format!("Cloud temporarily unavailable (HTTP {}). Local changes are retained.", status.as_u16())
+                    format!(
+                        "Cloud temporarily unavailable (HTTP {}). Local changes are retained.",
+                        status.as_u16()
+                    )
                 }
                 code => format!("Cloud request failed (HTTP {code}). Local changes are retained."),
             });

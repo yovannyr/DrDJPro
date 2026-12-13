@@ -84,7 +84,8 @@ pub fn load(path: &Path, source: Identity, name: &str) -> Result<Option<Project>
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    data.map(|s| decode(s.ok_or(TOO_LARGE)?.as_bytes(), source)).transpose()
+    data.map(|s| decode(s.ok_or(TOO_LARGE)?.as_bytes(), source))
+        .transpose()
 }
 pub fn list(path: &Path, source: Identity) -> Result<Vec<(String, String)>, String> {
     let c = db(path)?;

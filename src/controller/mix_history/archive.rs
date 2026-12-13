@@ -29,7 +29,9 @@ impl AudioController {
             capture.restore.generation = c.library_generation.get();
             capture.restore.picker.submit(Box::new(move |cancel| {
                 cancel.check()?;
-                let Some(path) = picker.pick_file() else { return Ok(None) };
+                let Some(path) = picker.pick_file() else {
+                    return Ok(None);
+                };
                 cancel.check()?;
                 mix_restore::read(&path, cancel).map(Some)
             }));
@@ -43,8 +45,14 @@ impl AudioController {
             match result {
                 Ok(None) => ui.set_mix_export_busy(false),
                 Ok(Some(archive)) => {
-                    let queued = self.persistence.borrow().as_ref()
-                        .filter(|_| self.storage_ready.get() && restore.generation == self.library_generation.get())
+                    let queued = self
+                        .persistence
+                        .borrow()
+                        .as_ref()
+                        .filter(|_| {
+                            self.storage_ready.get()
+                                && restore.generation == self.library_generation.get()
+                        })
                         .ok_or_else(|| "Library is not ready".to_string())
                         .and_then(|worker| worker.restore_mix_archive(archive));
                     match queued {
@@ -75,7 +83,12 @@ impl AudioController {
             match result {
                 Err(error) => ui.set_status(error.into()),
                 Ok((added, unchanged)) => {
-                    ui.set_status(format!("Mix archive restored: {added} added, {unchanged} already present.").into());
+                    ui.set_status(
+                        format!(
+                            "Mix archive restored: {added} added, {unchanged} already present."
+                        )
+                        .into(),
+                    );
                     restore.reload = added > 0;
                 }
             }

@@ -39,22 +39,30 @@ impl Relay {
             tx,
         });
         let shared = signal.clone();
-        let worker = thread::Builder::new().name("midi-notify".into()).spawn(move || {
-            while rx.recv().is_ok() && !shared.stopping.load(Ordering::Acquire) {
-                let ready = shared.clone();
-                if ui.upgrade_in_event_loop(move |ui| {
-                    // Re-arm before draining: an arrival during dispatch schedules
-                    // the next bounded batch even if its port was already read.
-                    ready.pending.swap(false, Ordering::AcqRel);
-                    if !ready.stopping.load(Ordering::Acquire) {
-                        ui.invoke_drain_midi();
+        let worker = thread::Builder::new()
+            .name("midi-notify".into())
+            .spawn(move || {
+                while rx.recv().is_ok() && !shared.stopping.load(Ordering::Acquire) {
+                    let ready = shared.clone();
+                    if ui
+                        .upgrade_in_event_loop(move |ui| {
+                            // Re-arm before draining: an arrival during dispatch schedules
+                            // the next bounded batch even if its port was already read.
+                            ready.pending.swap(false, Ordering::AcqRel);
+                            if !ready.stopping.load(Ordering::Acquire) {
+                                ui.invoke_drain_midi();
+                            }
+                        })
+                        .is_err()
+                    {
+                        shared.pending.store(false, Ordering::Release);
                     }
-                }).is_err() {
-                    shared.pending.store(false, Ordering::Release);
                 }
-            }
-        })?;
-        Ok(Self { signal, worker: Some(worker) })
+            })?;
+        Ok(Self {
+            signal,
+            worker: Some(worker),
+        })
     }
 
     pub fn wake(&self) -> Wake {

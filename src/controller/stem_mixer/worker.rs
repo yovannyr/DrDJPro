@@ -104,7 +104,8 @@ impl Work {
         // for its content hash when no cache entry could possibly match.
         if self.op == 9 && matches!(cache_usage(), Ok((0, _))) {
             reply.usage = Some((0, 0));
-            reply.message = "No usable cached stems. Choose Prepare stems to extract this track.".into();
+            reply.message =
+                "No usable cached stems. Choose Prepare stems to extract this track.".into();
             return Ok(reply);
         }
         match self.op {

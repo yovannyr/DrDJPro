@@ -39,15 +39,19 @@ pub(super) fn get(service: Service, token: &str, url: Url) -> Result<Value, Stri
         .header(header::AUTHORIZATION, auth)
         .header(header::ACCEPT, accept)
         .send()
-        .map_err(|e| if e.is_timeout() {
-            "Catalog request timed out"
-        } else {
-            "Catalog unavailable. Check your network connection."
+        .map_err(|e| {
+            if e.is_timeout() {
+                "Catalog request timed out"
+            } else {
+                "Catalog unavailable. Check your network connection."
+            }
         })?;
     match response.status() {
         StatusCode::UNAUTHORIZED => return Err("unauthorized".into()),
         StatusCode::TOO_MANY_REQUESTS => {
-            let delay = response.headers().get(header::RETRY_AFTER)
+            let delay = response
+                .headers()
+                .get(header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<u64>().ok());
             return Err(match delay {
@@ -55,14 +59,22 @@ pub(super) fn get(service: Service, token: &str, url: Url) -> Result<Value, Stri
                 None => "Rate limit reached. Try again later.".into(),
             });
         }
-        StatusCode::FORBIDDEN => return Err("This account cannot access the requested catalog or playlist.".into()),
+        StatusCode::FORBIDDEN => {
+            return Err("This account cannot access the requested catalog or playlist.".into())
+        }
         StatusCode::NOT_FOUND => return Err("This catalog entry is unavailable.".into()),
-        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS => return Err("Unavailable in this region.".into()),
-        status if !status.is_success() => return Err(format!("Catalog request failed (HTTP {})", status.as_u16())),
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS => {
+            return Err("Unavailable in this region.".into())
+        }
+        status if !status.is_success() => {
+            return Err(format!("Catalog request failed (HTTP {})", status.as_u16()))
+        }
         _ => {}
     }
     let mut bytes = Vec::new();
-    response.take(MAX_BYTES + 1).read_to_end(&mut bytes)
+    response
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| "Catalog connection interrupted")?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("Catalog page exceeds 4 MiB".into());
@@ -71,8 +83,14 @@ pub(super) fn get(service: Service, token: &str, url: Url) -> Result<Value, Stri
 }
 
 fn field(row: &Value, key: &str) -> String {
-    row[key].as_str().unwrap_or_default().trim().chars()
-        .filter(|c| !c.is_control()).take(256).collect()
+    row[key]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(256)
+        .collect()
 }
 
 fn seconds(value: &Value) -> Option<f64> {
@@ -80,12 +98,18 @@ fn seconds(value: &Value) -> Option<f64> {
 }
 
 fn tempo(value: &Value) -> Option<f64> {
-    value.as_f64().or_else(|| value.as_str()?.parse().ok())
+    value
+        .as_f64()
+        .or_else(|| value.as_str()?.parse().ok())
         .filter(|v| *v > 0.0 && *v <= 1000.0)
 }
 
 fn artwork(raw: &Value, provider: Service) -> String {
-    let Some(mut url) = raw.as_str().filter(|s| s.len() <= 2048).and_then(|s| Url::parse(s).ok()) else {
+    let Some(mut url) = raw
+        .as_str()
+        .filter(|s| s.len() <= 2048)
+        .and_then(|s| Url::parse(s).ok())
+    else {
         return String::new();
     };
     let host = url.host_str().unwrap_or_default();
@@ -123,8 +147,14 @@ fn spotify_item(track: &Value) -> Option<Item> {
         _ if preview => "30 s preview on Spotify",
         _ => "Open on Spotify",
     };
-    let artists = track["artists"].as_array().into_iter().flatten().take(12)
-        .map(|artist| field(artist, "name")).collect::<Vec<_>>().join(", ");
+    let artists = track["artists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(12)
+        .map(|artist| field(artist, "name"))
+        .collect::<Vec<_>>()
+        .join(", ");
     Some(Item {
         url: format!("https://open.spotify.com/track/{id}"),
         id,
@@ -144,8 +174,11 @@ fn spotify_item(track: &Value) -> Option<Item> {
 
 fn sc_id(row: &Value, kind: &str) -> Option<String> {
     let prefix = format!("soundcloud:{kind}:");
-    let id = row["urn"].as_str().and_then(|urn| urn.strip_prefix(&prefix))
-        .and_then(|s| s.parse::<u64>().ok()).or_else(|| row["id"].as_u64())?;
+    let id = row["urn"]
+        .as_str()
+        .and_then(|urn| urn.strip_prefix(&prefix))
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| row["id"].as_u64())?;
     Some(format!("{prefix}{id}"))
 }
 
@@ -153,8 +186,10 @@ fn soundcloud_item(track: &Value) -> Option<Item> {
     let id = sc_id(track, "tracks")?;
     let mut url = Url::parse(track["permalink_url"].as_str()?).ok()?;
     // Private share links can contain a capability in a third path segment.
-    if !safe_origin(&url) || url.host_str() != Some("soundcloud.com")
-        || url.path().len() > 1024 || url.path().trim_matches('/').split('/').count() != 2
+    if !safe_origin(&url)
+        || url.host_str() != Some("soundcloud.com")
+        || url.path().len() > 1024
+        || url.path().trim_matches('/').split('/').count() != 2
     {
         return None;
     }
@@ -178,11 +213,19 @@ fn soundcloud_item(track: &Value) -> Option<Item> {
         id,
         url: url.into(),
         title: field(track, "title"),
-        artist: if artist.is_empty() { field(&track["user"], "username") } else { artist },
+        artist: if artist.is_empty() {
+            field(&track["user"], "username")
+        } else {
+            artist
+        },
         album: field(publisher, "album_title"),
         artwork: artwork(&track["artwork_url"], Service::SoundCloud),
         genre: field(track, "genre"),
-        key: if key.is_empty() { field(publisher, "key") } else { key },
+        key: if key.is_empty() {
+            field(publisher, "key")
+        } else {
+            key
+        },
         seconds: seconds(&track["duration"]),
         bpm: tempo(&track["bpm"]),
         preview,
@@ -220,7 +263,9 @@ fn spotify(token: &str, query: &Query, offset: usize) -> Result<Page, String> {
         if offset >= 1000 {
             return Ok(Page::default());
         }
-        url.query_pairs_mut().append_pair("type", "track").append_pair("q", term);
+        url.query_pairs_mut()
+            .append_pair("type", "track")
+            .append_pair("q", term);
     }
     if !matches!(query, Query::Account) {
         let limit = if search { 10.min(1000 - offset) } else { 40 };
@@ -238,16 +283,25 @@ fn spotify(token: &str, query: &Query, offset: usize) -> Result<Page, String> {
         return Ok(page);
     }
     let result = if search { &value["tracks"] } else { &value };
-    let rows = result["items"].as_array().ok_or("Malformed Spotify catalog page")?;
+    let rows = result["items"]
+        .as_array()
+        .ok_or("Malformed Spotify catalog page")?;
     for row in rows {
         if matches!(query, Query::Playlists) {
             let id = field(row, "id");
             if spotify_id(&id) {
-                page.playlists.push(Playlist { id, name: field(row, "name") });
+                page.playlists.push(Playlist {
+                    id,
+                    name: field(row, "name"),
+                });
             }
         } else {
             // Playlist items wrap tracks. Search results already contain tracks.
-            let track = if search { row } else { row.get("item").unwrap_or(&row["track"]) };
+            let track = if search {
+                row
+            } else {
+                row.get("item").unwrap_or(&row["track"])
+            };
             if let Some(item) = spotify_item(track) {
                 page.items.push(item);
             }
@@ -272,7 +326,8 @@ fn soundcloud(
         Query::Search(_) => "tracks".into(),
         Query::Playlists => "me/playlists".into(),
         Query::Tracks(urn) => {
-            urn.strip_prefix("soundcloud:playlists:").and_then(|n| n.parse::<u64>().ok())
+            urn.strip_prefix("soundcloud:playlists:")
+                .and_then(|n| n.parse::<u64>().ok())
                 .ok_or("Invalid SoundCloud playlist")?;
             format!("playlists/{urn}/tracks")
         }
@@ -281,15 +336,21 @@ fn soundcloud(
         .map_err(|_| "Invalid SoundCloud request")?;
     if !matches!(query, Query::Account) {
         let mut params = url.query_pairs_mut();
-        params.append_pair("linked_partitioning", "true").append_pair("limit", "40");
+        params
+            .append_pair("linked_partitioning", "true")
+            .append_pair("limit", "40");
         if let Some(cursor) = cursor {
             params.append_pair("cursor", cursor);
         } else if offset > 0 {
             params.append_pair("offset", &offset.to_string());
         }
         match query {
-            Query::Search(term) => { params.append_pair("q", term); }
-            Query::Playlists => { params.append_pair("show_tracks", "false"); }
+            Query::Search(term) => {
+                params.append_pair("q", term);
+            }
+            Query::Playlists => {
+                params.append_pair("show_tracks", "false");
+            }
             _ => {}
         }
     }
@@ -302,27 +363,45 @@ fn soundcloud(
         }
         return Ok(page);
     }
-    let rows = value.get("collection").unwrap_or(&value).as_array()
+    let rows = value
+        .get("collection")
+        .unwrap_or(&value)
+        .as_array()
         .ok_or("Malformed SoundCloud catalog page")?;
     if matches!(query, Query::Playlists) {
-        page.playlists = rows.iter().filter_map(|row| Some(Playlist {
-            id: sc_id(row, "playlists")?,
-            name: field(row, "title"),
-        })).collect();
+        page.playlists = rows
+            .iter()
+            .filter_map(|row| {
+                Some(Playlist {
+                    id: sc_id(row, "playlists")?,
+                    name: field(row, "title"),
+                })
+            })
+            .collect();
     } else {
         page.items = rows.iter().filter_map(soundcloud_item).collect();
     }
     // Rebuild every URL locally. Never follow provider links with credentials attached.
-    if let Some(next) = value["next_href"].as_str().and_then(|s| Url::parse(s).ok())
+    if let Some(next) = value["next_href"]
+        .as_str()
+        .and_then(|s| Url::parse(s).ok())
         .filter(|url| safe_origin(url) && url.host_str() == Some("api.soundcloud.com"))
     {
-        let candidate = next.query_pairs().find(|(k, _)| k == "cursor").map(|(_, v)| v.into_owned());
-        if let Some(c) = candidate.filter(|v| !v.is_empty() && v.len() <= 2048 && Some(v.as_str()) != cursor) {
+        let candidate = next
+            .query_pairs()
+            .find(|(k, _)| k == "cursor")
+            .map(|(_, v)| v.into_owned());
+        if let Some(c) =
+            candidate.filter(|v| !v.is_empty() && v.len() <= 2048 && Some(v.as_str()) != cursor)
+        {
             page.cursor = Some(c);
             page.next = offset.checked_add(rows.len().max(1));
         } else {
-            page.next = next.query_pairs().find(|(k, _)| k == "offset")
-                .and_then(|(_, v)| v.parse::<usize>().ok()).filter(|n| *n > offset);
+            page.next = next
+                .query_pairs()
+                .find(|(k, _)| k == "offset")
+                .and_then(|(_, v)| v.parse::<usize>().ok())
+                .filter(|n| *n > offset);
         }
     }
     Ok(page)

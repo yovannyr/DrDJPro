@@ -1,4 +1,5 @@
 use super::*;
+use crate::recording::preferences::Preferences;
 use crate::{
     recording::{
         catalog::{self, Entry},
@@ -6,7 +7,6 @@ use crate::{
     },
     DialogPage, RecordingDialog, RecordingRow,
 };
-use crate::recording::preferences::Preferences;
 use std::sync::atomic::Ordering;
 mod browser;
 
@@ -44,11 +44,18 @@ impl slint::Model for Rows {
         let row = self.entries.get(*self.order.get(index)?)?;
         let e = &row.entry;
         let date = chrono::DateTime::parse_from_rfc3339(&e.date)
-            .map(|date| date.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+            .map(|date| {
+                date.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
             .unwrap_or_else(|_| e.date.clone());
         let bpm = e.bpm.map(|n| format!("{n} BPM")).unwrap_or_default();
         let details = [e.artist.as_str(), &e.genre, &bpm, &e.comments]
-            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         Some(RecordingRow {
             id: row.token.as_str().into(),
             name: e.name.as_str().into(),
@@ -247,12 +254,20 @@ impl AudioController {
         let bpm = if bpm.trim().is_empty() {
             None
         } else {
-            Some(bpm.trim().parse::<u16>().ok().filter(|n| (1..=999).contains(n))
-                .ok_or("Enter recording BPM from 1 to 999 or leave it blank.")?)
+            Some(
+                bpm.trim()
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| (1..=999).contains(n))
+                    .ok_or("Enter recording BPM from 1 to 999 or leave it blank.")?,
+            )
         };
         let root = {
             let state = self.recorder.borrow();
-            state.destination.clone().filter(|_| state.pending.is_none())
+            state
+                .destination
+                .clone()
+                .filter(|_| state.pending.is_none())
                 .ok_or("Choose an available recording folder.")?
         };
         let opts = Options {
@@ -499,13 +514,27 @@ impl AudioController {
                 };
                 let entry = &row.entry;
                 let picker = (action == 1).then(|| {
-                    let safe: String = entry.name.chars().map(|ch| {
-                        if ch.is_control() || r#"<>:"/\|?*"#.contains(ch) { '_' } else { ch }
-                    }).take(48).collect();
-                    ui.file_dialog().set_file_name(format!("Mix-{safe}.{}", entry.format))
+                    let safe: String = entry
+                        .name
+                        .chars()
+                        .map(|ch| {
+                            if ch.is_control() || r#"<>:"/\|?*"#.contains(ch) {
+                                '_'
+                            } else {
+                                ch
+                            }
+                        })
+                        .take(48)
+                        .collect();
+                    ui.file_dialog()
+                        .set_file_name(format!("Mix-{safe}.{}", entry.format))
                 });
                 browser::Task::Manage {
-                    root: row.root.clone(), id: entry.id.clone(), action, name, picker,
+                    root: row.root.clone(),
+                    id: entry.id.clone(),
+                    action,
+                    name,
+                    picker,
                 }
             }
             Some((kind, _, _)) if s.live.is_none() && s.loaded => {
@@ -514,8 +543,11 @@ impl AudioController {
                     3 => browser::Task::Choose(ui.file_dialog()),
                     4 => browser::Task::ResetFolder,
                     5 => browser::Task::Defaults {
-                        format: d.get_format(), quality: d.get_quality(), source: d.get_source(),
-                        minutes: d.get_split_minutes(), split: d.get_split(),
+                        format: d.get_format(),
+                        quality: d.get_quality(),
+                        source: d.get_source(),
+                        minutes: d.get_split_minutes(),
+                        split: d.get_split(),
                         artist: d.get_artist().to_string(),
                     },
                     _ => return,

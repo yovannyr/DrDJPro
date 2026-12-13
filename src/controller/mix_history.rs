@@ -14,7 +14,9 @@ fn curve_image(points: &[(i64, f32)], duration_ms: i64) -> slint::Image {
     let pixels = buffer.make_mut_bytes();
     let mut last = None;
     for &(ms, value) in points {
-        let x = (ms.clamp(0, duration_ms.max(0)).saturating_mul((W - 1) as i64)
+        let x = (ms
+            .clamp(0, duration_ms.max(0))
+            .saturating_mul((W - 1) as i64)
             / duration_ms.max(1)) as usize;
         let y = ((1. - value.clamp(0., 1.)) * (H - 1) as f32).round() as usize;
         let (x0, y0) = last.unwrap_or((x, y));
@@ -39,7 +41,11 @@ fn transition_row(event: TransitionDetails) -> crate::MixTransitionRow {
         })
         .unwrap_or_default();
     let description = |i: usize| {
-        let mut fields = vec![["A", "B", "C", "D"].get(event.decks[i]).copied().unwrap_or("?").to_owned()];
+        let mut fields = vec![["A", "B", "C", "D"]
+            .get(event.decks[i])
+            .copied()
+            .unwrap_or("?")
+            .to_owned()];
         if !event.artists[i].is_empty() {
             fields.push(event.artists[i].clone());
         }
@@ -61,12 +67,18 @@ fn transition_row(event: TransitionDetails) -> crate::MixTransitionRow {
     let difference = event.tempo_delta;
     crate::MixTransitionRow {
         curve: curve_image(&event.curve, event.duration_ms),
-        fader: event.curve.last().map_or(-1, |(_, value)| (value * 100.).round() as i32),
+        fader: event
+            .curve
+            .last()
+            .map_or(-1, |(_, value)| (value * 100.).round() as i32),
         energy_from: event.energies[0].map_or(-1, i32::from),
         energy_to: event.energies[1].map_or(-1, i32::from),
         phrase: event.phrase_aligned.map_or(-1, i32::from),
         overload: event.overloaded.map_or(-1, i32::from),
-        balance: event.balance_db.map(|v| format!("{v:.1} dB").into()).unwrap_or_default(),
+        balance: event
+            .balance_db
+            .map(|v| format!("{v:.1} dB").into())
+            .unwrap_or_default(),
         heading: format!(
             "#{} · {} · {:.1} s",
             event.sequence,
@@ -362,7 +374,11 @@ impl Live {
                 }
                 if let Some(overlap) = self.overlap.as_mut() {
                     overlap.observe(&tracks, &measures);
-                    overlap.sample(now.duration_since(overlap.began).as_millis() as i64, fader, false);
+                    overlap.sample(
+                        now.duration_since(overlap.began).as_millis() as i64,
+                        fader,
+                        false,
+                    );
                 }
                 return;
             }
@@ -378,8 +394,12 @@ impl Live {
                 )
             }
             (Some(out), None) => {
-                let Some(mut overlap) = self.overlap.take() else { return };
-                let Some(evidence) = overlap.evidence[out] else { return };
+                let Some(mut overlap) = self.overlap.take() else {
+                    return;
+                };
+                let Some(evidence) = overlap.evidence[out] else {
+                    return;
+                };
                 let elapsed = now.duration_since(overlap.began).as_millis() as i64;
                 overlap.sample(elapsed, fader, true);
                 let moved = overlap.curve.windows(2).any(|p| p[0].1 != p[1].1);
@@ -477,15 +497,20 @@ impl Live {
             tracks[slot] = seq;
             if self.heard[slot] != seq {
                 self.heard[slot] = seq;
-                self.header.plays.push((seq, chrono::Utc::now().timestamp_millis()));
+                self.header
+                    .plays
+                    .push((seq, chrono::Utc::now().timestamp_millis()));
                 self.dirty = true;
             }
-            let phrase_edge = sample.bpm.filter(|_| !self.phrases[slot].is_empty()).map(|bpm| {
-                let tolerance_ms = (30000. / bpm) as u128;
-                self.phrases[slot].iter().any(|ms| {
-                    sample.position.as_millis().abs_diff(u128::from(*ms)) <= tolerance_ms
-                })
-            });
+            let phrase_edge = sample
+                .bpm
+                .filter(|_| !self.phrases[slot].is_empty())
+                .map(|bpm| {
+                    let tolerance_ms = (30000. / bpm) as u128;
+                    self.phrases[slot].iter().any(|ms| {
+                        sample.position.as_millis().abs_diff(u128::from(*ms)) <= tolerance_ms
+                    })
+                });
             measures[slot] = DeckMeasure {
                 bpm: sample.bpm,
                 key: self.keys[slot],
@@ -543,9 +568,9 @@ impl Capture {
     }
 
     fn active_mut(&mut self) -> Option<&mut Live> {
-        self.waiting.as_deref_mut().or_else(|| {
-            self.live.as_mut().filter(|s| s.header.ended_ms.is_none())
-        })
+        self.waiting
+            .as_deref_mut()
+            .or_else(|| self.live.as_mut().filter(|s| s.header.ended_ms.is_none()))
     }
 
     fn advance(&mut self) {
@@ -1721,8 +1746,16 @@ impl AudioController {
                     })
                     .collect::<Vec<_>>();
                 ui.set_mix_totals(crate::MixTotalsView {
-                    techniques: ModelRc::new(VecModel::from(t.techniques.map(|n| n.min(i64::from(i32::MAX)) as i32).to_vec())),
-                    quality_bands: ModelRc::new(VecModel::from(t.quality_bands.map(|n| n.min(i64::from(i32::MAX)) as i32).to_vec())),
+                    techniques: ModelRc::new(VecModel::from(
+                        t.techniques
+                            .map(|n| n.min(i64::from(i32::MAX)) as i32)
+                            .to_vec(),
+                    )),
+                    quality_bands: ModelRc::new(VecModel::from(
+                        t.quality_bands
+                            .map(|n| n.min(i64::from(i32::MAX)) as i32)
+                            .to_vec(),
+                    )),
                     ready: true,
                     year: t.year,
                     first_year: t.first_year,

@@ -22,12 +22,22 @@ struct SampleFile {
 }
 impl SampleFile {
     fn new(path: PathBuf) -> Self {
-        let search_name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-        Self { path, search_name, details: None, bytes: None }
+        let search_name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        Self {
+            path,
+            search_name,
+            details: None,
+            bytes: None,
+        }
     }
 
     fn category<'a>(&'a self, catalog: &'a catalog::Catalog) -> &'a str {
-        catalog.category(&self.path)
+        catalog
+            .category(&self.path)
             .or_else(|| self.details.as_ref().map(|d| d.category.as_str()))
             .unwrap_or_default()
     }
@@ -53,7 +63,8 @@ impl SampleFile {
             category: self.category(catalog).into(),
             favorite: catalog.favorite(&self.path),
             file_size: file_size(self.bytes),
-            from_genre: catalog.category(&self.path).is_none() && details.is_some_and(|d| d.from_genre),
+            from_genre: catalog.category(&self.path).is_none()
+                && details.is_some_and(|d| d.from_genre),
             pending: scanning && details.is_none(),
         }
     }
@@ -101,7 +112,9 @@ fn list_audio_files(dir: &Path, cancel: &Cancellation) -> Result<Vec<SampleFile>
 }
 
 pub(super) fn file_size(bytes: Option<u64>) -> slint::SharedString {
-    bytes.map(|n| format!("{} KiB", n.div_ceil(1024)).into()).unwrap_or_default()
+    bytes
+        .map(|n| format!("{} KiB", n.div_ceil(1024)).into())
+        .unwrap_or_default()
 }
 
 // Build one small alpha mask per load. Slint tints it using the current category.
@@ -144,8 +157,11 @@ impl Browser {
         self.folder_paths.clear();
         self.collection = FOLDER;
         self.manual_load = None;
-        self.catalog.reset(library.filter(|p| p.is_absolute())
-            .map(|p| crate::library_store::side_path(p, ".samples.sqlite3")));
+        self.catalog.reset(
+            library
+                .filter(|p| p.is_absolute())
+                .map(|p| crate::library_store::side_path(p, ".samples.sqlite3")),
+        );
     }
 
     fn show_collection(&mut self, kind: i32, c: &AudioController, ui: &AppWindow) {
@@ -172,12 +188,18 @@ impl Browser {
         ui.set_samp_preview_collection(kind);
         self.files = paths.into_iter().map(SampleFile::new).collect();
         let status = if self.files.is_empty() {
-            if kind == FOLDER { "Choose a folder to browse local samples." }
-            else { "No samples in this collection" }
+            if kind == FOLDER {
+                "Choose a folder to browse local samples."
+            } else {
+                "No samples in this collection"
+            }
         } else {
             self.details = metadata::Job::start(&self.files).ok();
-            if ui.get_samp_preview_route() { "Select a sample to audition on headphones." }
-            else { NO_ROUTE }
+            if ui.get_samp_preview_route() {
+                "Select a sample to audition on headphones."
+            } else {
+                NO_ROUTE
+            }
         };
         ui.set_samp_preview_status(status.into());
         self.filter("", c, ui);
@@ -187,7 +209,9 @@ impl Browser {
         if self.slot.is_none() || ui.get_samp_preview_busy() {
             return;
         }
-        let Some(file) = self.selected.and_then(|i| self.files.get(i)) else { return };
+        let Some(file) = self.selected.and_then(|i| self.files.get(i)) else {
+            return;
+        };
         let result = match value {
             Some(category) => self.catalog.set_category(&file.path, category),
             None => self.catalog.toggle(&file.path),
@@ -197,7 +221,9 @@ impl Browser {
             return;
         }
         if value.is_some() {
-            ui.set_samp_preview_override_category(self.catalog.category(&file.path).unwrap_or_default().into());
+            ui.set_samp_preview_override_category(
+                self.catalog.category(&file.path).unwrap_or_default().into(),
+            );
         } else if self.collection == FAVORITES {
             self.show_collection(FAVORITES, c, ui);
             return;
@@ -218,14 +244,23 @@ impl Browser {
         } else if self.slot.is_some() && !ui.get_samp_preview_busy() {
             if loading && self.catalog.ready() {
                 if let Some(file) = self.selected.and_then(|i| self.files.get(i)) {
-                    ui.set_samp_preview_override_category(self.catalog.category(&file.path).unwrap_or_default().into());
+                    ui.set_samp_preview_override_category(
+                        self.catalog.category(&file.path).unwrap_or_default().into(),
+                    );
                 }
                 self.filter(ui.get_samp_preview_query().as_str(), c, ui);
             }
             // Keep the list stable while the DJ auditions or edits a selected file.
-            if result.is_some() && self.collection == RECENT && self.selected.is_none()
-                && ui.get_samp_preview_query().is_empty() && ui.get_samp_preview_category().is_empty()
-                && self.files.iter().map(|f| &f.path).ne(self.catalog.recent().iter())
+            if result.is_some()
+                && self.collection == RECENT
+                && self.selected.is_none()
+                && ui.get_samp_preview_query().is_empty()
+                && ui.get_samp_preview_category().is_empty()
+                && self
+                    .files
+                    .iter()
+                    .map(|f| &f.path)
+                    .ne(self.catalog.recent().iter())
             {
                 self.show_collection(RECENT, c, ui);
             }
@@ -305,7 +340,10 @@ impl Browser {
                     file.bytes = bytes;
                     match self.visible.binary_search(&index) {
                         Ok(visible) => rows.set_row_data(visible, file.row(false, &self.catalog)),
-                        Err(at) if !category.is_empty() && file.matches(&query, &category, &self.catalog) => {
+                        Err(at)
+                            if !category.is_empty()
+                                && file.matches(&query, &category, &self.catalog) =>
+                        {
                             if let Some(model) = rows
                                 .as_any()
                                 .downcast_ref::<VecModel<crate::SampleBrowserRow>>()
@@ -352,7 +390,8 @@ impl Browser {
                     let status = match result {
                         Ok(Some(files)) => {
                             self.clear_folder(c, ui);
-                            self.folder_paths = files.iter().map(|file| file.path.clone()).collect();
+                            self.folder_paths =
+                                files.iter().map(|file| file.path.clone()).collect();
                             self.collection = FOLDER;
                             ui.set_samp_preview_collection(FOLDER);
                             self.details = if files.is_empty() {
@@ -420,7 +459,9 @@ impl AudioController {
         ui.on_save_sample_category(move |value| {
             let Some(c) = weak.upgrade() else { return };
             let Some(ui) = c.ui.upgrade() else { return };
-            c.sample_browser.borrow_mut().edit_selected(Some(value.as_str()), &c, &ui);
+            c.sample_browser
+                .borrow_mut()
+                .edit_selected(Some(value.as_str()), &c, &ui);
         });
         let weak = Rc::downgrade(self);
         ui.on_open_sample_browser(move |slot| {
@@ -543,7 +584,12 @@ impl AudioController {
         b.stop(self);
         b.selected = Some(i);
         ui.set_samp_preview_path(b.files[i].path.to_string_lossy().as_ref().into());
-        ui.set_samp_preview_override_category(b.catalog.category(&b.files[i].path).unwrap_or_default().into());
+        ui.set_samp_preview_override_category(
+            b.catalog
+                .category(&b.files[i].path)
+                .unwrap_or_default()
+                .into(),
+        );
         ui.set_samp_preview_index(index);
         b.wants_audio = self.engine.borrow().preview_route_available()
             && self.pending_device_switch.borrow().is_none();

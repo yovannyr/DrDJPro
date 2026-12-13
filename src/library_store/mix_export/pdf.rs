@@ -69,11 +69,14 @@ pub(super) fn write(
     let sec = duration / 1000;
     let mut lines = vec![
         (13., "Dr. DJ Pro".to_owned()),
-        (23., if include_personal {
-            name
-        } else {
-            label("Mixbericht", "Informe de mezcla", "Mix report").to_owned()
-        }),
+        (
+            23.,
+            if include_personal {
+                name
+            } else {
+                label("Mixbericht", "Informe de mezcla", "Mix report").to_owned()
+            },
+        ),
         (
             14.,
             format!(

@@ -27,9 +27,18 @@ impl Backend {
             let (value, stamp) = if setting == Setting::Language {
                 crate::language::saved_code_with_time()?
             } else {
-                (setting.read(&tx)?, cloud_clock::read(&tx, LocalDocument::Preference(setting.key()))?)
+                (
+                    setting.read(&tx)?,
+                    cloud_clock::read(&tx, LocalDocument::Preference(setting.key()))?,
+                )
             };
-            self.observe_document("settings", &digest(setting.key()), value, LocalSource::default(), stamp)?;
+            self.observe_document(
+                "settings",
+                &digest(setting.key()),
+                value,
+                LocalSource::default(),
+                stamp,
+            )?;
         }
         Ok(())
     }
@@ -53,12 +62,22 @@ impl Backend {
             }
             store.install_setting(setting, current, raw.to_owned())?;
         }
-        let changed = self.db.execute(
-            "UPDATE sync_queue SET incoming=NULL, fingerprint=?1
+        let changed = self
+            .db
+            .execute(
+                "UPDATE sync_queue SET incoming=NULL, fingerprint=?1
              WHERE scope=?2 AND account=?3 AND kind='settings' AND item=?4
                AND revision=?5 AND incoming=?6",
-            params![digest(raw), self.scope, self.account()?, item, revision, raw],
-        ).map_err(err)?;
+                params![
+                    digest(raw),
+                    self.scope,
+                    self.account()?,
+                    item,
+                    revision,
+                    raw
+                ],
+            )
+            .map_err(err)?;
         if changed != 1 {
             return Err("Preference saved. Synchronize again to refresh pending changes.".into());
         }
