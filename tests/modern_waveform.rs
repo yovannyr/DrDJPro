@@ -12,6 +12,10 @@ use std::rc::Rc;
 
 use drdjpro_ui_spike::*;
 
+#[path = "support/deck_scroll.rs"]
+mod deck_scroll;
+use deck_scroll::scroll_decks;
+
 // -- accessible-value geometry --
 
 #[test]
@@ -105,6 +109,7 @@ fn modern_detail_accessible_value_range_b_c_d() {
     assert!((val_b - 100.0).abs() < 0.01, "B max-value {} ~= 100", val_b);
 
     // C/D detail waveform elements exist in four-decks
+    scroll_decks(&ui, -410.);
     let c = ElementHandle::find_by_accessible_label(&ui, "Deck C detail waveform").next();
     let d = ElementHandle::find_by_accessible_label(&ui, "Deck D detail waveform").next();
     assert!(
@@ -324,6 +329,7 @@ fn modern_detail_waveforms_exist_for_all_four_decks() {
     // All four detail waveform sliders exist
     let a = ElementHandle::find_by_accessible_label(&ui, "Deck A detail waveform").next();
     let b = ElementHandle::find_by_accessible_label(&ui, "Deck B detail waveform").next();
+    scroll_decks(&ui, -410.);
     let c = ElementHandle::find_by_accessible_label(&ui, "Deck C detail waveform").next();
     let d = ElementHandle::find_by_accessible_label(&ui, "Deck D detail waveform").next();
 
@@ -333,10 +339,12 @@ fn modern_detail_waveforms_exist_for_all_four_decks() {
     assert!(d.is_some(), "Deck D detail waveform exists");
 
     // All are sliders
-    a.unwrap().accessible_role();
-    b.unwrap().accessible_role();
-    c.unwrap().accessible_role();
-    d.unwrap().accessible_role();
+    for waveform in [a, b, c, d].into_iter().flatten() {
+        assert_eq!(
+            waveform.accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Slider)
+        );
+    }
 }
 
 // -- accessible min/max match detail-range --

@@ -5,6 +5,10 @@ use std::{cell::Cell, rc::Rc};
 
 use drdjpro_ui_spike::*;
 
+#[path = "support/deck_scroll.rs"]
+mod deck_scroll;
+use deck_scroll::scroll_decks;
+
 fn click(ui: &impl i_slint_backend_testing::ElementRoot, label: &str) {
     let controls: Vec<_> = ElementHandle::find_by_accessible_label(ui, label)
         .filter(|item| {
@@ -13,21 +17,6 @@ fn click(ui: &impl i_slint_backend_testing::ElementRoot, label: &str) {
         .collect();
     assert_eq!(controls.len(), 1, "unique action: {label}");
     controls[0].invoke_accessible_default_action();
-}
-
-fn scroll_decks(ui: &AppWindow, delta_y: f32) {
-    let library = ElementHandle::find_by_accessible_label(ui, "Track library area")
-        .next()
-        .unwrap();
-    let top = library.absolute_position().y;
-    ui.window()
-        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
-            position: slint::LogicalPosition::new(12., top - 20.),
-            delta_x: 0.,
-            delta_y,
-        });
-    i_slint_backend_testing::testing_backend::mock_elapsed_time(50);
-    assert_eq!(library.absolute_position().y, top);
 }
 
 fn chord(
