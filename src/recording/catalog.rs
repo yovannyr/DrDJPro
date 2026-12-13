@@ -322,6 +322,10 @@ pub(crate) fn available(root: &Path) -> io::Result<u64> {
             return Err(io::Error::last_os_error());
         }
         let stat = unsafe { stat.assume_init() };
-        Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+        // statvfs field widths vary across Unix targets.
+        fn available_bytes(blocks: impl Into<u64>, fragment_size: impl Into<u64>) -> u64 {
+            blocks.into().saturating_mul(fragment_size.into())
+        }
+        Ok(available_bytes(stat.f_bavail, stat.f_frsize))
     }
 }

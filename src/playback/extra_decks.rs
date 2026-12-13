@@ -488,8 +488,8 @@ impl DualDeckEngine {
         }
         self.extra.mode.set(old.extra.mode.get());
         self.set_extra_settings(old.extra_settings());
-        for i in 0..2 {
-            if let Some(t) = old.extra.tracks[i].borrow().as_ref() {
+        for (i, track) in old.extra.tracks.iter().enumerate() {
+            if let Some(t) = track.borrow().as_ref() {
                 self.extra_install(i, t.pcm.clone(), t.render.position())?;
             }
         }

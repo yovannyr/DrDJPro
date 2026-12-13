@@ -324,6 +324,7 @@ impl State {
     }
 }
 impl AudioController {
+    #[cfg(any(target_os = "windows", test))]
     pub(super) fn release_mapped_midi(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let mut s = self.midi_mapping.borrow_mut();
