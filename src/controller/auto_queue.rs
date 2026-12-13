@@ -125,7 +125,7 @@ fn features(t: &crate::library::Track, deck: Option<&DeckSnapshot>) -> PairFeatu
             .and_then(deck_bpm)
             .or_else(|| t.grid.map(|grid| grid.bpm()))
             .or_else(|| analysis.map(|a| f64::from(a.bpm)))
-            .or_else(|| t.metadata.remote.as_ref()?.bpm.map(|b| b as f64)),
+            .or_else(|| t.metadata.remote.as_ref()?.bpm),
         key: t.effective_key().map(|k| k.to_string()),
         energy: t
             .metadata

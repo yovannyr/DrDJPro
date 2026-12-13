@@ -24,6 +24,9 @@ pub fn signal(record: Record, rate: u32, start: usize, seconds: f64, speed: f64)
         Record::SeratoSecondEditionA => (0x59017u32, 0x361e4u32),
         Record::SeratoSecondEditionB => (0x8f3c6, 0x4f0d8),
         Record::SeratoCd => (0xd8b40, 0x34d54),
+        Record::TraktorA | Record::TraktorB | Record::RekordboxA | Record::RekordboxB => {
+            panic!("The synthetic Serato fixture does not support {record:?}")
+        }
     };
     let mut cycle = 0;
     let mut pcm = Vec::new();

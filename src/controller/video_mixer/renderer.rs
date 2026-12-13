@@ -243,9 +243,8 @@ fn start(
         thread::Builder::new()
             .name("video-mixer-frames".into())
             .spawn(move || {
-                let mut pair = Vec::new();
+                let mut pair = vec![0; len * 2];
                 loop {
-                    pair.resize(len * 2, 0);
                     if out.read_exact(&mut pair).is_err() {
                         if let Ok(mut slot) = control.pending.lock() {
                             slot.failed = true;
@@ -257,6 +256,7 @@ fn start(
                         return;
                     };
                     pair = next;
+                    pair.resize(len * 2, 0);
                 }
             })
             .map_err(|e| e.to_string())?,

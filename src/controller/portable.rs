@@ -30,7 +30,7 @@ enum ResultView {
     Preview(Preview),
     Names(Vec<String>),
     Crate(Vec<Source>),
-    Grid(PathBuf, crate::beatgrid::BeatGrid),
+    Grid(PathBuf, Box<crate::beatgrid::BeatGrid>),
     Load(
         PathBuf,
         Vec<portable_set::Mark>,
@@ -417,7 +417,7 @@ impl AudioController {
                             .ok_or("This set entry has no beatgrid.")?;
                         return Ok(ResultView::Grid(
                             path,
-                            crate::beatgrid::BeatGrid::try_from(grid)?,
+                            Box::new(crate::beatgrid::BeatGrid::try_from(grid)?),
                         ));
                     }
                     Ok(ResultView::Load(
@@ -483,6 +483,7 @@ impl AudioController {
                     .set_status("Review each mapping before saving to the catalog.".into());
             }
             Ok(ResultView::Grid(path, grid)) => {
+                let grid = *grid;
                 let result = (|| {
                     let mut lib = self.library.borrow_mut();
                     let track = lib

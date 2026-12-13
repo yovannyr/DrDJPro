@@ -1847,7 +1847,7 @@ impl AudioController {
             return None;
         }
         let library = self.library.borrow();
-        let id = library.track_id_for_path(&path)?;
+        let id = library.track_id_for_path(path)?;
         library
             .crates()
             .entries

@@ -167,7 +167,6 @@ fn song(id: &str, track: &Value, index: &Index<'_>) -> Item {
         },
         preview,
         blocked,
-        ..Default::default()
     }
 }
 

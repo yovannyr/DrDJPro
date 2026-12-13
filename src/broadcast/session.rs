@@ -52,7 +52,7 @@ impl Job {
         self.message(Message::Send(s))
     }
     pub fn metadata(&self, c: Config) -> Result<(), String> {
-        self.message(Message::Metadata(c))
+        self.message(Message::Metadata(Box::new(c)))
     }
     fn message(&self, m: Message) -> Result<(), String> {
         self.link

@@ -125,7 +125,7 @@ impl Processor {
     pub(crate) fn process(&mut self, pcm: &mut [i16]) {
         let bypass = !self.calibration.automatic && self.trim == 1.0 && self.phase == 0.0;
         let slew = (200.0 / f64::from(self.rate)).min(1.0);
-        for pair in pcm.chunks_exact_mut(2) {
+        for pair in pcm.as_chunks_mut::<2>().0 {
             let left = f64::from(pair[0]);
             let right = f64::from(pair[1]);
             if !bypass {

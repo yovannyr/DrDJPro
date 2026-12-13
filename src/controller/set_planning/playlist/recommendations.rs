@@ -83,14 +83,18 @@ fn components(track: PlanningRef<'_>) -> drdjpro_ui_spike::PairFeatures {
     }
 }
 
+struct RankOptions {
+    same_genre: bool,
+    footer: bool,
+}
+
 fn rank(
     catalog: PlanningCatalog,
     source: i32,
     history: HashMap<i32, (u64, u32)>,
     cutoff: u64,
     preferences: HashMap<i32, bool>,
-    same_genre: bool,
-    footer: bool,
+    RankOptions { same_genre, footer }: RankOptions,
     cancel: &Cancellation,
 ) -> Result<Vec<Hit>, String> {
     let mut origin = None;
@@ -348,8 +352,7 @@ impl AudioController {
                     history,
                     cutoff,
                     preferences,
-                    same_genre,
-                    footer,
+                    RankOptions { same_genre, footer },
                     cancel,
                 )
             }));

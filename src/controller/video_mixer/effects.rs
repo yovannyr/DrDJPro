@@ -62,7 +62,7 @@ fn horizontal(src: &[u8], dst: &mut [u8], radius: usize) {
     let pixels = src.as_chunks::<3>().0;
     let mut sum = [0u32; 3];
     let mut next = 0;
-    for (x, pixel) in dst.chunks_exact_mut(3).enumerate() {
+    for (x, pixel) in dst.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         if x > radius {
             let old = pixels[x - radius - 1];
             for c in 0..3 {

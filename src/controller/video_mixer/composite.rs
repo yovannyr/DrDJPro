@@ -103,7 +103,7 @@ impl Mixer<'_> {
             let range = start * 3..start * 3 + dst.len();
             fade(&self.a[range.clone()], &self.b[range], dst, cross);
         } else {
-            for (i, dst) in dst.chunks_exact_mut(3).enumerate() {
+            for (i, dst) in dst.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 dst.copy_from_slice(&self.pixel(start + i, cross));
             }
         }
@@ -117,7 +117,7 @@ impl Mixer<'_> {
             let start = ((top + y) * w + left) * 3;
             let row = &mut out[start..start + width * 3];
             let src = y * self.height / height * w;
-            for (x, pixel) in row.chunks_exact_mut(3).enumerate() {
+            for (x, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 pixel.copy_from_slice(&self.pixel(src + x * w / width, cross));
             }
         }
@@ -174,7 +174,7 @@ impl Mixer<'_> {
                 let (left, top) = (origin(w), origin(h));
                 for (y, row) in out.chunks_exact_mut(w * 3).enumerate() {
                     let source = ((top + y * step) >> 16) * w;
-                    for (x, pixel) in row.chunks_exact_mut(3).enumerate() {
+                    for (x, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                         let old = self.pixel(source + ((left + x * step) >> 16), from);
                         let new = self.pixel(y * w + x, to);
                         for c in 0..3 {
@@ -184,7 +184,7 @@ impl Mixer<'_> {
                 }
             }
             _ => {
-                for (i, dst) in out.chunks_exact_mut(3).enumerate() {
+                for (i, dst) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let cross = if dissolve(i, threshold) { to } else { from };
                     dst.copy_from_slice(&self.pixel(i, cross));
                 }

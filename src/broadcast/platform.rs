@@ -15,7 +15,7 @@ pub(crate) struct Account {
 }
 pub(super) enum Message {
     Send(String),
-    Metadata(Config),
+    Metadata(Box<Config>),
 }
 #[derive(Default, Clone)]
 pub(crate) struct Audience {

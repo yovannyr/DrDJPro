@@ -154,7 +154,7 @@ impl Relative {
             self.reset();
             return None;
         }
-        for pair in pcm.chunks_exact(2) {
+        for pair in pcm.as_chunks::<2>().0 {
             let l = f64::from(pair[0]);
             let r = f64::from(pair[1]);
             if l * l + r * r < MIN_AMPLITUDE * MIN_AMPLITUDE {

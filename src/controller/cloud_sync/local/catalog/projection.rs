@@ -476,7 +476,7 @@ pub(crate) enum Update {
     Track(Option<i32>, PathBuf, Tags),
     Remove(i32, PathBuf, Option<String>),
     Cues(i32, PathBuf, HotCues),
-    Grid(i32, PathBuf, GridData),
+    Grid(i32, PathBuf, Box<GridData>),
     Playlist(playlists::Change),
     Preferences(QuantizePreferences),
     Layout(TableColumns),
@@ -491,10 +491,10 @@ impl Update {
             Self::Track(Some(id), path, _)
             | Self::Remove(id, path, _)
             | Self::Cues(id, path, _)
-            | Self::Grid(id, path, _) => {
-                if library.track_by_id(*id).is_none_or(|t| t.path != *path) {
-                    return Err("Track changed. Synchronize again.".into());
-                }
+            | Self::Grid(id, path, _)
+                if library.track_by_id(*id).is_none_or(|t| t.path != *path) =>
+            {
+                return Err("Track changed. Synchronize again.".into());
             }
             _ => {}
         }
@@ -521,7 +521,8 @@ impl Update {
                     }
                 }
             }
-            Self::Grid(id, path, (new, beats)) => {
+            Self::Grid(id, path, data) => {
+                let (new, beats) = *data;
                 library.apply_cloud_grid(id, &path, new, beats)?
             }
             Self::Playlist(change) => change.apply(library)?,
@@ -533,12 +534,10 @@ impl Update {
     }
 }
 
+type PendingDocument = (i64, String, String, String, Option<String>);
+
 impl Backend {
-    fn next_document(
-        &self,
-        mask: i32,
-        after: i64,
-    ) -> Result<Option<(i64, String, String, String, Option<String>)>, String> {
+    fn next_document(&self, mask: i32, after: i64) -> Result<Option<PendingDocument>, String> {
         self.db
             .query_row(
                 "SELECT revision,kind,item,incoming,fingerprint FROM sync_queue
@@ -745,7 +744,7 @@ impl Backend {
             ),
             "library" => Update::Track(Some(id), file, parse(&raw)?),
             "cues" => Update::Cues(id, file, cues(&raw)?),
-            "grids" => Update::Grid(id, file, grid(&raw)?),
+            "grids" => Update::Grid(id, file, Box::new(grid(&raw)?)),
             _ => return Err("Unsupported cloud change".into()),
         }))
     }

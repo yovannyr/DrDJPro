@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 enum Reply {
     Profile(
-        Config,
+        Box<Config>,
         catalog::History,
         Result<Option<overlays::Thumbnail>, String>,
     ),
@@ -150,7 +150,7 @@ impl AudioController {
                     let image = (!profile.logo.is_empty())
                         .then(|| overlays::Thumbnail::load(profile.logo.clone()))
                         .transpose();
-                    Ok(Reply::Profile(profile, history, image))
+                    Ok(Reply::Profile(Box::new(profile), history, image))
                 })
             });
             if let Err(e) = result {
@@ -351,7 +351,7 @@ impl AudioController {
             d.set_busy(false);
             match reply {
                 Ok(Reply::Profile(profile, page, image)) => {
-                    populate(&d, profile);
+                    populate(&d, *profile);
                     s.profile = self.broadcast_path().ok();
                     history::show(&ui, page);
                     d.set_status(tr("Ready").into());

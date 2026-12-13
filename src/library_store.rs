@@ -2261,8 +2261,7 @@ enum Command {
         mpsc::Sender<mix_history::PageReply>,
     ),
     SaveMixer(
-        Option<MixerSession>,
-        MixerSession,
+        Box<(Option<MixerSession>, MixerSession)>,
         std::sync::mpsc::Sender<Result<(), String>>,
     ),
     Pattern(Box<sampler_patterns::Write>),
@@ -2330,7 +2329,7 @@ impl Worker {
     ) -> Result<(), String> {
         let (reply, result) = std::sync::mpsc::channel();
         self.tx
-            .send(Command::SaveMixer(before, after, reply))
+            .send(Command::SaveMixer(Box::new((before, after)), reply))
             .map_err(|e| e.to_string())?;
         result.recv().map_err(|e| e.to_string())?
     }
@@ -2425,7 +2424,8 @@ impl Worker {
                         Command::TrackGain(path, value, reply) => {
                             let _ = reply.send(mixer_session::track_gain(&mut store, &path, value));
                         }
-                        Command::SaveMixer(before, after, reply) => {
+                        Command::SaveMixer(change, reply) => {
+                            let (before, after) = *change;
                             let _ = reply.send(mixer_session::write(&mut store, before, after));
                         }
                         Command::Pattern(write) => write.run(&mut store),
@@ -2986,8 +2986,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("library.sqlite3");
         let (mut store, _, _) = super::Store::open(db.clone()).unwrap();
-        let mut columns = crate::table_columns::TableColumns::default();
-        columns.sort = Some((21, true));
+        let mut columns = crate::table_columns::TableColumns {
+            sort: Some((21, true)),
+            ..Default::default()
+        };
         columns.change(7, 0).unwrap();
         columns.change(2, -1).unwrap();
         let delta = crate::library::Library::default().changes();
