@@ -10,6 +10,33 @@ use std::{
 };
 mod support;
 
+const BLOCK: usize = 256;
+const PERIOD: Duration = Duration::from_nanos(BLOCK as u64 * 1_000_000_000 / 48_000);
+
+// A device keeps sampling while the test thread is descheduled. Account for
+// elapsed blocks, but never flood the ring with an unbounded backlog.
+fn blocks_due(next: &mut Instant, now: Instant) -> usize {
+    let blocks = 1 + now.saturating_duration_since(*next).as_nanos() / PERIOD.as_nanos();
+    if blocks > 8 {
+        *next = now + PERIOD;
+        8
+    } else {
+        *next += PERIOD * blocks as u32;
+        blocks as usize
+    }
+}
+
+#[test]
+fn delayed_producer_preserves_sample_cadence_and_bounds_catch_up() {
+    let start = Instant::now();
+    let mut next = start + PERIOD;
+    assert_eq!(blocks_due(&mut next, start + Duration::from_millis(30)), 5);
+    assert_eq!(next, start + PERIOD * 6);
+    let late = start + Duration::from_secs(1);
+    assert_eq!(blocks_due(&mut next, late), 8);
+    assert_eq!(next, late + PERIOD);
+}
+
 enum Command {
     Play(Arc<[i16]>, mpsc::SyncSender<()>),
     Pause(mpsc::SyncSender<()>),
@@ -83,10 +110,11 @@ fn capture() -> (InputCapture, Control) {
                 let mut offset = 0;
                 // Keep input alive while a phase is being observed, as a device
                 // would. Snapshot revisions are not acknowledgements of PCM.
-                let period = Duration::from_nanos(256 * 1_000_000_000 / 48000);
+                let mut next = Instant::now();
                 loop {
                     let command = if playing.is_some() {
-                        match receiver.recv_timeout(period) {
+                        match receiver.recv_timeout(next.saturating_duration_since(Instant::now()))
+                        {
                             Ok(command) => Some(command),
                             Err(mpsc::RecvTimeoutError::Timeout) => None,
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -101,6 +129,7 @@ fn capture() -> (InputCapture, Control) {
                         Some(Command::Play(pcm, ack)) => {
                             playing = Some(pcm);
                             offset = 0;
+                            next = Instant::now() + PERIOD;
                             let _ = ack.send(());
                         }
                         Some(Command::Pause(ack)) => {
@@ -110,11 +139,14 @@ fn capture() -> (InputCapture, Control) {
                         Some(Command::Stop) => break,
                         None => {
                             let pcm = playing.as_ref().unwrap();
-                            let end = (offset + 512).min(pcm.len());
-                            // Account before publishing frames into the ring.
-                            submitted.fetch_add(((end - offset) / 2) as u64, Ordering::Release);
-                            producer.stereo(&pcm[offset..end]);
-                            offset = if end == pcm.len() { 0 } else { end };
+                            let mut remaining = blocks_due(&mut next, Instant::now()) * BLOCK * 2;
+                            while remaining > 0 {
+                                let count = remaining.min(pcm.len() - offset);
+                                submitted.fetch_add((count / 2) as u64, Ordering::Release);
+                                producer.stereo(&pcm[offset..offset + count]);
+                                offset = (offset + count) % pcm.len();
+                                remaining -= count;
+                            }
                         }
                     }
                 }
