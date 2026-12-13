@@ -131,16 +131,28 @@ fn app_and_monitor_emit_real_lifecycle_and_capture_events() {
     assert!(wait(&mut process).success());
     let store = CrashStore::open(temp.path().into()).unwrap();
     let report = store.list().unwrap().pop().unwrap();
-    let entries = logs(temp.path());
+    // The monitor publishes the report before its asynchronous log writer finishes.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let entries = loop {
+        let entries = logs(temp.path());
+        if entries.iter().any(|e| {
+            e["role"] == "monitor" && e["event"] == "capture_finalized" && e["id"] == report.id
+        }) {
+            break entries;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing monitor capture_finalized for {}",
+            report.id
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
     assert!(entries
         .iter()
         .any(|e| e["role"] == "app" && e["event"] == "monitor_started"));
     assert!(entries
         .iter()
         .any(|e| e["role"] == "monitor" && e["event"] == "capture_requested"));
-    assert!(entries.iter().any(|e| e["role"] == "monitor"
-        && e["event"] == "capture_finalized"
-        && e["id"] == report.id));
     let text = serde_json::to_string(&entries).unwrap();
     assert!(!text.contains("panic_probe"));
     assert!(!text.contains("Controlled crash probe"));
