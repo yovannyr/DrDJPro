@@ -1,0 +1,84 @@
+import { DjTheme } from "theme.slint";
+import { LibraryButton } from "controls.slint";
+
+export struct PrepareCue {
+    slot: int, position: float, timestamp: string, name: string, tint: color,
+}
+
+export global PrepareTimeline {
+    in property <int> track-id: -1;
+    in property <image> markers;
+    in property <[PrepareCue]> cues;
+    in property <int> count;
+    in property <int> selected: -1;
+    in property <float> position;
+    in property <string> timestamp;
+    in property <int> strength;
+    in property <int> bar;
+    in property <int> beat;
+    in property <bool> estimated;
+    callback navigate(int, float, int);
+    callback trim(int, int);
+}
+
+export component PrepareMarkers inherits Rectangle {
+    clip: true;
+    if PrepareTimeline.count > 0 : Image {
+        source: PrepareTimeline.markers; image-fit: fill;
+        width: 100%; height: 100%;
+        accessible-role: image; accessible-label: @tr("Select a detected beat on the waveform");
+    }
+    if PrepareTimeline.selected >= 0 : Rectangle {
+        width: 2px; height: 100%;
+        x: PrepareTimeline.position * (parent.width - self.width);
+        background: #ffffff;
+    }
+    if PrepareTimeline.count > 0 : TouchArea {
+        clicked => { PrepareTimeline.navigate(PrepareTimeline.track-id, self.mouse-x / max(1px, self.width), 0); }
+    }
+    for cue in PrepareTimeline.cues : Rectangle {
+        x: cue.position * max(0px, parent.width - 2px);
+        width: 2px; height: 100%; background: cue.tint;
+        Rectangle {
+            width: 14px; height: 13px;
+            x: cue.position > 0.97 ? -12px : 0px;
+            border-width: 1px; border-color: cue.tint; background: #141c25;
+            Text { text: "" + (cue.slot + 1); color: #ffffff; font-size: 10px;
+                horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { clicked => { PrepareTimeline.trim(PrepareTimeline.track-id, cue.slot); } }
+        }
+    }
+}
+
+export component PrepareBeatTools inherits HorizontalLayout {
+    spacing: 3px; height: 22px;
+    if PrepareTimeline.count > 0 : LibraryButton {
+        text: "‹"; accessible-label: @tr("Previous detected beat");
+        enabled: PrepareTimeline.selected != 0;
+        clicked => { PrepareTimeline.navigate(PrepareTimeline.track-id, 0, -1); }
+    }
+    if PrepareTimeline.count > 0 : LibraryButton {
+        text: "›"; accessible-label: @tr("Next detected beat");
+        enabled: PrepareTimeline.selected + 1 < PrepareTimeline.count;
+        clicked => { PrepareTimeline.navigate(PrepareTimeline.track-id, 0, 1); }
+    }
+    Text {
+        text: PrepareTimeline.selected < 0
+            ? (PrepareTimeline.count > 0 ? @tr("Select a detected beat on the waveform") : @tr("Cue trim"))
+            : (PrepareTimeline.selected + 1) + "/" + PrepareTimeline.count + " · " + PrepareTimeline.timestamp
+                + " · " + @tr("Relative strength {}%", PrepareTimeline.strength)
+                + (PrepareTimeline.beat > 0 ? " · " + (PrepareTimeline.estimated ? "≈ " : "")
+                    + @tr("Bar {} · Beat {}", PrepareTimeline.bar, PrepareTimeline.beat) : "");
+        accessible-role: text; accessible-label: self.text;
+        font-size: 11px; color: DjTheme.text-primary; vertical-alignment: center;
+        overflow: elide; horizontal-stretch: 1;
+    }
+    // A separate target for every slot keeps coincident markers individually accessible.
+    for cue in PrepareTimeline.cues : LibraryButton {
+        text: "" + (cue.slot + 1); min-width: 23px;
+        accessible-label: @tr("Cue trim") + " " + self.text;
+        accessible-description: cue.name + " · " + cue.timestamp;
+        border-color: cue.tint;
+        clicked => { PrepareTimeline.trim(PrepareTimeline.track-id, cue.slot); }
+    }
+}

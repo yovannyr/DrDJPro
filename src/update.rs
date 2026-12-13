@@ -15,6 +15,8 @@
 //!   confirm before any action.
 
 use std::fmt;
+pub(crate) mod download;
+pub(crate) mod github;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -23,12 +25,15 @@ use std::time::{Duration, Instant};
 // ---------------------------------------------------------------------------
 
 /// Current application version.
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const APP_VERSION: &str = match option_env!("DRDJ_BUILD_RELEASE_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 /// GitHub repository (owner/repo).
 pub const GITHUB_REPO: &str = "yovannyr/DRDJPro-Rust";
 /// Default update check interval.
 pub const DEFAULT_CHECK_INTERVAL: Duration = Duration::from_secs(86400);
-/// Minimum time between consecutive check attempts (prevents spam).
+/// Minimum time before the next automatic check.
 pub const MIN_CHECK_GAP: Duration = Duration::from_secs(300);
 
 /// Release channel for update checks.
@@ -68,12 +73,14 @@ pub struct Release {
 impl Release {
     /// Check if this release is newer than the current version.
     pub fn is_newer_than(&self, current: &str) -> bool {
-        version_gt(parse_version(&self.version), parse_version(current))
+        github::version(&self.version)
+            .zip(github::version(current))
+            .is_some_and(|(v, old)| v.cmp_precedence(&old).is_gt())
     }
 
     /// Format a user-readable version string.
     pub fn display_version(&self) -> String {
-        if self.pre_release {
+        if self.pre_release && !self.version.contains('-') {
             format!("{}-beta", self.version)
         } else {
             self.version.clone()
@@ -102,11 +109,17 @@ impl UpdateCheckResult {
 
     /// Format a user message about the update status.
     pub fn status_message(&self) -> String {
-        match (&self.latest_release, self.update_available) {
-            (Some(release), true) => format!("Update {} is available!", release.display_version()),
-            (Some(_), false) => "You are running the latest version.".to_string(),
-            (None, true) => "Unable to check for updates.".to_string(),
-            (None, false) => "No update information available.".to_string(),
+        if self.error.is_some() {
+            "Unable to check for updates.".to_string()
+        } else {
+            match (&self.latest_release, self.update_available) {
+                (Some(release), true) => {
+                    format!("Update {} is available!", release.display_version())
+                }
+                (Some(_), false) => "You are running the latest version.".to_string(),
+                (None, true) => "Unable to check for updates.".to_string(),
+                (None, false) => "No update information available.".to_string(),
+            }
         }
     }
 }
@@ -156,6 +169,7 @@ impl UpdateNotification {
 /// Parse a version string into components (major, minor, patch).
 ///
 /// Handles formats like "1.2.3", "1.2.3-beta", "v1.2.3".
+#[cfg(test)]
 fn parse_version(version: &str) -> (u32, u32, u32) {
     let cleaned = version
         .trim()
@@ -174,6 +188,7 @@ fn parse_version(version: &str) -> (u32, u32, u32) {
 }
 
 /// Compare two version tuples.
+#[cfg(test)]
 fn version_gt(a: (u32, u32, u32), b: (u32, u32, u32)) -> bool {
     a.0 > b.0 || (a.0 == b.0 && a.1 > b.1) || (a.0 == b.0 && a.1 == b.1 && a.2 > b.2)
 }
@@ -219,48 +234,47 @@ impl UpdateChecker {
         }
     }
 
-    /// Check for updates (requires network access).
-    ///
-    /// This is a stub implementation — in production it would call
-    /// the GitHub Releases API and parse the JSON response.
+    /// Perform the blocking HTTPS request on a background worker.
     pub fn check(&self) -> UpdateCheckResult {
-        let now = Instant::now();
+        self.check_using(|config| github::check(config, APP_VERSION))
+    }
 
-        // Enforce minimum check gap.
+    /// Fetch again on an explicit retry, even after a recent offline check.
+    pub fn check_manual(&self) -> UpdateCheckResult {
+        self.request(true, |config| github::check(config, APP_VERSION))
+    }
+
+    fn check_using(&self, fetch: impl FnOnce(&Config) -> UpdateCheckResult) -> UpdateCheckResult {
+        self.request(false, fetch)
+    }
+
+    fn request(
+        &self,
+        manual: bool,
+        fetch: impl FnOnce(&Config) -> UpdateCheckResult,
+    ) -> UpdateCheckResult {
         {
-            let last = self.last_check.lock().unwrap();
-            if let Some(last_check) = *last {
-                if now.duration_since(last_check) < MIN_CHECK_GAP {
-                    // Keep the cached release data and report that no new check ran.
-                    let mut cached =
-                        self.last_result
-                            .lock()
-                            .unwrap()
-                            .clone()
-                            .unwrap_or(UpdateCheckResult {
-                                update_available: false,
-                                latest_release: None,
-                                current_version: APP_VERSION.to_string(),
-                                error: None,
-                            });
-                    cached.error = Some("Check interval too short".to_string());
-                    return cached;
-                }
+            let mut last = self.last_check.lock().unwrap();
+            let now = Instant::now();
+            if !manual && last.is_some_and(|t| now.saturating_duration_since(t) < MIN_CHECK_GAP) {
+                let mut cached =
+                    self.last_result
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .unwrap_or(UpdateCheckResult {
+                            update_available: false,
+                            latest_release: None,
+                            current_version: APP_VERSION.into(),
+                            error: None,
+                        });
+                cached.error = Some("Check interval too short".into());
+                return cached;
             }
+            *last = Some(now);
         }
-
-        // In production, this would:
-        // 1. HTTP GET {api_base_url}/repos/{github_repo}/releases
-        // 2. Filter by pre_release based on channel
-        // 3. Parse JSON to Release structs
-        // 4. Compare versions
-        //
-        // For now, return a simulated result for testing.
-        let result = self.simulated_check();
-
-        *self.last_check.lock().unwrap() = Some(now);
+        let result = fetch(&self.config);
         *self.last_result.lock().unwrap() = Some(result.clone());
-
         result
     }
 
@@ -277,31 +291,12 @@ impl UpdateChecker {
             .map(|instant| Instant::now().duration_since(instant))
     }
 
-    /// Check if manual check is allowed.
+    /// Check whether the automatic check interval has elapsed.
     pub fn can_check_now(&self) -> bool {
         self.last_check
             .lock()
             .unwrap()
             .is_none_or(|last| Instant::now().duration_since(last) >= MIN_CHECK_GAP)
-    }
-
-    /// Simulated check for testing (no network required).
-    fn simulated_check(&self) -> UpdateCheckResult {
-        // In production: fetch from GitHub API.
-        // For testing: return current version as latest.
-        UpdateCheckResult {
-            update_available: false,
-            latest_release: Some(Release {
-                version: APP_VERSION.to_string(),
-                name: format!("Version {}", APP_VERSION),
-                pre_release: self.config.channel == ReleaseChannel::Beta,
-                body: Some("Simulated current release; no network request performed.".to_string()),
-                download_urls: Vec::new(),
-                published_at: None,
-            }),
-            current_version: APP_VERSION.to_string(),
-            error: None,
-        }
     }
 }
 
@@ -383,10 +378,24 @@ impl Drop for UpdateTimer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn fixture(_: &Config) -> UpdateCheckResult {
+        UpdateCheckResult {
+            update_available: false,
+            latest_release: None,
+            current_version: APP_VERSION.into(),
+            error: None,
+        }
+    }
 
     #[test]
     fn timer_zero_interval_is_bounded_and_worker_can_restart_after_stop() {
-        let timer = UpdateTimer::new(UpdateChecker::new(Config::default()), Duration::ZERO);
+        let timer = UpdateTimer::new(
+            UpdateChecker::new(Config {
+                api_base_url: "http://untrusted.invalid".into(),
+                ..Config::default()
+            }),
+            Duration::ZERO,
+        );
         assert_eq!(timer.interval, Duration::from_millis(100));
         for _ in 0..2 {
             timer.start();
@@ -525,7 +534,7 @@ mod tests {
     #[test]
     fn update_checker_returns_current_version() {
         let checker = UpdateChecker::new(Config::default());
-        let result = checker.check();
+        let result = checker.check_using(fixture);
 
         assert!(result.is_success());
         assert_eq!(result.current_version, APP_VERSION);
@@ -537,10 +546,10 @@ mod tests {
         let checker = UpdateChecker::new(Config::default());
 
         // First check.
-        let _ = checker.check();
+        let _ = checker.check_using(fixture);
 
         // Second check immediately should return cached with error.
-        let result = checker.check();
+        let result = checker.check_using(fixture);
         assert!(result.error.is_some());
         assert!(result.error.as_ref().unwrap().contains("short"));
     }
@@ -553,7 +562,7 @@ mod tests {
         assert!(checker.can_check_now());
 
         // After check, cannot check again immediately.
-        let _ = checker.check();
+        let _ = checker.check_using(fixture);
         assert!(!checker.can_check_now());
     }
 }

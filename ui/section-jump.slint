@@ -2,6 +2,8 @@ import { MessageText } from "message-text.slint";
 import { ComboBox } from "std-widgets.slint";
 import { LibraryButton } from "controls.slint";
 import { DjTheme } from "theme.slint";
+import { PhraseGuide } from "phrase-guide.slint";
+import { WaveformLab } from "waveform-lab.slint";
 
 export struct SectionJumpView {
     supported: bool, targets: [string], target: int, mark: float, status: string, can-arm: bool,
@@ -29,7 +31,7 @@ export component SectionJumpControl inherits HorizontalLayout {
         clicked => { root.cancel-jump(); }
     }
     menu := PopupWindow {
-        x: root.width - self.width; y: root.height; width: 275px; height: 124px;
+        x: root.width - self.width; y: root.height; width: 310px; height: 155px;
         close-policy: close-on-click-outside;
         Rectangle {
             background: DjTheme.panel-dark; border-color: DjTheme.text-secondary; border-width: 1px;
@@ -55,7 +57,9 @@ export component SectionJumpControl inherits HorizontalLayout {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     LibraryButton { text: @tr("Close"); clicked => { menu.close(); } }
+                    LibraryButton { text:@tr("Phrase guide");clicked=>{menu.close();PhraseGuide.open-guide();} }
                 }
+                LibraryButton { text: @tr("Waveform analysis"); clicked => { menu.close(); WaveformLab.open-lab(); } }
                 Text {
                     text: MessageText.display(root.jump.status); color: DjTheme.text-secondary; wrap: word-wrap;
                     font-size: 11px; accessible-role: text; accessible-label: root.deck-label + @tr(" jump details"); accessible-description: self.text;

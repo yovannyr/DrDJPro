@@ -382,6 +382,7 @@ impl Job {
 }
 #[derive(Default)]
 pub(super) struct State {
+    initial_slot: Option<usize>,
     session: Option<Session>,
     pending: Option<Work>,
     job: Option<Job>,
@@ -442,7 +443,7 @@ impl AudioController {
         let w = Rc::downgrade(self);
         ui.on_open_cue_trim(move || {
             if let Some(c) = w.upgrade() {
-                c.open_cue_trim();
+                c.open_cue_trim(None);
             }
         });
         let w = Rc::downgrade(self);
@@ -494,7 +495,7 @@ impl AudioController {
             }
         });
     }
-    fn open_cue_trim(&self) {
+    pub(super) fn open_cue_trim(&self, initial_slot: Option<usize>) {
         let Some(ui) = self.ui.upgrade() else { return };
         let id = ui.get_selected_track();
         let lib = self.library.borrow();
@@ -539,6 +540,7 @@ impl AudioController {
         s.recent = st.moved.get(&id).cloned().unwrap_or_default();
         s.publish_slots(&ui);
         s.publish(&ui, "Reading exact source frame count…");
+        st.initial_slot = initial_slot;
         st.session = Some(s);
         st.pending = Some(Work::Inspect);
         drop(st);
@@ -768,6 +770,7 @@ impl AudioController {
             }
         }
         let done = st.poll();
+        let initial_slot = st.initial_slot;
         let busy = st.pending.is_some()
             || st.job.as_ref().is_some_and(|j| !j.cancel.is_cancelled())
             || st.session.as_ref().is_some_and(|s| s.wait_save);
@@ -776,7 +779,7 @@ impl AudioController {
         match done {
             Some(Ok(ResultData::Info(info))) => {
                 s.info = Some(info);
-                if let Some(index) = s.slots.slots().iter().position(Option::is_some) {
+                if let Some(index) = initial_slot.or_else(|| s.slots.slots().iter().position(Option::is_some)) {
                     if let Err(e) = s.choose_slot(index) {
                         s.publish(&ui, &e);
                         return;

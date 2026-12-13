@@ -1,0 +1,111 @@
+import { DjButton as Button } from "dj-button.slint";
+import { CheckBox, ComboBox } from "std-widgets.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText, LocalizedDetail } from "message-text.slint";
+export global WaveformLab {
+    callback open-lab(); callback dismiss(); callback export-image(); callback seek(float); callback hover(float,float);
+    in-out property <int> deck; in-out property <int> mode; in-out property <int> resolution: 1;
+    in-out property <int> fft: 1; in-out property <int> palette;
+    in-out property <int> export-part;
+    callback toggle-playback();
+    in property <bool> loaded;
+    in property <bool> playing;
+    in property <[float]> band-levels;
+    in-out property <bool> show-beats: true;
+    in-out property <bool> show-bars: true;
+    in-out property <bool> show-phrases: true;
+    in property <image> plot; in property <bool> ready; in property <float> head;
+    in property <string> status; in property <LocalizedDetail> reading;
+}
+export component WaveformLabPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            Text { text: @tr("Waveform analysis"); color: DjTheme.text-primary; horizontal-stretch: 1; }
+            if WaveformLab.mode != 2 : ComboBox { model:[@tr("Combined image"),@tr("Waveform"),@tr("Spectrogram")];current-index <=> WaveformLab.export-part;accessible-label:@tr("PNG content"); }
+            Button { text: @tr("Export PNG"); enabled: WaveformLab.ready; clicked => { WaveformLab.export-image(); } }
+            Button { text: @tr("Close"); clicked => { WaveformLab.dismiss(); } }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            ComboBox { model: [@tr("Deck A"),@tr("Deck B")]; current-index <=> WaveformLab.deck; accessible-label: @tr("Deck"); }
+            ComboBox { model: [@tr("Overview"),@tr("Zoom 8 s"),@tr("Live spectrum")]; current-index <=> WaveformLab.mode; accessible-label: @tr("Waveform view"); }
+            ComboBox { model: ["256 px","512 px","1024 px","2048 px"]; current-index <=> WaveformLab.resolution; accessible-label: @tr("Waveform resolution"); }
+            ComboBox { model: ["FFT 1024","FFT 2048","FFT 4096","FFT 8192"]; current-index <=> WaveformLab.fft; accessible-label: @tr("FFT size"); }
+            ComboBox { model: [@tr("Default"),@tr("Frequency"),@tr("Energy"),@tr("Rainbow"),@tr("Classic"),@tr("Hot"),@tr("Cool"),@tr("Grayscale")]; current-index <=> WaveformLab.palette; accessible-label: @tr("Color scheme"); }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Button {
+                enabled: WaveformLab.loaded;
+                text: WaveformLab.playing ? @tr("Pause") : @tr("Play");
+                clicked => { WaveformLab.toggle-playback(); }
+            }
+            if WaveformLab.mode != 2 : CheckBox { text: @tr("Beats"); checked <=> WaveformLab.show-beats; }
+            if WaveformLab.mode != 2 : CheckBox { text: @tr("Bars"); checked <=> WaveformLab.show-bars; }
+            if WaveformLab.mode != 2 : CheckBox { text: @tr("Phrases"); checked <=> WaveformLab.show-phrases; }
+            if WaveformLab.mode == 2 : Text {
+                text: @tr("After EQ, before fader"); color: DjTheme.text-secondary;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "−90 … 0 dB"; color: DjTheme.text-secondary; vertical-alignment: center; }
+        }
+        canvas := Rectangle {
+            vertical-stretch: 1; background: #101319; clip: true;
+            if WaveformLab.ready : Image { source: WaveformLab.plot; image-fit: fill; }
+            if WaveformLab.ready && WaveformLab.mode != 2 : Rectangle { x: WaveformLab.head * (parent.width - 1px); width: 1px; background: white; }
+            if WaveformLab.ready && WaveformLab.mode != 2 : Rectangle {
+                y: parent.height * 72 / 224; height: parent.height * 152 / 224; width: 48px;
+                for hz in [{name:"20 kHz",pos:0.0},{name:"10 kHz",pos:0.1003},{name:"1 kHz",pos:0.4337},{name:"100 Hz",pos:0.7670},{name:"20 Hz",pos:1.0}] : Text {
+                    y: min(parent.height - self.height, hz.pos*parent.height); text:hz.name;color:white;font-size:10px;
+                }
+            }
+            if WaveformLab.ready && WaveformLab.mode == 2 : Rectangle {
+                width: 52px;
+                for db in [0, 30, 60, 90] : Text {
+                    y: clamp(parent.height * db / 90 - self.height / 2, 0px, parent.height - self.height);
+                    text: db == 0 ? "0 dB" : "−" + db + " dB";
+                    color: white; font-size: 10px;
+                }
+            }
+            if pointer.has-hover && WaveformLab.ready : Rectangle { x: pointer.mouse-x; width: 1px; background: #cccccc; }
+            if pointer.has-hover && WaveformLab.ready : Rectangle { y: pointer.mouse-y; height: 1px; background: #cccccc; }
+            pointer := TouchArea { enabled: WaveformLab.ready;
+                moved => { WaveformLab.hover(max(0,min(1,self.mouse-x/self.width)), max(0,min(1,self.mouse-y/self.height))); }
+                clicked => { if WaveformLab.mode != 2 { WaveformLab.seek(max(0,min(1,self.mouse-x/self.width))); } }
+            }
+            if pointer.has-hover && WaveformLab.ready : Rectangle {
+                x: clamp(pointer.mouse-x + 8px,0px, max(0px, parent.width - self.width));
+                y: clamp(pointer.mouse-y + 12px,0px,max(0px,parent.height - self.height));
+                width: min(parent.width, 520px); height: 23px; background: #101319e8;
+                Text { text: MessageText.detail(WaveformLab.reading); color: white; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            }
+        }
+        if WaveformLab.mode == 2 : Rectangle {
+            height: 18px;
+            for hz in [{name:"20 Hz",pos:0.0},{name:"100 Hz",pos:0.2330},{name:"1 kHz",pos:0.5663},{name:"10 kHz",pos:0.8997},{name:"20 kHz",pos:1.0}] : Text { x: min(parent.width - self.width, hz.pos*parent.width);text:hz.name;color:DjTheme.text-secondary; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            height: 30px;
+            for label[index] in ["20–60 Hz", "60–250 Hz", "250–500 Hz", "0.5–2 kHz", "2–4 kHz", "4–6 kHz", "6–20 kHz"] : Rectangle {
+                horizontal-stretch: 1;
+                background: DjTheme.control-bg;
+                Rectangle {
+                    y: parent.height - 4px; height: 4px;
+                    width: parent.width * (index < WaveformLab.band-levels.length ? WaveformLab.band-levels[index] : 0);
+                    background: index < 2 ? DjTheme.deck-a : index < 4 ? DjTheme.play-green : index < 6 ? DjTheme.deck-b : DjTheme.error;
+                }
+                Text {
+                    text: label; color: DjTheme.text-primary; font-size: 11px;
+                    horizontal-alignment: center; vertical-alignment: center;
+                    height: parent.height - 4px; overflow: elide;
+                }
+            }
+        }
+        Text { text: MessageText.detail(WaveformLab.reading); color: DjTheme.text-primary; overflow: elide; }
+        Text { text: MessageText.display(WaveformLab.status); color: DjTheme.text-secondary; }
+    }
+}

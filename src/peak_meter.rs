@@ -1,5 +1,7 @@
 //! Latest complete 50ms producer sample peak, across all channels.
 //! No hardware/true-peak/freshness claim; stopped renderers retain their last window.
+mod spectrum;
+
 use rodio::Source;
 use std::{
     sync::{
@@ -28,22 +30,36 @@ impl ClipLatch {
 pub(crate) struct ChannelMeter {
     window: AtomicU64,
     clip: Arc<ClipLatch>,
+    spectrum: spectrum::Ring,
 }
 impl ChannelMeter {
     pub fn new(clip: Arc<ClipLatch>) -> Arc<Self> {
         Arc::new(Self {
             window: AtomicU64::new(0),
             clip,
+            spectrum: spectrum::Ring::new(),
         })
     }
     pub fn peak(&self) -> Option<f32> {
         PeakAccumulator::read_peak(&self.window)
+    }
+
+    /// Toggle capture on the UI thread. Each new session starts empty.
+    pub(crate) fn spectrum_enable(&self, enabled: bool) {
+        self.spectrum.enable(enabled);
+    }
+
+    /// Copy up to 8192 recent frames on the UI thread. Returns interleaved
+    /// samples, mono/stereo channel count, sample rate and captured frame count.
+    pub(crate) fn spectrum_window(&self, frames: usize) -> Option<(Vec<f32>, usize, u32, u64)> {
+        self.spectrum.snapshot(frames)
     }
 }
 pub(crate) struct Metered<S> {
     source: S,
     meter: Arc<ChannelMeter>,
     peak: PeakAccumulator,
+    spectrum: spectrum::Writer,
     channel: u16,
     frame_clip: bool,
 }
@@ -51,10 +67,12 @@ impl<S: Source> Metered<S> {
     pub fn new(source: S, meter: Arc<ChannelMeter>) -> Self {
         assert!(source.channels() > 0);
         let peak = PeakAccumulator::new(source.sample_rate());
+        let spectrum = meter.spectrum.writer(source.channels(), source.sample_rate());
         Self {
             source,
             meter,
             peak,
+            spectrum,
             channel: 0,
             frame_clip: false,
         }
@@ -66,8 +84,11 @@ impl<S: Source> Iterator for Metered<S> {
         let sample = self.source.next()?;
         self.peak.sample(sample);
         self.frame_clip |= !sample.is_finite() || sample.abs() >= 1.;
+        let channels = self.source.channels();
+        self.spectrum
+            .sample(&self.meter.spectrum, sample, self.channel, channels);
         self.channel += 1;
-        if self.channel == self.source.channels() {
+        if self.channel == channels {
             self.channel = 0;
             if self.frame_clip {
                 self.meter.clip.events.fetch_add(1, Ordering::Release);

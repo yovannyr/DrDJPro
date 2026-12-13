@@ -1,0 +1,166 @@
+import { ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+import { CamelotWheelDialog } from "camelot-wheel.slint";
+
+export global PrepareTagsDialog {
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <string> album;
+    in-out property <string> bpm;
+    in-out property <string> key;
+    in property <string> bpm-hint;
+    in property <string> key-hint;
+    in property <bool> bpm-editable;
+    in property <string> bpm-notice;
+    in-out property <string> genre;
+    in-out property <string> year;
+    in-out property <string> comments;
+    in-out property <string> moods;
+    in-out property <int> rating-choice;
+    in property <int> original-stars;
+    out property <int> stars: rating-choice == 0 ? original-stars : rating-choice - 2;
+    in property <string> rating-label;
+    in-out property <string> track-color;
+    in property <string> track-label;
+    in property <string> status;
+    in property <bool> busy;
+    callback open-editor();
+    callback save();
+    callback dismiss();
+}
+
+component TagField inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> value;
+    spacing: 8px;
+    Text { width: 100px; text: root.label; vertical-alignment: center; color: DjTheme.text-primary; }
+    LineEdit {
+        placeholder-text: root.hint;
+        text <=> root.value;
+        enabled: !PrepareTagsDialog.busy;
+        accessible-label: root.label;
+    }
+}
+
+export component PrepareTagsPanel inherits Rectangle {
+    accessible-role: groupbox; accessible-label: @tr("Edit metadata");
+    background: DjTheme.app-bg;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        Text { text: @tr("Edit metadata"); color: DjTheme.text-primary; font-weight: 700; }
+        Text { text: PrepareTagsDialog.track-label; color: DjTheme.text-secondary; overflow: elide; }
+        TagField { label: @tr("Title"); value <=> PrepareTagsDialog.title; }
+        TagField { label: @tr("Artist"); value <=> PrepareTagsDialog.artist; }
+        TagField { label: @tr("Album"); value <=> PrepareTagsDialog.album; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: @tr("BPM"); width: 100px; color: DjTheme.text-primary; vertical-alignment: center; }
+            LineEdit {
+                text <=> PrepareTagsDialog.bpm;
+                placeholder-text: PrepareTagsDialog.bpm-hint;
+                accessible-label: @tr("Manual BPM");
+                enabled: !PrepareTagsDialog.busy && PrepareTagsDialog.bpm-editable;
+                horizontal-stretch: 1;
+            }
+            Text { text: @tr("Key"); color: DjTheme.text-primary; vertical-alignment: center; }
+            LineEdit {
+                text <=> PrepareTagsDialog.key;
+                placeholder-text: PrepareTagsDialog.key-hint;
+                accessible-label: @tr("Key");
+                enabled: !PrepareTagsDialog.busy;
+                horizontal-stretch: 1;
+            }
+            ComboBox {
+                width: 118px; enabled: !PrepareTagsDialog.busy;
+                accessible-label: @tr("Choose a key");
+                model: CamelotWheelDialog.picker-labels; current-index: 0;
+                selected(_) => {
+                    if self.current-index > 0 && self.current-index <= CamelotWheelDialog.keys.length {
+                        PrepareTagsDialog.key = CamelotWheelDialog.keys[self.current-index - 1].camelot;
+                        self.current-index = 0;
+                    }
+                }
+            }
+            Button {
+                text: @tr("Reset key");
+                enabled: !PrepareTagsDialog.busy && PrepareTagsDialog.key != "";
+                clicked => { PrepareTagsDialog.key = ""; }
+            }
+        }
+        Text {
+            text: PrepareTagsDialog.bpm-notice != "" ? MessageText.display(PrepareTagsDialog.bpm-notice)
+                : @tr("BPM changes keep the downbeat. Resetting the key restores the detected value when available.");
+            color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            TagField { label: @tr("Genre"); value <=> PrepareTagsDialog.genre; horizontal-stretch: 1; }
+            ComboBox {
+                width: 130px; enabled: !PrepareTagsDialog.busy;
+                accessible-label: @tr("Choose genre");
+                model: [@tr("Choose genre"), "Ambient", "Classical", "Disco", "Drum and Bass", "Hip Hop", "House", "Jazz", "Pop", "R&B", "Reggae", "Rock", "Techno", "Trance"];
+                current-index: 0;
+                selected(value) => {
+                    if self.current-index > 0 { PrepareTagsDialog.genre = value; self.current-index = 0; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            TagField { label: @tr("Year"); value <=> PrepareTagsDialog.year; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: @tr("Rating"); width: 100px; color: DjTheme.text-primary; vertical-alignment: center; }
+            for value in [1, 2, 3, 4, 5] : Button {
+                text: value <= PrepareTagsDialog.stars ? "★" : "☆";
+                primary: value <= PrepareTagsDialog.stars;
+                width: 38px;
+                accessible-label: @tr("Rating") + " " + value + "/5";
+                enabled: !PrepareTagsDialog.busy;
+                clicked => { PrepareTagsDialog.rating-choice = value + 2; }
+            }
+            ComboBox { current-index <=> PrepareTagsDialog.rating-choice; enabled: !PrepareTagsDialog.busy;
+                accessible-label: @tr("Rating");
+                model: [@tr("Current: {}", PrepareTagsDialog.rating-label), @tr("Unrated"), "0 ★", "1 ★", "2 ★", "3 ★", "4 ★", "5 ★"]; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            TagField { label: @tr("Track color"); hint: "#RRGGBB"; value <=> PrepareTagsDialog.track-color; horizontal-stretch: 1; }
+            ComboBox {
+                width: 108px; enabled: !PrepareTagsDialog.busy; accessible-label: @tr("Track color presets");
+                model: [@tr("Palette"), @tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Blue"), @tr("Purple")];
+                private property <[string]> colors: ["#E64949", "#FF922B", "#FFD43B", "#51CF66", "#339AF0", "#9775FA"];
+                current-index: 0;
+                selected(value) => {
+                    if self.current-index > 0 { PrepareTagsDialog.track-color = self.colors[self.current-index - 1]; self.current-index = 0; }
+                }
+            }
+            Button { text: @tr("Clear"); accessible-label: @tr("Clear track color"); enabled: !PrepareTagsDialog.busy && PrepareTagsDialog.track-color != ""; clicked => { PrepareTagsDialog.track-color = ""; } }
+        }
+        TagField { label: @tr("Moods / tags"); hint: @tr("Separate tags with semicolons"); value <=> PrepareTagsDialog.moods; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { width: 100px; text: @tr("Comments"); color: DjTheme.text-primary; }
+            TextEdit {
+                text <=> PrepareTagsDialog.comments; read-only: PrepareTagsDialog.busy;
+                min-height: 48px; vertical-stretch: 1; wrap: word-wrap;
+                accessible-label: @tr("Comments");
+            }
+        }
+        Text {
+            text: PrepareTagsDialog.busy ? @tr("Saving metadata…") : MessageText.display(PrepareTagsDialog.status);
+            accessible-role: text; accessible-description: self.text;
+            color: DjTheme.text-primary; wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: @tr("Cancel"); enabled: !PrepareTagsDialog.busy; clicked => { PrepareTagsDialog.dismiss(); } }
+            Button { text: @tr("Save"); enabled: !PrepareTagsDialog.busy; clicked => { PrepareTagsDialog.save(); } }
+        }
+    }
+}

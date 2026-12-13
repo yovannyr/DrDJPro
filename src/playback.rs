@@ -4,13 +4,21 @@ pub(crate) mod clip_diagnosis;
 pub(crate) use preview_clip::finish as prepared_preview;
 pub(crate) mod cue_trim;
 mod deck_input;
+pub(crate) mod extra_decks;
+mod quantized_start;
 mod fixed_mix;
 mod key_reference;
 mod preview_clip;
 mod sample_preview;
 mod scene_loop;
 pub(crate) use scene_loop::SceneLoopControl;
+pub(crate) mod master_dynamics;
+pub(crate) mod master_meter;
+mod master_output;
+mod master_stages;
+pub(crate) mod mixer_routing;
 pub(crate) mod tempo_preview;
+use crate::beatgrid::BeatGrid;
 use crate::deck_render::{DeckRenderer, RenderControl, RenderFormat, SeekFrame};
 use crate::looping::{frame_at, frame_time, FrameLoop, PcmSource};
 use crate::playback_speed::PlaybackSpeed;
@@ -77,7 +85,8 @@ impl DeckId {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MixerLevels {
     pub crossfader: f32,
     pub channel_a: f32,
@@ -94,21 +103,16 @@ impl Default for MixerLevels {
 }
 impl MixerLevels {
     /// Linear curve. Invalid control input is muted rather than passed to Rodio.
+    #[cfg(test)]
     pub fn volumes(self) -> (f32, f32) {
-        fn unit(v: f32) -> f32 {
-            if v.is_finite() {
-                v.clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        }
-        let x = unit(self.crossfader);
-        (unit(self.channel_a) * (1.0 - x), unit(self.channel_b) * x)
+        let [a, b] = mixer_routing::gains(self, mixer_routing::DEFAULT_STRIPS);
+        (a, b)
     }
 }
 
 #[derive(Clone)]
 pub struct PreparedTrack {
+    disk_stamp: Option<(u64, std::time::SystemTime)>,
     keylock: Option<(f64, Arc<drdj_keylock::PreparedKeylock>)>,
     pub title: String,
     path: Arc<Path>,
@@ -152,7 +156,10 @@ impl PreparedTrack {
         cancel: &crate::cancellation::Cancellation,
         bpm_hint: f32,
     ) -> Result<Self, String> {
+        let before = crate::stem_control::disk_stamp(path);
         let (canonical, channels, rate, samples) = decode_pcm(path, limit, cancel)?;
+        let disk_stamp =
+            before.filter(|stamp| Some(*stamp) == crate::stem_control::disk_stamp(&canonical));
         let overview = crate::waveform::peak_overview(&samples, channels).into();
         cancel.check()?;
         let detail = Arc::new(crate::waveform::DetailPeaks::new(&samples, channels, rate));
@@ -167,6 +174,7 @@ impl PreparedTrack {
         };
         cancel.check()?;
         Ok(Self {
+            disk_stamp,
             keylock: None,
             path: canonical.into(),
             title: path
@@ -239,6 +247,11 @@ pub(crate) fn decode_pcm(
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<(std::path::PathBuf, u16, u32, Vec<f32>), String> {
     cancel.check()?;
+    if crate::video_media::demux(path).is_some() {
+        let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let (channels, rate, pcm) = crate::video_media::audio(&canonical, limit, cancel)?;
+        return Ok((canonical, channels, rate, pcm));
+    }
     if !crate::audio_formats::supported(path) {
         return Err("Select a supported audio file".into());
     }
@@ -313,11 +326,29 @@ struct Deck {
     loop_active: bool,
     speed: Option<PlaybackSpeed>,
     base_factor: f64,
+    // Signed basis points relative to base_factor. GUI/MIDI buttons use ±200.
     nudge: i32,
     sync_factor: f64,
     grid: Option<crate::beatgrid::BeatGrid>,
 }
 impl Deck {
+    /// Analysis is scoped to the current sync request. A newer deck grid invalidates
+    /// an older suggestion, even if its rounded tempo happens to be the same.
+    fn sync_grid<'a>(&'a self, proposed: Option<&'a BeatGrid>) -> Result<&'a BeatGrid, String> {
+        match (self.grid.as_ref(), proposed) {
+            (Some(live), Some(expected)) if live != expected => {
+                Err("Refresh the phrase suggestions.".into())
+            }
+            (Some(live), _) => Ok(live),
+            (None, Some(grid)) => {
+                let track = self.track.as_ref().ok_or("Load both decks before matching tempo")?;
+                grid.validate_duration(track.duration())?;
+                Ok(grid)
+            }
+            (None, None) => Err("Save manual grids on both decks before matching tempo".into()),
+        }
+    }
+
     fn empty() -> Self {
         Self {
             meter: None,
@@ -342,6 +373,7 @@ impl Drop for SourceRetirement {
     }
 }
 struct RetiredTrack {
+    _stems: Option<Arc<crate::stem_control::Control>>,
     _track: PreparedTrack,
     _meter: Option<Arc<crate::peak_meter::ChannelMeter>>,
     released: Arc<AtomicBool>,
@@ -358,7 +390,7 @@ impl Deck {
         }
         if self.render.as_ref().is_some_and(|r| r.sync_expired()) {
             self.track.as_ref().map_or(1., |track| {
-                PlaybackSpeed::nudged(self.base_factor, self.nudge, track.samples.sample_rate())
+                PlaybackSpeed::bent(self.base_factor, self.nudge, track.samples.sample_rate())
                     .unwrap()
                     .effective_factor()
             })
@@ -406,7 +438,7 @@ impl<S: Source> Iterator for DeckOutput<S> {
             if self.render.stopped.load(Ordering::Acquire) {
                 return None;
             }
-            self.enabled_frame = self.render.output_enabled.load(Ordering::Acquire);
+            self.enabled_frame = self.render.enabled_for_frame();
             self.muted_seek_frame = !self.enabled_frame && self.render.pending_terminal_seek();
         }
         let sample = if self.enabled_frame {
@@ -439,6 +471,16 @@ impl<S: Source> Source for DeckOutput<S> {
         None
     }
 }
+/// Read-only timing for visual updates, without cloning track titles or peak data.
+pub(crate) struct DeckTiming {
+    pub playing: bool,
+    pub position: Duration,
+    pub grid: Option<crate::beatgrid::BeatGrid>,
+    pub tempo: Option<crate::tempo::TempoEstimate>,
+    pub loop_active: bool,
+    pub effective_speed: f64,
+}
+
 pub struct DeckSnapshot {
     pub path: Option<Arc<Path>>,
     pub title: String,
@@ -469,11 +511,23 @@ impl DeckSnapshot {
 }
 
 pub struct DualDeckEngine {
+    remix_input: deck_input::Input<crate::live_remix::render::Voice>,
+    pub(crate) broadcast_feed: Arc<crate::recording::Feed>,
+    pub(crate) recording_feed: Arc<crate::recording::Feed>,
     tempo_preview: Arc<tempo_preview::PreviewControl>,
     pub(crate) source_monitor: Arc<crate::source_monitor::Feed>,
     sampler: Arc<crate::sampler::Shared>,
     decks: [RefCell<Deck>; 2],
     levels: Cell<MixerLevels>,
+    strips: Cell<[mixer_routing::Strip; 2]>,
+    routing: Cell<mixer_routing::Routing>,
+    extra: extra_decks::ExtraDecks,
+    master_level: Arc<std::sync::atomic::AtomicU32>,
+    pub(crate) mastering: Arc<master_dynamics::Controls>,
+    pub(crate) master_meter: Arc<master_meter::Feed>,
+    pub(crate) mastering_presets: Cell<[Option<[f32; 32]>; 4]>,
+    pub(crate) mastering_info: Cell<[mixer_routing::PresetInfo; 4]>,
+    pub(crate) mastering_venue: Cell<u8>,
     cue_enabled: [Cell<bool>; 2],
     monitor_settings: Cell<crate::output_routing::MonitorSettings>,
     mix_controls: [Arc<crate::cue_bus::DeckMixControl>; 2],
@@ -493,6 +547,7 @@ pub struct DualDeckEngine {
     retired: RefCell<Vec<RetiredTrack>>,
     // Shared producer timeline; completed-frame stamps are consumed by one-shot sync.
     render_clock: Arc<crate::render_bus::RenderClock>,
+    beat_start: Arc<crate::deck_render::BeatStart>,
     clock_observer: RefCell<crate::render_bus::ClockObserver>,
     control_clock: Box<dyn Fn() -> std::time::Instant>,
     // Drop explicitly stops the owned device before releasing track-buffer owners.
@@ -518,7 +573,14 @@ impl DualDeckEngine {
         {
             return Err("Pause both decks before changing audio device".into());
         }
-        self.set_levels(old.levels.get());
+        self.routing.set(old.routing.get());
+        self.copy_extra(old)?;
+        self.set_mixer_strips(old.levels.get(), old.strips.get());
+        self.set_master_volume(old.master_volume());
+        self.mastering.set_full(old.mastering.settings(), old.mastering.extras())?;
+        self.mastering_presets.set(old.mastering_presets.get());
+        self.mastering_info.set(old.mastering_info.get());
+        self.mastering_venue.set(old.mastering_venue.get());
         for id in [DeckId::A, DeckId::B] {
             self.set_eq(id, old.eq_settings(id))?;
             for slot in 0..3 {
@@ -657,6 +719,7 @@ impl DualDeckEngine {
         let mix_controls: [Arc<crate::cue_bus::DeckMixControl>; 2] =
             std::array::from_fn(|_| crate::cue_bus::DeckMixControl::new());
         let source_monitor = crate::source_monitor::Feed::new();
+        let recording_feed = crate::recording::Feed::new();
         let fx_controls: [[Arc<crate::fx_chain::Control>; 3]; 2] = std::array::from_fn(|_| {
             std::array::from_fn(|_| crate::fx_chain::Control::new(output_rate))
         });
@@ -672,6 +735,8 @@ impl DualDeckEngine {
         let [(input_a, output_a), (input_b, output_b)] =
             [(0, rings_a), (1, rings_b)].map(|(index, rings)| {
                 let (input, output) = deck_input::channel(output_channels, output_rate);
+                let output =
+                    crate::recording::Tap::new(output, recording_feed.clone(), index as u8 + 1);
                 let output = crate::fx_chain::chain(
                     output,
                     &fx_controls[index],
@@ -682,7 +747,17 @@ impl DualDeckEngine {
                 (input, Box::new(output) as Box<dyn Source + Send>)
             });
         let deck_output = fixed_mix::FixedDeckMix::new(sampler_bus, [output_a, output_b]);
-        let (bus, render_clock) = crate::render_bus::RenderBus::new(deck_output);
+        let (extra, extra_outputs) = extra_decks::ExtraDecks::new(output_channels, output_rate);
+        let all_decks = fixed_mix::FixedDeckMix::new(deck_output, extra_outputs);
+        let (remix_input, remix_output) = deck_input::channel(output_channels, output_rate);
+        let all_decks = crate::live_remix::render::Layer(all_decks, remix_output);
+        let (master, master_level) = master_output::MasterOutput::new(all_decks);
+        let mastering = Arc::clone(&master.dynamics.control);
+        let master_meter = Arc::clone(&master.meter.feed);
+        let master = crate::recording::Tap::new(master, recording_feed.clone(), 3);
+        let broadcast_feed = crate::recording::Feed::new();
+        let master = crate::recording::Tap::new(master, broadcast_feed.clone(), 3);
+        let (bus, render_clock) = crate::render_bus::RenderBus::new(master);
         // Meter only the logical post-fader master, before physical output routing.
         let (bus, output_routing) =
             crate::output_routing::PairRouter::new(crate::source_monitor::Tap::new(
@@ -695,11 +770,23 @@ impl DualDeckEngine {
         // Empty decks add no source. At EOF an installed renderer remains available for seeking.
         let decks = std::array::from_fn(|_| RefCell::new(Deck::empty()));
         let engine = Self {
+            remix_input,
+            broadcast_feed,
+            recording_feed,
             tempo_preview,
             source_monitor,
             sampler,
             decks,
             levels: Cell::new(MixerLevels::default()),
+            strips: Cell::new(mixer_routing::DEFAULT_STRIPS),
+            routing: Cell::default(),
+            master_level,
+            mastering,
+            master_meter,
+            mastering_presets: Cell::new([None; 4]),
+            mastering_info: Cell::default(),
+            mastering_venue: Cell::new(0),
+            extra,
             cue_enabled: std::array::from_fn(|_| Cell::new(false)),
             monitor_settings: Cell::new(Default::default()),
             mix_controls,
@@ -724,6 +811,7 @@ impl DualDeckEngine {
             output_failed: Arc::new(AtomicBool::new(false)),
             retired: RefCell::new(Vec::new()),
             render_clock,
+            beat_start: Arc::default(),
             clock_observer: RefCell::new(crate::render_bus::ClockObserver::default()),
             control_clock,
             _stream: None,
@@ -733,6 +821,8 @@ impl DualDeckEngine {
     }
     /// Destroy returned renderers before releasing their retained PCM and channel meters.
     pub fn collect_retired(&self) {
+        self.remix_input.collect();
+        self.extra.collect();
         for input in &self.deck_inputs {
             input.collect();
         }
@@ -770,6 +860,9 @@ impl DualDeckEngine {
         id: DeckId,
         clip: Option<(f64, drdj_keylock::PreparedKeylock)>,
     ) -> Result<(), String> {
+        if clip.is_some() && self.stem_control(id).is_some_and(|s| s.active()) {
+            return Err("Turn off the stem mix before enabling Keylock.".into());
+        }
         let snapshot = self.snapshot(id);
         let mut track = self.decks[id.index()]
             .borrow()
@@ -816,7 +909,9 @@ impl DualDeckEngine {
     }
     pub fn try_install(&self, id: DeckId, track: PreparedTrack) -> Result<(), String> {
         if track.samples.channels() > 2
-            && (self.cue_enabled.iter().any(Cell::get)
+            && ((self.any_stem_cue()
+                || self.cue_enabled.iter().any(Cell::get)
+                || self.extra.mix.iter().any(|c| c.cue()))
                 || self.monitor_settings.get().mix > 0.
                 || self.monitor_settings.get().split)
         {
@@ -878,7 +973,9 @@ impl DualDeckEngine {
             return Err("Wait for matching Keylock preparation".into());
         }
         if track.samples.channels() > 2
-            && (self.cue_enabled.iter().any(Cell::get)
+            && ((self.any_stem_cue()
+                || self.cue_enabled.iter().any(Cell::get)
+                || self.extra.mix.iter().any(|c| c.cue()))
                 || self.monitor_settings.get().mix > 0.
                 || self.monitor_settings.get().split)
         {
@@ -922,8 +1019,12 @@ impl DualDeckEngine {
             std::mem::replace(&mut *deck, Deck::empty())
         };
         self.deck_inputs[id.index()].replace(None);
+        if old.render.as_ref().is_some_and(|r| r.stems.cued()) {
+            let _ = self.set_headphone_cue(id, self.headphone_cue(id));
+        }
         if let (Some(track), Some(released)) = (old.track.take(), old.source_retired.take()) {
             self.retired.borrow_mut().push(RetiredTrack {
+                _stems: old.render.as_ref().map(|r| r.stems.clone()),
                 _track: track,
                 _meter: old.meter.take(),
                 released,
@@ -1024,6 +1125,7 @@ impl DualDeckEngine {
             },
             handoff.as_deref(),
         );
+        render.attach_beat_start(id.index(), self.beat_start.clone(), self.render_clock.clone());
         let renderer = DeckRenderer::new(
             source,
             Arc::clone(&render),
@@ -1061,7 +1163,8 @@ impl DualDeckEngine {
                 },
             ),
             Arc::clone(&self.mix_controls[id.index()]),
-        );
+        )
+        .with_stems(render.stems.clone());
         self.deck_inputs[id.index()].replace(Some(DeckOutput {
             source,
             render: Arc::clone(&render),
@@ -1091,8 +1194,12 @@ impl DualDeckEngine {
             },
         );
         // Keep the old PCM and meter alive until its output acknowledges retirement.
+        if old.render.as_ref().is_some_and(|r| r.stems.cued()) {
+            let _ = self.set_headphone_cue(id, self.headphone_cue(id));
+        }
         if let (Some(track), Some(released)) = (old.track.take(), old.source_retired.take()) {
             self.retired.borrow_mut().push(RetiredTrack {
+                _stems: old.render.as_ref().map(|r| r.stems.clone()),
                 _track: track,
                 _meter: old.meter.take(),
                 released,
@@ -1151,6 +1258,23 @@ impl DualDeckEngine {
             .render
             .as_ref()
             .is_some_and(|render| render.scratching())
+    }
+
+    /// Signed DVS transport rate when an external timecode controls this deck.
+    pub(crate) fn mix_timecode_speed(&self, id: DeckId) -> Option<f64> {
+        #[cfg(feature = "dvs-xwax")]
+        {
+            self.decks[id.index()]
+                .borrow()
+                .render
+                .as_ref()
+                .and_then(|render| render.external_speed())
+        }
+        #[cfg(not(feature = "dvs-xwax"))]
+        {
+            let _ = id;
+            None
+        }
     }
     /// DVS uses the shared fixed renderer, bypassing Keylock like a real scratch.
     /// This never reloads PCM or allocates a replacement source on each update.
@@ -1231,6 +1355,119 @@ impl DualDeckEngine {
             .is_some_and(|r| r.censoring())
     }
     /// Seek shared PCM on the control plane without waiting for audio feedback.
+    /// Jump an exact musical distance without replacing the source or resetting playback speed.
+    pub(crate) fn active_pad_token(&self, id: DeckId) -> usize {
+        self.decks[id.index()].borrow().render.as_ref().map_or(0, |r| r.active_pad_token())
+    }
+
+    /// Keep a running voice for rapid hits. The full seek still owns transport changes.
+    pub(crate) fn recall_pad_cue(&self, id: DeckId, time: Duration) -> Result<(), String> {
+        {
+            let deck = self.decks[id.index()].borrow();
+            let track = deck.track.as_ref().ok_or("Load a track first")?;
+            let render = deck.render.as_ref().ok_or("Load a track first")?;
+            #[cfg(feature = "dvs-xwax")]
+            if render.external_active() {
+                return Err("Release timecode control before jumping".into());
+            }
+            if deck.playing() && !deck.loop_active && deck.nudge == 0
+                && !render.scratching() && !render.censoring() && time < track.duration()
+            {
+                let rate = track.samples.sample_rate();
+                let frame = frame_at(time, rate).min(track.samples.frames().saturating_sub(1));
+                render.pad_seek(SeekFrame { frame, time: frame_time(frame, rate) });
+                return Ok(());
+            }
+        }
+        self.seek_position(id, time)
+    }
+
+    pub(crate) fn pad_jump(
+        &self,
+        id: DeckId,
+        slot: usize,
+        snap: Option<crate::beatgrid::QuantizeStep>,
+    ) -> Result<(), String> {
+        const OFFSETS: [i32; 8] = [-32, -16, -8, -4, 4, 8, 16, 32];
+        let beats = *OFFSETS.get(slot).ok_or("Unknown beat jump pad")?;
+        let deck = self.decks[id.index()].borrow();
+        let track = deck.track.as_ref().ok_or("Load a track first")?;
+        let render = deck.render.as_ref().ok_or("Load a track first")?;
+        let grid = deck.grid.ok_or("Set a beat grid first")?;
+        if deck.loop_active || render.scratching() || render.censoring() {
+            return Err("Release the loop, scratch or censor before jumping".into());
+        }
+        #[cfg(feature = "dvs-xwax")]
+        if render.external_active() {
+            return Err("Release timecode control before jumping".into());
+        }
+        let rate = track.samples.sample_rate();
+        let position = render.position();
+        let origin = match snap {
+            Some(step) => frame_time(grid.nearest_quantized_frame(position, rate, step)?, rate),
+            None => position,
+        };
+        let time = grid.pad_jump(origin, track.duration(), beats);
+        let frame = if time == track.duration() {
+            track.samples.frames()
+        } else {
+            frame_at(time, rate)
+        };
+        render.pad_seek(SeekFrame {
+            time: frame_time(frame, rate),
+            frame,
+        });
+        Ok(())
+    }
+
+    /// Hold a source-loop overlay while the ordinary transport continues in the renderer.
+    pub(crate) fn hold_performance_pad(
+        &self,
+        id: DeckId,
+        slot: usize,
+        slice: bool,
+        held: bool,
+        snap: Option<crate::beatgrid::QuantizeStep>,
+    ) -> Result<(), String> {
+        let deck = self.decks[id.index()].borrow();
+        let token = 1 + slot + if slice { 8 } else { 0 };
+        if !held {
+            if let Some(render) = &deck.render {
+                render.held_pad(token, None);
+            }
+            return Ok(());
+        }
+        let render = deck.render.as_ref().ok_or("Load a track first")?;
+        let track = deck.track.as_ref().ok_or("Load a track first")?;
+        if !deck.playing()
+            || render.scratching()
+            || render.censoring()
+            || deck.loop_active
+            || render.trigger_pending()
+        {
+            return Err("Play the deck and release other transport effects first".into());
+        }
+        if track.samples.channels() > 2 {
+            return Err("Roll and slicer require mono or stereo audio".into());
+        }
+        let grid = deck.grid.ok_or("Set a beat grid first")?;
+        let rate = track.samples.sample_rate();
+        let position = render.position();
+        let start = match snap {
+            Some(step) => frame_time(grid.nearest_quantized_frame(position, rate, step)?, rate),
+            None => position,
+        };
+        let region = grid.pad_region(
+            start,
+            rate,
+            track.samples.frames(),
+            slot,
+            slice,
+        )?;
+        render.held_pad(token, Some(region));
+        Ok(())
+    }
+
     pub fn seek_percent(&self, id: DeckId, percent: f32) -> Result<(), String> {
         if !percent.is_finite() {
             return Err("Invalid seek position".into());
@@ -1279,6 +1516,7 @@ impl DualDeckEngine {
         &self,
         id: DeckId,
         target: Duration,
+        proposed: Option<&BeatGrid>,
     ) -> Result<(Arc<RenderControl>, usize, usize), String> {
         if self.output_failed() {
             return Err("Audio output unavailable".into());
@@ -1303,6 +1541,7 @@ impl DualDeckEngine {
         let grid = deck
             .grid
             .as_ref()
+            .or(proposed)
             .ok_or("Save a beatgrid before scheduling a section jump")?;
         let rate = track.samples.sample_rate();
         let at = grid.next_bar_frame(render.position(), rate)?;
@@ -1333,7 +1572,92 @@ impl DualDeckEngine {
         id: DeckId,
         target: Duration,
     ) -> Result<(), String> {
-        self.section_jump_target(id, target).map(|_| ())
+        self.section_jump_target(id, target, None).map(|_| ())
+    }
+
+    /// Arm the follower against a future phrase on the reference deck's source timeline.
+    /// Both positions come from the same completed output frame; the usual section fade
+    /// and frame-boundary trigger run in the existing renderer.
+    pub(crate) fn schedule_phrase_alignment(
+        &self,
+        id: DeckId,
+        source: Duration,
+        target: Duration,
+        factor: f64,
+        grids: &[BeatGrid; 2],
+    ) -> Result<PendingSectionJump, String> {
+        if !factor.is_finite()
+            || (self.tempo_match_with_grids(id, Some(grids))? - factor).abs() > 1e-8
+            || self
+                .keylock_factor(id)
+                .is_some_and(|prepared| (prepared - factor).abs() > 1e-8)
+        {
+            return Err("Prepare the matched Keylock tempo before phase Sync".into());
+        }
+        let (render, _, to) = self.section_jump_target(id, target, Some(&grids[id.index()]))?;
+        let at = {
+            let own = self.decks[id.index()].borrow();
+            let reference = self.decks[1 - id.index()].borrow();
+            let master = reference.render.as_ref().ok_or("Missing renderer")?;
+            if !reference.playing()
+                || reference.loop_active
+                || reference.nudge != 0
+                || reference.sync_factor != 1.
+                || master.scratching()
+                || master.censoring()
+                || master.external_active()
+                || render.external_active()
+                || master.active_pad_token() != 0
+                || render.active_pad_token() != 0
+                || master.trigger_pending()
+                || render.trigger_pending()
+            {
+                return Err("Release conflicting deck controls before phrase sync.".into());
+            }
+            let (own_at, ref_at) = self
+                .fresh_phase_positions(&own, &reference)
+                .ok_or("Wait for fresh playing deck frames before Sync")?;
+            let wait = source
+                .checked_sub(ref_at)
+                .ok_or("The source phrase has passed.")?
+                .as_secs_f64()
+                / reference.actual_speed();
+            if wait < 0.08 {
+                return Err("The source phrase has passed.".into());
+            }
+            let track = own.track.as_ref().ok_or("No track loaded")?;
+            let at = frame_at(
+                own_at + Duration::from_secs_f64(wait * factor),
+                track.samples.sample_rate(),
+            );
+            let fade = crate::deck_render::section_jump_fade_frames(self.output_rate);
+            let tail = (f64::from(fade) * f64::from(track.samples.sample_rate()) * factor
+                / f64::from(self.output_rate))
+            .ceil() as usize;
+            if at >= track.samples.frames()
+                || track.samples.frames().saturating_sub(at) < tail
+                || track.samples.frames().saturating_sub(to) < tail
+            {
+                return Err("Phrase sync point is outside the playable track.".into());
+            }
+            at
+        };
+        self.set_speed(id, factor)?;
+        let serial = render.schedule_section_jump(at, to);
+        Ok(PendingSectionJump { render, serial })
+    }
+
+    pub(crate) fn phrase_time_error(
+        &self,
+        id: DeckId,
+        source: Duration,
+        target: Duration,
+    ) -> Option<f64> {
+        let own = self.decks[id.index()].borrow();
+        let master = self.decks[1 - id.index()].borrow();
+        let (b, a) = self.fresh_phase_positions(&own, &master)?;
+        let elapsed = a.checked_sub(source)?.as_secs_f64() / master.actual_speed();
+        Some((b.checked_sub(target)?.as_secs_f64() / own.actual_speed() - elapsed).abs())
     }
 
     pub(crate) fn schedule_section_jump(
@@ -1341,7 +1665,7 @@ impl DualDeckEngine {
         id: DeckId,
         target: Duration,
     ) -> Result<PendingSectionJump, String> {
-        let (render, at, to) = self.section_jump_target(id, target)?;
+        let (render, at, to) = self.section_jump_target(id, target, None)?;
         let serial = render.schedule_section_jump(at, to);
         Ok(PendingSectionJump { render, serial })
     }
@@ -1385,7 +1709,32 @@ impl DualDeckEngine {
         Ok(())
     }
     /// One-shot tempo matching from confirmed constant grids; no beat-phase alignment.
+    pub(crate) fn beat_transport_playing(&self, id: DeckId) -> bool {
+        self.decks[id.index()].borrow().playing() && !self.pending_quantized_start(id)
+    }
+
     pub fn tempo_match_factor(&self, id: DeckId) -> Result<f64, String> {
+        self.tempo_match_with_grids(id, None)
+    }
+
+    /// Match against the live grids, falling back to deck-indexed A/B analysis.
+    pub(crate) fn tempo_match_with_grids(
+        &self,
+        id: DeckId,
+        grids: Option<&[BeatGrid; 2]>,
+    ) -> Result<f64, String> {
+        let own = self.decks[id.index()].borrow();
+        let reference = self.decks[1 - id.index()].borrow();
+        self.sync_timing(id, &own, &reference, grids).map(|(factor, _, _)| factor)
+    }
+
+    fn sync_timing<'a>(
+        &self,
+        id: DeckId,
+        target: &'a Deck,
+        reference: &'a Deck,
+        grids: Option<&'a [BeatGrid; 2]>,
+    ) -> Result<(f64, &'a BeatGrid, &'a BeatGrid), String> {
         if self.censoring(id)
             || self.censoring(if id == DeckId::A {
                 DeckId::B
@@ -1395,8 +1744,6 @@ impl DualDeckEngine {
         {
             return Err("Release Censor on both decks before Sync".into());
         }
-        let target = self.decks[id.index()].borrow();
-        let reference = self.decks[1 - id.index()].borrow();
         let track = target
             .track
             .as_ref()
@@ -1405,12 +1752,8 @@ impl DualDeckEngine {
             .track
             .as_ref()
             .ok_or("Load both decks before matching tempo")?;
-        let own_grid = target
-            .grid
-            .ok_or("Save manual grids on both decks before matching tempo")?;
-        let reference_grid = reference
-            .grid
-            .ok_or("Save manual grids on both decks before matching tempo")?;
+        let own_grid = target.sync_grid(grids.map(|g| &g[id.index()]))?;
+        let reference_grid = reference.sync_grid(grids.map(|g| &g[1 - id.index()]))?;
         if !own_grid.is_constant_tempo() || !reference_grid.is_constant_tempo() {
             return Err("Tempo matching currently requires constant-tempo grids".into());
         }
@@ -1420,7 +1763,7 @@ impl DualDeckEngine {
         let reference_speed = reference.actual_speed();
         let factor = reference_grid.bpm() * reference_speed / own_grid.bpm();
         PlaybackSpeed::new(factor, track.samples.sample_rate())?;
-        Ok(factor)
+        Ok((factor, own_grid, reference_grid))
     }
     fn fresh_phase_positions(&self, own: &Deck, reference: &Deck) -> Option<(Duration, Duration)> {
         self.fresh_phase_positions_at(own, reference, self.control_now(), || self.control_now())
@@ -1480,9 +1823,18 @@ impl DualDeckEngine {
         id: DeckId,
         alignment: crate::phase_sync::Alignment,
     ) -> Result<usize, String> {
-        self.tempo_match_factor(id)?;
+        self.phase_sync_plan(id, alignment, None).map(|(_, frame)| frame)
+    }
+
+    fn phase_sync_plan(
+        &self,
+        id: DeckId,
+        alignment: crate::phase_sync::Alignment,
+        grids: Option<&[BeatGrid; 2]>,
+    ) -> Result<(f64, usize), String> {
         let own = self.decks[id.index()].borrow();
         let reference = self.decks[1 - id.index()].borrow();
+        let (factor, own_grid, reference_grid) = self.sync_timing(id, &own, &reference, grids)?;
         if !own.playing() || !reference.playing() {
             return Err("Play both decks before phase sync".into());
         }
@@ -1492,19 +1844,56 @@ impl DualDeckEngine {
         let track = own.track.as_ref().unwrap();
         let own_render = own.render.as_ref().unwrap();
         let reference_render = reference.render.as_ref().unwrap();
-        let positions = self
-            .fresh_phase_positions(&own, &reference)
+        let positions = if grids.is_some() {
+            if self.output_failed() {
+                return Err("Audio output unavailable".into());
+            }
+            if own.sync_factor != 1. || reference.sync_factor != 1.
+                || [own_render, reference_render].into_iter().any(|r| {
+                    r.scratching() || r.external_active() || r.trigger_pending() || r.active_pad_token() != 0
+                })
+            {
+                return Err("Release conflicting deck controls before phrase sync.".into());
+            }
+            self.fresh_phase_positions(&own, &reference)
+                .ok_or("Wait for fresh playing deck frames before Sync")?
+        } else {
             // Explicit pending commands retain the previous one-shot control-position semantics.
-            .unwrap_or_else(|| (own_render.position(), reference_render.position()));
-        crate::phase_sync::target_frame_mode(
-            own.grid.unwrap(),
+            self.fresh_phase_positions(&own, &reference)
+                .unwrap_or_else(|| (own_render.position(), reference_render.position()))
+        };
+        let frame = crate::phase_sync::target_frame_mode(
+            *own_grid,
             positions.0,
-            reference.grid.unwrap(),
+            *reference_grid,
             positions.1,
             track.samples.sample_rate(),
             track.samples.frames(),
             alignment,
-        )
+        )?;
+        Ok((factor, frame))
+    }
+
+    /// Apply a guide beat/bar match without installing a proposed grid. Reuse the
+    /// renderer's short pad-seek fade while preserving the matched playback rate.
+    pub(crate) fn phase_sync_with_grids(
+        &self,
+        id: DeckId,
+        alignment: crate::phase_sync::Alignment,
+        grids: &[BeatGrid; 2],
+    ) -> Result<(), String> {
+        let (factor, frame) = self.phase_sync_plan(id, alignment, Some(grids))?;
+        let (render, rate) = {
+            let deck = self.decks[id.index()].borrow();
+            let track = deck.track.as_ref().ok_or("No track loaded")?;
+            if track.keylock.as_ref().is_some_and(|(prepared, _)| (prepared - factor).abs() > 1e-10) {
+                return Err("Prepare the matched Keylock tempo before phase Sync".into());
+            }
+            (deck.render.clone().ok_or("Missing renderer")?, track.samples.sample_rate())
+        };
+        self.set_speed(id, factor)?;
+        render.pad_seek(SeekFrame { frame, time: frame_time(frame, rate) });
+        Ok(())
     }
     pub fn phase_sync_once(
         &self,
@@ -1694,26 +2083,72 @@ impl DualDeckEngine {
     pub fn rendered_frames(&self) -> u64 {
         self.render_clock.completed.load(Ordering::Acquire)
     }
+    pub(crate) fn remix_material(&self, id: DeckId) -> Option<crate::live_remix::Material> {
+        let deck = self.decks[id.index()].borrow();
+        let track = deck.track.as_ref()?;
+        Some(crate::live_remix::Material::new(
+            track.samples.shared_samples(),
+            track.overview.clone(),
+            track.samples.sample_rate(),
+            track.samples.channels(),
+            track.title.clone(),
+        ))
+    }
+    pub(crate) fn remix_matches(&self, id: DeckId, material: &crate::live_remix::Material) -> bool {
+        self.decks[id.index()]
+            .borrow()
+            .track
+            .as_ref()
+            .is_some_and(|track| Arc::ptr_eq(&material.pcm, &track.samples.shared_samples()))
+    }
+    pub(crate) fn remix_play(
+        &self,
+        source: crate::live_remix::Material,
+        program: crate::live_remix::render::Program<'_>,
+    ) -> Result<Arc<crate::live_remix::render::Position>, String> {
+        let (voice, position) = crate::live_remix::render::Voice::new(
+            source,
+            program,
+            self.output_channels,
+            self.output_rate,
+            self.render_clock.clone(),
+        )?;
+        self.remix_input.replace(Some(voice));
+        Ok(position)
+    }
+    pub(crate) fn remix_stop(&self) {
+        self.remix_input.replace(None);
+    }
     pub fn sync_observation(
         &self,
         id: DeckId,
         alignment: crate::phase_sync::Alignment,
     ) -> Option<(f64, u64, f64)> {
-        let nominal = self.tempo_match_factor(id).ok()?;
+        self.sync_observation_with_grids(id, alignment, None)
+    }
+
+    /// Observe fresh output positions against the same A/B evidence as the guide command.
+    pub(crate) fn sync_observation_with_grids(
+        &self,
+        id: DeckId,
+        alignment: crate::phase_sync::Alignment,
+        grids: Option<&[BeatGrid; 2]>,
+    ) -> Option<(f64, u64, f64)> {
         let own = self.decks[id.index()].borrow();
         let reference = self.decks[1 - id.index()].borrow();
+        let (nominal, own_grid, reference_grid) = self.sync_timing(id, &own, &reference, grids).ok()?;
         if !own.playing() || !reference.playing() || own.loop_active || reference.loop_active {
             return None;
         }
         let (a, b) = self.fresh_phase_positions(&own, &reference)?;
         let error = match alignment {
             crate::phase_sync::Alignment::Beat => {
-                crate::phase_sync::beat_displacement(own.grid?, a, reference.grid?, b).ok()?
+                crate::phase_sync::beat_displacement(*own_grid, a, *reference_grid, b).ok()?
             }
             _ => crate::phase_sync::alignment_displacement(
-                own.grid?,
+                *own_grid,
                 a,
-                reference.grid?,
+                *reference_grid,
                 b,
                 alignment,
             )
@@ -1741,7 +2176,7 @@ impl DualDeckEngine {
             return Err("Sync correction requires playing without loops or nudge".into());
         }
         let rate = track.samples.sample_rate();
-        let requested = deck.base_factor * (1. + f64::from(deck.nudge) * 0.02) * factor;
+        let requested = deck.base_factor * (1. + f64::from(deck.nudge) / 10_000.) * factor;
         let speed = PlaybackSpeed::new(requested, rate)?;
         if deck.sync_factor == factor && factor == 1. {
             return Ok(());
@@ -1759,7 +2194,7 @@ impl DualDeckEngine {
                 None,
             );
         } else {
-            let neutral = PlaybackSpeed::nudged(deck.base_factor, deck.nudge, rate)?;
+            let neutral = PlaybackSpeed::bent(deck.base_factor, deck.nudge, rate)?;
             let until = self
                 .rendered_frames()
                 .checked_add(u64::from(self.output_rate).div_ceil(10))
@@ -1794,7 +2229,26 @@ impl DualDeckEngine {
             }
             deck.base_factor
         };
-        self.set_rate_state(id, base, direction)
+        self.set_rate_state(id, base, direction * 200)
+    }
+    /// Apply a transient CDJ rim bend without changing the saved pitch fader.
+    pub(crate) fn set_jog_bend(&self, id: DeckId, ratio: f64) -> Result<(), String> {
+        if !ratio.is_finite() || ratio.abs() > 0.5 {
+            return Err("Jog bend exceeds 50%".into());
+        }
+        let base = {
+            let deck = self.decks[id.index()].borrow();
+            if !deck.playing() {
+                return Err("Play the deck before nudging".into());
+            }
+            deck.base_factor
+        };
+        // Round the limits inward so an extreme pitch fader cannot push the
+        // output beyond the engine's supported range, even by one basis point.
+        let min = ((0.5 / base - 1.) * 10_000.).ceil() as i32;
+        let max = ((2.0 / base - 1.) * 10_000.).floor() as i32;
+        let bps = ((ratio * 10_000.).round() as i32).clamp(min, max);
+        self.set_rate_state(id, base, bps)
     }
     fn reset_nudge_for_replacement(&self, id: DeckId) {
         let mut deck = self.decks[id.index()].borrow_mut();
@@ -1815,7 +2269,7 @@ impl DualDeckEngine {
                 return Err("Prepare the requested Keylock tempo first".into());
             }
         }
-        let speed = PlaybackSpeed::nudged(factor, nudge, track.samples.sample_rate())?;
+        let speed = PlaybackSpeed::bent(factor, nudge, track.samples.sample_rate())?;
         if deck.base_factor == factor && deck.nudge == nudge && deck.sync_factor == 1. {
             return Ok(());
         }
@@ -2022,7 +2476,7 @@ impl DualDeckEngine {
                 frame,
             });
             let speed =
-                PlaybackSpeed::nudged(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
+                PlaybackSpeed::bent(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
             deck.render.as_ref().unwrap().publish(
                 speed.output_rate().get(),
                 deck.playing(),
@@ -2054,7 +2508,7 @@ impl DualDeckEngine {
             frame: region.start,
         });
         let speed =
-            PlaybackSpeed::nudged(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
+            PlaybackSpeed::bent(deck.base_factor, deck.nudge, track.samples.sample_rate())?;
         render.publish(
             speed.output_rate().get(),
             deck.playing(),
@@ -2188,6 +2642,35 @@ impl DualDeckEngine {
     fn clear_grid(&self, id: DeckId) {
         self.decks[id.index()].borrow_mut().grid = None;
     }
+    /// Access the current deck's post-EQ, pre-fader signal for live analysis.
+    pub(crate) fn spectrum_tap(&self, id: DeckId) -> Option<Arc<crate::peak_meter::ChannelMeter>> {
+        self.decks[id.index()].borrow().meter.clone()
+    }
+
+    /// Share the loaded source with a bounded offline visual analysis job.
+    pub(crate) fn waveform_source(&self, id: DeckId) -> Option<(Arc<Vec<f32>>, usize, u32)> {
+        let deck = self.decks[id.index()].borrow();
+        let pcm = &deck.track.as_ref()?.samples;
+        Some((
+            pcm.shared_samples(),
+            usize::from(pcm.channels()),
+            pcm.sample_rate(),
+        ))
+    }
+
+    pub(crate) fn display_timing(&self, id: DeckId) -> DeckTiming {
+        let deck = self.decks[id.index()].borrow();
+        let duration = deck.track.as_ref().map_or(Duration::ZERO, PreparedTrack::duration);
+        DeckTiming {
+            playing: deck.playing(),
+            position: deck.render.as_ref().map_or(Duration::ZERO, |r| r.position()).min(duration),
+            grid: deck.grid,
+            tempo: deck.track.as_ref().and_then(|track| track.tempo),
+            loop_active: deck.loop_active,
+            effective_speed: deck.actual_speed(),
+        }
+    }
+
     pub fn snapshot(&self, id: DeckId) -> DeckSnapshot {
         let deck = self.decks[id.index()].borrow();
         let duration = deck
@@ -2222,7 +2705,7 @@ impl DualDeckEngine {
                     .map(|region| frame_time(region.end, t.samples.sample_rate()).min(t.duration()))
             }),
             loop_active: deck.loop_active,
-            nudge_direction: deck.nudge,
+            nudge_direction: deck.nudge.signum(),
             requested_speed: deck.base_factor,
             effective_speed: deck.actual_speed(),
             sync_factor: if deck.render.as_ref().is_some_and(|r| r.sync_expired()) {
@@ -2259,9 +2742,16 @@ impl DualDeckEngine {
     }
     pub fn set_levels(&self, levels: MixerLevels) {
         self.levels.set(levels);
-        let (a, b) = levels.volumes();
-        self.mix_controls[0].set_gain(a);
-        self.mix_controls[1].set_gain(b);
+        self.publish_mixer_gains(false);
+    }
+    fn publish_mixer_gains(&self, smooth: bool) {
+        for (control, gain) in self.mix_controls.iter().chain(&self.extra.mix).zip(self.routed_gains()) {
+            if smooth {
+                control.set_smooth_gain(gain);
+            } else {
+                control.set_gain(gain);
+            }
+        }
     }
     pub fn headphone_cue(&self, id: DeckId) -> bool {
         self.cue_enabled[id.index()].get()
@@ -2280,11 +2770,13 @@ impl DualDeckEngine {
             );
         }
         let any = enabled
+            || self.any_stem_cue()
             || self.cue_enabled[1 - id.index()].get()
+            || self.extra.mix.iter().any(|c| c.cue())
             || self.monitor_settings.get().mix > 0.
             || self.monitor_settings.get().split;
         self.output_routing.set_cue_enabled(any)?;
-        for control in &self.mix_controls {
+        for control in self.mix_controls.iter().chain(&self.extra.mix) {
             control.set_monitor_mode(any);
         }
         self.mix_controls[id.index()].set_cue(enabled);
@@ -2294,13 +2786,88 @@ impl DualDeckEngine {
     pub fn monitor_settings(&self) -> crate::output_routing::MonitorSettings {
         self.monitor_settings.get()
     }
+    pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<(u64, std::time::SystemTime)> {
+        self.decks[id.index()].borrow().track.as_ref()?.disk_stamp
+    }
+    pub(crate) fn stem_control(&self, id: DeckId) -> Option<Arc<crate::stem_control::Control>> {
+        self.decks[id.index()]
+            .borrow()
+            .render
+            .as_ref()
+            .map(|r| r.stems.clone())
+    }
+    fn any_stem_cue(&self) -> bool {
+        [DeckId::A, DeckId::B]
+            .into_iter()
+            .any(|id| self.stem_control(id).is_some_and(|s| s.cued()))
+    }
+    pub(crate) fn set_stem_mix(
+        &self,
+        id: DeckId,
+        mut mix: crate::stem_control::Mix,
+    ) -> Result<(), String> {
+        let control = self
+            .stem_control(id)
+            .ok_or("Load a track on the source deck.")?;
+        if !mix.valid() {
+            return Err("Invalid stem settings.".into());
+        }
+        if mix.enabled
+            && self.decks[id.index()]
+                .borrow()
+                .track
+                .as_ref()
+                .is_some_and(|t| t.samples.channels() > 2)
+        {
+            return Err("Stem mixing supports mono and stereo source tracks.".into());
+        }
+        if mix.enabled && (control.audio.get().is_none() || self.keylock_factor(id).is_some()) {
+            return Err("Load prepared stems and turn off Keylock for this deck.".into());
+        }
+        if !mix.enabled {
+            mix.cue = 0;
+        }
+        if mix.cue != 0
+            && (!self.preview_route_available()
+                || self.decks.iter().any(|d| {
+                    d.borrow()
+                        .track
+                        .as_ref()
+                        .is_some_and(|t| t.samples.channels() > 2)
+                }))
+        {
+            return Err(
+                "Stem cue requires a separate headphone pair and mono/stereo decks.".into(),
+            );
+        }
+        let other = if id == DeckId::A {
+            DeckId::B
+        } else {
+            DeckId::A
+        };
+        let monitor = mix.cue != 0
+            || self.stem_control(other).is_some_and(|s| s.cued())
+            || self.cue_enabled.iter().any(Cell::get)
+            || self.extra.mix.iter().any(|c| c.cue())
+            || self.monitor_settings.get().mix > 0.
+            || self.monitor_settings.get().split;
+        self.output_routing.set_cue_enabled(monitor)?;
+        for ch in self.mix_controls.iter().chain(&self.extra.mix) {
+            ch.set_monitor_mode(monitor);
+        }
+        control.set(mix);
+        Ok(())
+    }
     pub fn restore_monitor_state(
         &self,
         preferences: crate::output_preferences::MonitorPreferences,
     ) -> Result<(), String> {
         preferences.settings().validate()?;
-        let active =
-            preferences.split || preferences.mix > 0. || preferences.cues.into_iter().any(|v| v);
+        let active = preferences.split
+            || preferences.mix > 0.
+            || preferences.cues.into_iter().any(|v| v)
+            || self.extra.mix.iter().any(|c| c.cue())
+            || self.any_stem_cue();
         if self.output_channels < 4 {
             return Err("Monitor preferences require at least four output channels".into());
         }
@@ -2316,6 +2883,9 @@ impl DualDeckEngine {
         }
         self.output_routing.set_cue_enabled(active)?;
         self.output_routing.set_monitor(preferences.settings());
+        for extra in &self.extra.mix {
+            extra.set_monitor_mode(active);
+        }
         for (index, selected) in preferences.cues.into_iter().enumerate() {
             self.mix_controls[index].set_monitor_mode(active);
             self.mix_controls[index].set_cue(selected);
@@ -2344,9 +2914,13 @@ impl DualDeckEngine {
                 "Independent headphone monitor currently supports mono/stereo tracks only".into(),
             );
         }
-        let active = settings.split || settings.mix > 0. || self.cue_enabled.iter().any(Cell::get);
+        let active = settings.split
+            || settings.mix > 0.
+            || self.cue_enabled.iter().any(Cell::get)
+            || self.extra.mix.iter().any(|c| c.cue())
+            || self.any_stem_cue();
         self.output_routing.set_cue_enabled(active)?;
-        for control in &self.mix_controls {
+        for control in self.mix_controls.iter().chain(&self.extra.mix) {
             control.set_monitor_mode(active);
         }
         self.output_routing.set_monitor(settings);
@@ -4628,6 +5202,7 @@ mod tests {
         fn track(rate: u32) -> PreparedTrack {
             let samples: Vec<_> = (0..1024).map(|i| i as f32 / 1000.).collect();
             PreparedTrack {
+                disk_stamp: None,
                 keylock: None,
                 path: Arc::from(Path::new("frame-loop.wav")),
                 title: "frame loop".into(),
@@ -4726,6 +5301,7 @@ mod tests {
             engine.install(
                 DeckId::A,
                 PreparedTrack {
+                    disk_stamp: None,
                     keylock: None,
                     path: Arc::from(Path::new("ramp-nudge.wav")),
                     title: "ramp".into(),
@@ -4976,6 +5552,7 @@ mod tests {
         engine.install(
             DeckId::A,
             PreparedTrack {
+                disk_stamp: None,
                 keylock: None,
                 path: Arc::from(Path::new("nudge-tone.wav")),
                 title: "nudge tone".into(),
@@ -5033,6 +5610,7 @@ mod tests {
         engine.install(
             DeckId::A,
             PreparedTrack {
+                disk_stamp: None,
                 keylock: None,
                 path: Arc::from(Path::new("speed-loop.wav")),
                 title: "speed loop".into(),
@@ -5101,6 +5679,7 @@ mod tests {
             engine.install(
                 DeckId::A,
                 PreparedTrack {
+                    disk_stamp: None,
                     keylock: None,
                     path: Arc::from(Path::new("speed-tone.wav")),
                     title: "speed tone".into(),
@@ -5428,6 +6007,7 @@ mod tests {
         engine.install(
             DeckId::A,
             PreparedTrack {
+                disk_stamp: None,
                 keylock: None,
                 path: Arc::from(Path::new("loop-test.wav")),
                 title: "loop test".into(),
@@ -5658,6 +6238,7 @@ mod tests {
         engine.install(
             DeckId::A,
             PreparedTrack {
+                disk_stamp: None,
                 keylock: None,
                 path: Arc::from(Path::new("synthetic-test.wav")),
                 title: "stereo step".into(),

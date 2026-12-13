@@ -38,6 +38,51 @@ impl Language {
 }
 
 static ACTIVE: AtomicU8 = AtomicU8::new(Language::German as u8);
+static LANGUAGE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn config_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("DRDJPro-Rust/language"))
+}
+
+/// Read the persisted value, including any selection staged for next startup.
+pub fn saved_code() -> Result<String, String> {
+    saved_code_with_time().map(|(code, _)| code)
+}
+
+/// Read value and modification time from one handle even during atomic replacement.
+pub fn saved_code_with_time() -> Result<(String, Option<i64>), String> {
+    use std::io::Read;
+    let path = config_path().ok_or("Language settings directory unavailable")?;
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok((Language::default().code().to_owned(), None));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    let modified = file.metadata().and_then(|meta| meta.modified()).ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|age| i64::try_from(age.as_millis()).ok())
+        .filter(|value| *value > 0);
+    let mut raw = String::new();
+    file.take(65).read_to_string(&mut raw).map_err(|e| e.to_string())?;
+    let value = Language::parse(&raw);
+    if raw.len() > 64 || raw.trim() != value.code() {
+        return Err("Invalid local language setting".into());
+    }
+    Ok((value.code().to_owned(), modified))
+}
+
+/// Stage a confirmed selection without touching Slint on a worker thread.
+pub fn save_synced(expected: &str, incoming: &str) -> Result<(), String> {
+    let _guard = LANGUAGE_WRITE.lock().map_err(|_| "Language storage unavailable")?;
+    let language = Language::parse(incoming);
+    if incoming != language.code() || saved_code()? != expected {
+        return Err("Language changed. Synchronize again.".into());
+    }
+    let path = config_path().ok_or("Language settings directory unavailable")?;
+    save(&path, language).map_err(|e| e.to_string())
+}
 
 /// The language for native application content, including dialogs opened on workers.
 pub fn current() -> Language {
@@ -72,7 +117,7 @@ fn save(path: &Path, language: Language) -> io::Result<()> {
 /// Restore the saved language and handle subsequent selections from Settings.
 pub fn wire(ui: &AppWindow) {
     crate::message_text::wire(ui);
-    let path: Option<PathBuf> = dirs::config_dir().map(|dir| dir.join("DRDJPro-Rust/language"));
+    let path = config_path();
     let language = path
         .as_ref()
         .and_then(|p| fs::read_to_string(p).ok())
@@ -86,7 +131,10 @@ pub fn wire(ui: &AppWindow) {
             return;
         };
         select(&ui, language);
-        if path.as_ref().is_none_or(|p| save(p, language).is_err()) {
+        let saved = LANGUAGE_WRITE.lock().is_ok_and(|_guard| {
+            path.as_ref().is_some_and(|p| save(p, language).is_ok())
+        });
+        if !saved {
             ui.set_status(ui.invoke_language_save_error());
         }
     });

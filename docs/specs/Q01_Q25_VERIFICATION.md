@@ -11,6 +11,10 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 
 ## Q01 — Spec 01: Auto Updates
 
+Lokaler Produktionspfad vor gemeinsamer Abnahme: Drei Sekunden nach dem Start prüft ein Hintergrundworker die GitHub Releases. Die Versionsschaltfläche öffnet den zentrierten Info-Dialog für manuelle Prüfung, Stable/Beta, Versionshinweise, Downloadfortschritt und Abbruch. SemVer unterscheidet Vorabversionen einschließlich der im Projekt tatsächlich verwendeten `desktop-preview-0.1.0-rc.1`-Tags. Ein Paketdownload erfordert eine ausdrückliche Aktion. Das Programm lädt das zum System passende Paket und die Prüfsumme aus demselben Release, prüft SHA-256 im Datenstrom und übernimmt die vollständig geprüfte Datei ohne Überschreiben in den Benutzer-Cache. Der Download ist auf 384 MiB begrenzt. Workerfehler werden angezeigt, Updateereignisse lokal protokolliert. [Desktopanbindung](../../src/desktop_updates.rs) · [Releaseabfrage](../../src/update/github.rs) · [Paketablage](../../src/update/download.rs)
+
+**FR-004 bleibt offen.** Der vorhandene [Releaseworkflow](../../.github/workflows/desktop-installers.yml) liefert Vorschaupakete mit SHA256SUMS, Windows ohne Herausgebersignatur und macOS mit Ad-hoc-Signatur. Eine vertrauenswürdige Produktionssignatur und ein qualifizierter nativer Installations-/Rollbackpfad fehlen. Der Desktop führt die heruntergeladene Datei beim Beenden nicht aus. Installation, Datenerhalt über einen echten Upgradevorgang (FR-011) und SC-001–008 benötigen den separaten Abnahmelauf. Es wurden weder Releases publiziert noch Schlüssel erzeugt oder Installer heruntergeladen.
+
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
 | 1 | SC-001 | Notifications ≤ 5s nach Startup | `src/update.rs` — Check-Schedule, Timer, UI-Toast | ❌ Offen — Timer existiert, Zeitmessung nicht belegt |
@@ -25,6 +29,18 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 ---
 
 ## Q02 — Spec 02: Cloud Sync
+
+**P02b · Lokaler Stand vom 12.12.2026** Die zusätzliche Auswahl „Bibliotheksansicht“ ist standardmäßig ausgeschaltet. Sie umfasst Spaltenfolge, Sichtbarkeit, Sortierung, Listen- oder Rasteransicht und die Cover-Einblendung. Auf- und zugeklappte Playlists und ihre Symbole bleiben gerätebezogen. Für vorhandene Supabase-Projekte enthält das [Katalogskript](2-cloud-sync/supabase-catalog.sql) die Erweiterung um die Kategorie `layout`. Die Änderung ist lokal implementiert. Build, Installation auf dem Server und gemeinsame Abnahme stehen aus.
+
+Für die Abnahme auf zwei Geräten die Ansicht zuerst bei ausgeschalteter Option ändern, dann gezielt freigeben. Auf dem zweiten Gerät die Vorschau prüfen, die Änderung übernehmen und die Ansicht nach einem Neustart kontrollieren. Dabei auch lokale Änderungen zwischen Vorschau und Übernahme sowie den Erhalt gerätespezifischer Playlist-Symbole prüfen.
+
+Der Desktop enthält einen lokalen Implementierungsstand für ein Mixer-/Mastering-Dokument pro Supabase-Konto. Die Ansicht unter Info → Cloud sync ermöglicht Anmeldung eines bestehenden Kontos per E-Mail-Code, manuelle Synchronisation und Intervalle von 5, 15 oder 60 Minuten. Eine SQLite-Datei neben der Bibliothek hält ausstehende Änderungen über Neustarts. Die Synchronisation prüft die Kontoidentität, vergleicht Zeitstempel und verwendet bei Gleichstand die Gerätekennung. Eingehende Änderungen werden zur ausdrücklichen Übernahme bei pausierten Decks und Samples angeboten. [Desktopanbindung](../../src/controller/cloud_sync.rs) · [Lokaler Speicher](../../src/controller/cloud_sync/local.rs)
+
+Der Betreiber benötigt ein Supabase-Projekt mit E-Mail-Code-Versand, die installierten RPCs und die Desktop-Konfiguration `DRDJ_SUPABASE_URL` und `DRDJ_SUPABASE_PUBLISHABLE_KEY`. Die Cloud-Ansicht publiziert benannte Sets oder gewählte gewöhnliche Crates und zeigt die Sets des eigenen Kontos in Seiten zu 32 Namen. Crates werden in ihrer gespeicherten Reihenfolge als Manifest publiziert. Der Desktop prüft vor dem Hashen das 16-KB-Manifestlimit und legt für die Veröffentlichung keine Paketkopie an. Der Import ordnet Tracks anhand ihrer SHA-256-Identität den lokalen Dateien zu und schützt bestehende Sets mit demselben Namen. Das Manifest enthält Reihenfolge, Cues und vorhandene Beatgrids. Ein importiertes Beatgrid lässt sich im Setdialog für einen zugeordneten Bibliothekstrack ausdrücklich übernehmen. Ein vorhandenes abweichendes Grid bleibt erhalten. Die gemeinsame Abnahme umfasst zwei Konten und Geräte, Offline-Neustart, Tokenrotation, Konflikte, Uhrabweichungen, Bedienung und die folgenden Messungen. [Mixer-RPC](2-cloud-sync/supabase-mixer.sql) · [Set-RPCs](2-cloud-sync/supabase-playlists.sql)
+
+Der [Katalogabgleich](../../src/controller/cloud_sync/local/catalog.rs) benötigt zusätzlich die [Katalog-RPC](2-cloud-sync/supabase-catalog.sql). Unter Info → Cloud sync können pro Konto Mixer, Bibliothek einschließlich Dateipfaden, Hot Cues, Beatgrids, Playlists und Quantize einzeln gewählt werden. Nur der Mixer ist vorgewählt. Der Worker liest gespeicherte Änderungen, bündelt lokale Bearbeitungen und überträgt Dokumente in Gruppen von bis zu 16. Jede Kategorie hat einen eigenen Empfangsstand. Die erste Beobachtung eines Titels auf einem weiteren Gerät darf eine vorhandene Serverfassung nicht ersetzen. Folgende Änderungen werden anhand von Zeit und Gerätekennung abgeglichen. Der Cloud-Abgleich überträgt keine Audiodateien.
+
+Der Desktop ordnet Aufnahmen über SHA-256 zu. Die Bibliothek kann bis zu 128 neue Titel je Übernahme als fehlende Aufnahmen eintragen. Normale und intelligente Playlists werden als Playlists übernommen. Große Listen verwenden Teilstücke mit höchstens 2.048 Titeln. Eine unvollständige Liste bleibt ausstehend. Die Anwendung verarbeitet auch Löschungen und Umbenennungen. Die Bestätigung einer Entfernung löscht keine Audiodatei. Der separate Einstellungsabgleich umfasst Audiogerät, Ausgangsprofile, Effekte, Phrase Guide, Sprache und Sampler-Regler. Er wird beim nächsten Start wirksam. Die folgenden Werte bleiben Abnahmeziele.
 
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
@@ -70,6 +86,8 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 ---
 
 ## Q05 — Spec 05: Streaming Integration
+
+Im Bibliotheksimport öffnet „Musiklinks“ die [Sitzungsliste](../../src/controller/stream_catalog.rs). Sie liest M3U/M3U8 und Spotify YourLibrary.json mit höchstens 8 MiB je Datei und insgesamt 12.000 Einträgen. Die Suche kombiniert Dienst, Titel, Interpret, Album, Playlist, Genre, BPM-Bereich und Tonart, soweit diese Felder im Export vorhanden sind. Ein Klick öffnet den überprüften Titellink im Systembrowser oder sucht den Titel in der lokalen Bibliothek. Der Desktop meldet dadurch keine Dienstanmeldung und lädt keine entfernte Audiodatei auf ein Deck. Die externen Voraussetzungen sind im [Entscheidungsprotokoll](G01_DECISIONS_AND_MEASUREMENT.md#d4) festgehalten.
 
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
@@ -176,50 +194,66 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 
 ## Q12 — Spec 12: Stem Control
 
-| # | SC | Grenzwert | Nachweis | Status |
-|---|---|---|---|---|
-| 1 | SC-001 | Stem Separation ≤ 10x Realtime | `stems.rs` — separate_stems | ❌ Offen — Kein ML-Backend nachgewiesen |
-| 2 | SC-002 | Drums/Bass/Melody/Vocals ≥ 4 Channels | Stem-Matrix existiert | ⚠️ Teilweise |
-| 3 | SC-003 | Isolation ≥ 20dB | Isolation-Messung erforderlich | ❌ Offen |
-| 4 | SC-004 | Stem Volume ≤ 8ms | Stem-Mix-Timing | ❌ Offen |
-| 5 | SC-005 | Mute/Unmute ≤ 4ms | Switch-Latenz | ❌ Offen |
-| 6 | SC-006 | Stem Solo ≥ 1 Channel | Solo-Logik existiert | ⚠️ Teilweise |
-| 7 | SC-007 | Cache ≤ 30s Refresh | Cache-Invalidation prüfen | ❌ Offen |
-| 8 | SC-008 | Export ≥ 24-bit/96kHz | Export-Konfiguration | ❌ Offen |
+Prepare → Stem-Mixer lädt vier vorbereitete Stereo-Spuren für Deck A/B oder erzeugt sie mit FFmpeg, ONNX Runtime und den vier prüfsummengebundenen Spleeter-Graphen (`ml-import`). Das Deck liest die Stems auf seiner Transportposition. Lautstärke, Mute, Solo, Delay, Hall und PFL sind pro Spur bedienbar. Der Worker übernimmt Stapelverarbeitung, Abbruch, Einzel-WAV-Export und Cachepflege. Benannte Presets liegen im aktiven Profil. Die Vollspur-Wellenform, RMS und Clipping beschreiben das extrahierte Signal. Für eine Aussage zur Trennqualität sind Referenzspuren erforderlich.
+
+| SC | Ziel laut Spezifikation | Stand der Abnahme |
+|---|---|---|
+| 001 | Vier Minuten in höchstens zwei Minuten trennen | Modell- und Rechnerlauf ausstehend |
+| 002 | Gesangsisolation ≥ 85 % | Referenzkorpus und Bewertungsverfahren offen |
+| 003 | Schlagzeugisolation ≥ 80 % | Referenzkorpus und Bewertungsverfahren offen |
+| 004 | Vorbereitete Stems in < 500 ms laden | Quellenhash, Cacheprüfung und Entpacken auf Referenzgerät messen |
+| 005 | Umschaltung in < 10 ms, ohne hörbare Klicks | 5-ms-Rampe für Gain, Mute, Solo und Wechsel des Decksignals; Latenzmessung und Hörprobe offen |
+| 006 | ≤ 1 ms Versatz über die ganze Spur | Gemeinsame Transportposition und Längenprüfung implementiert; End-to-End-Abnahme offen |
+| 007 | Letzte 100 vorbereitete Sets vorhalten | LRU mit höchstens 100 Sets unter Bytequote; 256 MiB Standard, über `DRDJ_STEM_CACHE_MIB` auf bis zu 8 GiB einstellbar. Ein kleineres Budget verdrängt Sets früher. |
+| 008 | ≥ 10 Titel stabil als Stapel verarbeiten | Sequenzieller Worker; Langlauf und Speicherbeobachtung offen |
+
+Live-Wiedergabe ist auf 256 MiB PCM pro Deck und Mono-/Stereoquellen begrenzt. Längere Sets können im Cache verbleiben und blockweise exportiert werden. Für Stem-PFL ist ein separater Kopfhörerausgang erforderlich. Keylock und aktives Stem-Mixing schließen einander aus. Modellverteilung, zugehörige Lizenzprüfung, Hardware- und Hörabnahme sind offen. Die Übergangsprobe R08 verwendet vorbereitete Gesangspassagen in `controller/passages/vocals.rs`.
 
 ---
 
 ## Q13 — Spec 13: Library Management
 
+Der [lokale Teststand vom 12.12.2026](G01_SPEC13_LIBRARY_AUDIT.md#lokaler-teststand-am-12122026) umfasst 178 ausgewählte Desktoptests und 22 Tests des Austauschformats. Die folgenden Abnahmekriterien erfordern eigene Messungen.
+
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
-| 1 | SC-001 | Search ≤ 200ms für 10k Tracks | `library.rs` — search_library | ❌ Offen — Keine Index-Messung |
-| 2 | SC-002 | Filter ≤ 100ms | Filter-Callback Timing | ❌ Offen |
-| 3 | SC-003 | Playlist Load ≤ 50ms | Playlist-IO existiert | ⚠️ Teilweise |
-| 4 | SC-004 | Crate ≥ 1000 Tracks | Crate-Capacity prüfen | ❌ Offen |
-| 5 | SC-005 | Metadata Edit ≤ 30ms | Metadata-Update-Timing | ❌ Offen |
-| 6 | SC-006 | Duplicate Detection ≤ 1s | Duplicate-Check existiert | ⚠️ Teilweise |
-| 7 | SC-007 | Import 500 Tracks ≤ 60s | Batch-Import Timing | ❌ Offen |
-| 8 | SC-008 | Export ≥ 3 Formats | Export-Formats existieren | ⚠️ Teilweise |
+| 1 | SC-001 | Suche ≤ 100 ms bei weniger als 10.000 Tracks | Von der Sucheingabe bis zur sichtbaren Ergebnisliste | Offen |
+| 2 | SC-002 | Playlist erstellen und Titel hinzufügen ≤ 200 ms | Neue Liste mit dem hinzugefügten Track anzeigen | Offen |
+| 3 | SC-003 | Smart-Playlist nach Metadatenänderung ≤ 1 s aktualisiert | Änderung einer für die Regel relevanten Eigenschaft bis zur aktualisierten Mitgliedschaft | Offen |
+| 4 | SC-004 | Ansichtswechsel ≤ 300 ms ohne Ruckeln | Zwischen Liste und Coverraster wechseln | Offen |
+| 5 | SC-005 | Stapeloperation für 100 Tracks ≤ 2 s | 100 markierte Titel gemeinsam einer Playlist zuordnen | Offen |
+| 6 | SC-006 | Mehrkriterienfilter ≤ 150 ms | Vom Anwenden der kombinierten Filter bis zur sichtbaren Ergebnisliste | Offen |
+| 7 | SC-007 | Metadaten sofort lokal gespeichert und in ≤ 5 s synchronisiert | Lokale Persistenz und Abruf auf einem zweiten angemeldeten Client belegen | Offen |
+| 8 | SC-008 | Bibliotheken ab 10.000 Tracks ohne Leistungseinbruch organisieren | Gleiche Bedienabläufe mit kleinem Katalog und mit mindestens 10.000 Tracks vergleichen | Offen |
+
+Die Kriterien stammen aus der [Originalspezifikation](13-library-management/spec.md#measurable-outcomes). Für die gemeinsame Abnahme gilt der [Messplan Q13](G01_SPEC13_MEASUREMENT_PLAN.md).
 
 ---
 
 ## Q14 — Spec 14: Recording System
 
+Quellstand: `src/recording.rs` greift Deck A/B und den logischen Master in `src/playback.rs` ab. Pro Engine begrenzt eine Queue den PCM-Transfer auf 131 072 Stereo-Frames. Ein Hintergrundthread streamt direkt zu FFmpeg (44,1 kHz Stereo; WAV PCM16, FLAC oder MP3 mit 128/256/320 kbps). Er blendet Pausezeiten aus, zählt Quellframes für Splits und veröffentlicht jedes fertige Segment einschließlich Metadaten durch Umbenennen seines Verzeichnisses. Die stabile Mediendatei bleibt beim Umbenennen des Katalogtitels am selben Ort. Der Mixverlauf erhält diesen Pfad nach jeder erfolgreichen Finalisierung. Ein voller Audiopuffer beendet die Aufnahme am ersten verlorenen Frame und meldet das vorzeitige Ende.
+
+Der Aufnahme-Dialog (`ui/recording.slint`, Kopfzeile **REC**) zeigt Laufzeit, Dateigröße, Split-Countdown und den profilspezifischen Katalog. Nach einem Absturz zwischen dem Sichern der Metadaten und dem Veröffentlichen des fertigen Segments kann der Katalog das Segment wieder einordnen. Noch laufende oder abgebrochene Kodierungen bleiben als unfertige Ordner erhalten. Für das Kodieren muss FFmpeg mit den gewählten Codecs im PATH stehen.
+
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
-| 1 | SC-001 | Recording ≤ 200ms Latenz | `recording_catalog.rs` — record | ❌ Offen |
-| 2 | SC-002 | Format ≥ 3 (WAV/MP3/OGG) | `audio_formats.rs` — supported_formats | ⚠️ Teilweise |
-| 3 | SC-003 | Quality ≥ 320kbps MP3 | Encoder-Konfiguration prüfen | ❌ Offen |
-| 4 | SC-004 | Save ≤ 500ms | File-Write-Timing | ❌ Offen |
-| 5 | SC-005 | Playback ≤ 100ms | Play-Back-Latenz | ❌ Offen |
-| 6 | SC-006 | Pause/Resume ≤ 50ms | Pause-Resume-Logik existiert | ⚠️ Teilweise |
-| 7 | SC-007 | Multi-Track ≥ 4 | `recording_catalog.rs` — multi-track | ❌ Offen |
-| 8 | SC-008 | Disk Usage ≤ 10MB/min | `recording_catalog.rs` — storage | ❌ Offen |
+| 1 | SC-001 | Aufnahmeverzögerung < 100 ms | Impulsreferenz gegen gespeicherte Datei messen | Offen |
+| 2 | SC-002 | Größenschätzung innerhalb ±5 % | Liveanzeige gegen tatsächliche Dateigröße bei allen Formaten | Offen |
+| 3 | SC-003 | WAV 1411 kbps, 44,1 kHz | Header und dekodiertes Stereo-Referenzsignal | Offen |
+| 4 | SC-004 | MP3 320 kbps im Blindtest wie verlustfrei | Kontrollierter Hörvergleich | Offen |
+| 5 | SC-005 | Splitlücke < 10 ms | Dekodierte Segmentgrenzen gegen durchgehende Referenz | Offen |
+| 6 | SC-006 | Pause/Fortsetzen < 50 ms Drift | Synchronisierte Signale und Zeitmarken | Offen |
+| 7 | SC-007 | Liste und Sortierung mit 1000+ Aufnahmen flüssig | UI-Latenz und Framezeit | Offen |
+| 8 | SC-008 | Speicheranzeige binnen 1 s nach Abschluss | Vom finalen Segment bis zur Kataloganzeige messen | Offen |
 
 ---
 
 ## Q15 — Spec 15: Live Streaming
+
+Die LIVE-Schaltfläche öffnet den [Sendebereich](../../ui/broadcast.slint). Die [Anbindung](../../src/controller/broadcasting.rs) nutzt den vorhandenen Master-Abgriff und übergibt die Daten an den [Encoder](../../src/broadcast/session.rs). Ein lokaler Probelauf verwirft den Encoder-Ausgang. Der Versand erfordert eine Bestätigung am gewählten Ziel. Die Serverprüfung prüft TCP und bei RTMPS zusätzlich TLS. Erst eine echte Übertragung kann Schlüssel, Plattformannahme und die Sichtbarkeit beim Empfänger bestätigen. Die Anzeige folgt dem Encoderfortschritt.
+
+Streamschlüssel und optionale OAuth-Token gehören ausschließlich zur laufenden Sitzung. Twitch und YouTube verfügen über gesonderte Chat- und Publikumspfade. Facebook und benutzerdefiniertes RTMP unterstützen hier nur den Encoder-Ausgang. Die Ausgabe erzeugt eine Titelfläche mit Einblendungen. Der Live-Videomix aus Q08 ist keine Bildquelle dieser Ausgabe. Ausstehend sind das Verhalten der installierten FFmpeg-Version, Kontoberechtigungen, Zielplattformen, Wiederverbindung, Qualitätsmessung und Hörabnahme.
 
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
@@ -266,16 +300,22 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 
 ## Q18 — Spec 18: Live Remix Engine
 
+Quellabgleich zu FR-001–017: In **Prepare → Live-Remix** dient das geladene Deck A oder B als Quelle. `BeatGrid::remix_cuts` berechnet die Schnitte im vorhandenen Tempo- und Taktverlauf. Manuelle Schnitte werden als Quellframes gesetzt. Mehrfachauswahl, Drag-and-drop, Klonen, Zusammenfügen und Löschen verändern die Arrangementliste. Zum Zusammenfügen müssen die Quellabschnitte aneinandergrenzen und die gleichen vorwärts laufenden Effekte verwenden.
+
+`src/live_remix/render.rs` liest aus dem bereits dekodierten PCM. Eine eigene Stimme mischt das Arrangement vor dem Master-Limiter zu Decks und Sampler. Slice-Effekte umfassen Reverse, einen granularen Pitch-Shifter bei konstanter Dauer, Filter, Delay und frühe Hallreflexionen. Arrangementgrenzen werden kumulativ in Ausgabeframes umgerechnet. Pro tatsächlich begonnenem Trigger wird der Renderzeitpunkt festgehalten. Ein Take speichert Slice und Effekte je Ereignis und spielt auch die Pausen nach.
+
+Muster und Presets werden in der profilbezogenen SQLite-Datei gespeichert. JSON enthält Arrangements und Takes, die Audioquelle muss geladen sein. Der Import prüft Größe (höchstens 2 MiB), Struktur, Zahlenbereiche, Quellenformat, Länge und eine stichprobenbasierte PCM-Kennung. Ein Projekt unterstützt bis zu 2048 aktive Slices und 8192 Ereignisse je Take. Hardware-, Hör- und Laufzeitabnahme stehen aus.
+
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
-| 1 | SC-001 | Slice ≤ 10ms | `slice_remixer.rs` — slice_at | ❌ Offen |
-| 2 | SC-002 | Reorder ≤ 20ms | Reorder-Operation Timing | ❌ Offen |
-| 3 | SC-003 | Pattern ≥ 8 Bars | `remix_engine.rs` — patterns | ⚠️ Teilweise |
-| 4 | SC-004 | Trigger ≤ 8ms | Trigger-Latenz | ❌ Offen |
-| 5 | SC-005 | Recording ≤ 500ms Delay | Recording-Buffer prüfen | ❌ Offen |
-| 6 | SC-006 | Multi-Track ≥ 4 | Multi-Track-Remix existiert | ⚠️ Teilweise |
-| 7 | SC-007 | Export Slice ≤ 100ms | Slice-Export existiert | ⚠️ Teilweise |
-| 8 | SC-008 | Undo ≥ 10 Steps | Undo-Stack existiert | ⚠️ Teilweise |
+| 1 | SC-001 | Auto-Slicing innerhalb 5 s bei einem typischen Vierminutentrack | Rasterberechnung und vollständige Anzeige messen | Offen |
+| 2 | SC-002 | Übergangslücken < 1 ms | Gerendertes PCM an Schnittgrenzen gegen Referenz prüfen | Offen |
+| 3 | SC-003 | Muster binnen 500 ms wiederherstellen | Ladeweg und sichtbares Arrangement messen | Offen |
+| 4 | SC-004 | Zeitstempelpräzision < 10 ms | Aufgezeichnete Frames gegen hörbare Trigger vergleichen | Offen |
+| 5 | SC-005 | Störungsfreie Wiedergabe bei 60 FPS | Framezeitprofil und Hörprüfung | Offen |
+| 6 | SC-006 | Effekte erhöhen Latenz nicht über 20 ms | Impulsreferenz mit allen Effekten | Offen |
+| 7 | SC-007 | Vollständiges Preset innerhalb 2 s laden | Presets mit Effekten, Mustern und Take | Offen |
+| 8 | SC-008 | 100+ Slices ohne Leistungseinbußen | Vergleich von Audio-, UI- und Speicherprofil | Offen |
 
 ---
 
@@ -371,14 +411,23 @@ Protokoll für jeden SC: Datensatz, Plattform, Methodik, Stichprobe, Grenzwert, 
 
 ## Q25 — Spec 25: Enhanced Harmonic Mixing
 
+Quellabgleich der produktiven Wege (ohne Build, Laufzeitprüfung oder Messung):
+
+| Anforderungen | Einstieg und Umsetzung |
+|---|---|
+| FR-001–005 | `ui/camelot-wheel.slint`, `ui/camelot-rings.svg`, `src/controller/camelot_wheel.rs` und `CamelotKey::relationship_to`. 24 Positionen, zwei Ringe, sieben Vorschläge und gerichtete chromatische Intervalle. |
+| FR-006–008 | `src/controller/harmonic_finder.rs` und `ui/harmonic-finder.slint`. Quellen sind Deck A/B, Bibliotheksauswahl oder gewählte Tonart. Maximal 80 sichtbare Ergebnisse. Der normale Deckladeweg prüft den Zielzustand erneut. |
+| FR-009–010 | `Library::key_distribution` und `ui/harmony-views.slint`. Der Nenner umfasst den ganzen Katalog. Manuell bestätigte Tonarten haben Vorrang. Die Balance ist die Shannon-Entropie der bekannten Tonarten, normiert auf 24 gleich häufige Klassen. Ohne bekannte Tonart bleibt sie unbestimmt. |
+| FR-011–015 | Gemeinsame Navigation, Strategietipps, feste Tonartfarben, farbige Deckmarker und zentraler Modaldialog. Der Finder hält vier revisions- und profilgebundene Resultatlisten. Die Verteilung aktualisiert sich bei Änderungen der Tonart. |
+
 | # | SC | Grenzwert | Nachweis | Status |
 |---|---|---|---|---|
-| 1 | SC-001 | Key Identify ≤ 5s | `harmonie_wheel.rs` — identify_key | ❌ Offen — UI-Test erforderlich |
-| 2 | SC-002 | Suggestion ≥ 90% Smooth | `harmonie_wheel_ui.rs` — suggest_transition | ❌ Offen — Hörbewertung erforderlich |
+| 1 | SC-001 | 95 % erkennen die Tonart in höchstens 5 s | Natives Rad mit Deckmarkern | ❌ Offen — UI-Studie erforderlich |
+| 2 | SC-002 | Suggestion ≥ 90% Smooth | Effektive Tonart und gerichtete Vorschläge | ❌ Offen — Hörbewertung erforderlich |
 | 3 | SC-003 | Search ≤ 300ms für 5k Tracks | Track-Finder existiert | ⚠️ Teilweise |
 | 4 | SC-004 | Key Stats ≥ 100% Precision | Key-Distribution existiert | ⚠️ Teilweise |
 | 5 | SC-005 | Novel Understanding ≥ 80% | UX-Test erforderlich | ❌ Offen |
-| 6 | SC-006 | Wheel Interact ≤ 50ms | `harmony_wheel_ui.rs` — wheel_render | ❌ Offen — Kein UI-Timing |
+| 6 | SC-006 | Wheel Interact ≤ 50ms | Natives Slint-Rad | ❌ Offen — Kein UI-Timing |
 | 7 | SC-007 | Smoothness ≥ 40% Improve | Hörtest erforderlich | ❌ Offen |
 | 8 | SC-008 | Adoption ≥ 60% /week | Nutzerstudie erforderlich | ❌ Offen |
 

@@ -38,7 +38,7 @@ export component ModernChannelStrip inherits Rectangle {
                     gesture-ended => { root.gesture-ended(root.deck-index); }
                 }
                 ModernKnob {
-                    deck-name: root.deck-name; label: @tr("High"); value: root.high; neutral-value: 2 / 3;
+                    deck-name: root.deck-name; label: @tr("High"); value: root.high; neutral-value: 0.5;
                     accent: root.accent; enabled: root.controllable;
                     requested(value) => { root.control-requested(root.deck-index, ControlKind.high, value); }
                     gesture-ended => { root.gesture-ended(root.deck-index); }
@@ -46,13 +46,13 @@ export component ModernChannelStrip inherits Rectangle {
             }
             Row {
                 ModernKnob {
-                    deck-name: root.deck-name; label: @tr("Mid"); value: root.mid; neutral-value: 2 / 3;
+                    deck-name: root.deck-name; label: @tr("Mid"); value: root.mid; neutral-value: 0.5;
                     accent: root.accent; enabled: root.controllable;
                     requested(value) => { root.control-requested(root.deck-index, ControlKind.mid, value); }
                     gesture-ended => { root.gesture-ended(root.deck-index); }
                 }
                 ModernKnob {
-                    deck-name: root.deck-name; label: @tr("Low"); value: root.low; neutral-value: 2 / 3;
+                    deck-name: root.deck-name; label: @tr("Low"); value: root.low; neutral-value: 0.5;
                     accent: root.accent; enabled: root.controllable;
                     requested(value) => { root.control-requested(root.deck-index, ControlKind.low, value); }
                     gesture-ended => { root.gesture-ended(root.deck-index); }
@@ -84,19 +84,19 @@ export component ModernChannelStrip inherits Rectangle {
                 gesture-ended => { root.gesture-ended(root.deck-index); }
             }
             ModernKnob {
-                deck-name: root.deck-name; label: @tr("High"); value: root.high; neutral-value: 2 / 3;
+                deck-name: root.deck-name; label: @tr("High"); value: root.high; neutral-value: 0.5;
                 accent: root.accent; enabled: root.controllable;
                 requested(value) => { root.control-requested(root.deck-index, ControlKind.high, value); }
                 gesture-ended => { root.gesture-ended(root.deck-index); }
             }
             ModernKnob {
-                deck-name: root.deck-name; label: @tr("Mid"); value: root.mid; neutral-value: 2 / 3;
+                deck-name: root.deck-name; label: @tr("Mid"); value: root.mid; neutral-value: 0.5;
                 accent: root.accent; enabled: root.controllable;
                 requested(value) => { root.control-requested(root.deck-index, ControlKind.mid, value); }
                 gesture-ended => { root.gesture-ended(root.deck-index); }
             }
             ModernKnob {
-                deck-name: root.deck-name; label: @tr("Low"); value: root.low; neutral-value: 2 / 3;
+                deck-name: root.deck-name; label: @tr("Low"); value: root.low; neutral-value: 0.5;
                 accent: root.accent; enabled: root.controllable;
                 requested(value) => { root.control-requested(root.deck-index, ControlKind.low, value); }
                 gesture-ended => { root.gesture-ended(root.deck-index); }

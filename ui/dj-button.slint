@@ -15,8 +15,10 @@ export component DjButton inherits Rectangle {
     in property <bool> flat: false;
     in property <length> font-size: 11px;
     out property <bool> pressed: touch.pressed || root.keyboard-pressed;
+    out property <bool> hovered: touch.has-hover;
     out property <bool> has-focus: keys.has-focus;
     callback clicked();
+    callback secondary-clicked();
     property <bool> keyboard-pressed: false;
     property <bool> lit: root.checked || root.primary;
 
@@ -68,6 +70,11 @@ export component DjButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { keys.focus(); root.activate(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                root.secondary-clicked();
+            }
+        }
     }
     keys := FocusScope {
         width: 0px; height: 0px;

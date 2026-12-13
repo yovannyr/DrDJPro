@@ -33,6 +33,7 @@ pub(crate) struct Observation {
 }
 #[derive(Debug)]
 pub(crate) struct Loaded {
+    pub info: super::info::PadInfo,
     pub path: PathBuf,
     pub observed: Observation,
     pub tuning: Option<Tuning>,

@@ -1015,7 +1015,10 @@ fn chord_pair_pins_independent_tracks_and_confirms_the_selected_source_interval(
         let candidate = control("Library track 29");
         assert!(
             candidate.size().height > 0.
-                && candidate.absolute_position().y + candidate.size().height <= 860.
+                && candidate.absolute_position().y + candidate.size().height <= 860.,
+            "candidate {mode:?}: position={:?}, size={:?}",
+            candidate.absolute_position(),
+            candidate.size()
         );
         candidate.invoke_accessible_default_action();
         slint::platform::update_timers_and_animations();
@@ -1194,7 +1197,16 @@ fn sampler_browser_keeps_selection_separate_from_assignment_in_both_layouts() {
             loaded: true,
             ..Default::default()
         }]));
-        ui.set_samp_preview_files(ModelRc::from(["Clap.wav".into(), "Ride.wav".into()]));
+        ui.set_samp_preview_files(ModelRc::from([
+            SampleBrowserRow {
+                name: "Clap.wav".into(),
+                ..Default::default()
+            },
+            SampleBrowserRow {
+                name: "Ride.wav".into(),
+                ..Default::default()
+            },
+        ]));
         let target = ui.as_weak();
         ui.on_open_sample_browser(move |slot| {
             assert_eq!(slot, 0);
@@ -1678,10 +1690,16 @@ fn production_layout_geometry_keeps_transport_and_waveforms_reachable() {
                 .unwrap();
             let pos = item.absolute_position();
             let size = item.size();
-            assert!(size.width > 0. && size.height > 0., "{label}");
+            assert!(
+                size.width > 0. && size.height > 0.,
+                "{label} at {four}/{width}x{height}: position={pos:?}, size={size:?}"
+            );
             assert!(pos.x >= 0. && pos.y >= 0., "{label}");
             assert!(pos.x + size.width <= width + 1., "{label} width");
-            assert!(pos.y + size.height <= height + 1., "{label} height");
+            assert!(
+                pos.y + size.height <= height + 1.,
+                "{label} at {four}/{width}x{height}: position={pos:?}, size={size:?}"
+            );
         }
         let wave = ElementHandle::find_by_accessible_label(&ui, "Shared waveform area")
             .next()

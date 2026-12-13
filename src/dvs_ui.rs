@@ -4,7 +4,14 @@ use crate::{
     playback::DeckId,
     AppWindow,
 };
-use drdj_dvs::{InputCapture, InputDevice, InputInventory, InputSnapshot, InputState, Record};
+use crate::message_text::native;
+use drdj_dvs::{Calibration, InputCapture, InputDevice, InputInventory, InputSnapshot, InputState, Record, Telemetry};
+
+mod settings;
+mod transport;
+
+const FRESH: Duration = Duration::from_millis(50);
+const RECOVERY: Duration = Duration::from_millis(500);
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::RefCell,
@@ -87,13 +94,151 @@ struct Session {
     gate: Gate,
     offset: f64,
     device: InputDevice,
-    tracking_status: bool,
+    motion: transport::Motion,
+    gap_since: Option<Instant>,
+    last_display: Option<Instant>,
+    automatic: bool,
+    learn_relative: bool,
+}
+impl Session {
+    fn advance(&mut self, controller: &AudioController, ui: &AppWindow, index: usize) -> Result<(), String> {
+        let now = Instant::now();
+        let Some((state, telemetry)) = self.capture.try_reading() else {
+            if (self.gate.epoch.is_some() && self.gate.last_seen.elapsed() >= FRESH)
+                || (self.gate.epoch.is_none() && self.gate.armed.elapsed() > Duration::from_secs(3))
+            {
+                return Err("input snapshot unavailable".into());
+            }
+            return Ok(());
+        };
+        if let InputState::Failed(error) = &state.state {
+            ui.set_dvs_status(error.into());
+            return Err("input stopped or failed".into());
+        }
+        if telemetry.ambiguous {
+            return Err("Select a timecode edition manually".into());
+        }
+        if telemetry.hard_epoch != 0 || state.lost_frames != 0 {
+            return Err("input discontinuity".into());
+        }
+        let Some(lease) = self.lease.as_mut() else { return Ok(()) };
+        if let Some(epoch) = self.gate.epoch {
+            // A soft gap is only recoverable while the same input keeps sending
+            // fresh PCM. An expired renderer, device switch or user action wins.
+            if now.saturating_duration_since(state.observed_at) >= FRESH
+                || now.saturating_duration_since(self.gate.last_seen) >= FRESH
+            {
+                return Err("input observation expired".into());
+            }
+            if self.gap_since.is_some_and(|t| now.saturating_duration_since(t) >= RECOVERY) {
+                return Err("timecode signal lost".into());
+            }
+            match state.state {
+                InputState::SignalLost => {
+                    if self.gap_since.is_none() {
+                        controller.dvs_hold(lease)?;
+                        self.motion.hold(lease.position()?);
+                        self.gap_since = Some(state.observed_at);
+                        self.last_display = None;
+                    }
+                    self.gate.last_seen = now;
+                    self.display(ui, index, now, &state, telemetry);
+                    return Ok(());
+                }
+                InputState::Tracking(_) if self.gap_since.is_some() || epoch != state.epoch => {
+                    // A loss and recovery can both fall between two UI ticks.
+                    if self.gap_since.take().is_none() {
+                        self.motion.hold(lease.position()?);
+                    }
+                    self.gate.epoch = Some(state.epoch);
+                    self.last_display = None;
+                }
+                _ => {}
+            }
+        }
+        match self.gate.decide(&state, now, self.offset) {
+            Decision::Wait => {}
+            Decision::Disarm(reason) => return Err(reason.into()),
+            Decision::Apply(seconds, speed) => {
+                let (position, rate) = self.motion.apply(now, seconds, speed);
+                controller.dvs_apply(lease, position, rate)?;
+            }
+        }
+        self.display(ui, index, now, &state, telemetry);
+        Ok(())
+    }
+
+    fn display(&mut self, ui: &AppWindow, index: usize, now: Instant, state: &InputSnapshot, data: Telemetry) {
+        if self.last_display.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(40)) {
+            return;
+        }
+        self.last_display = Some(now);
+        meters(ui, index, data.quality, data.accuracy);
+        let edition = match data.record {
+            Some(Record::SeratoSecondEditionA) => "Serato 2A",
+            Some(Record::SeratoSecondEditionB) => "Serato 2B",
+            Some(Record::SeratoCd) => "Serato CD",
+            Some(Record::TraktorA) => "Traktor Scratch A",
+            Some(Record::TraktorB) => "Traktor Scratch B",
+            Some(Record::RekordboxA) => "Rekordbox A",
+            Some(Record::RekordboxB) => "Rekordbox B",
+            None if self.learn_relative => "VINYL",
+            None => "AUTO",
+        };
+        let calibration = if self.learn_relative && !data.relative_ready {
+            "Learning reference speed"
+        } else if !self.automatic {
+            "Manual"
+        } else if data.calibrated {
+            "Calibrated"
+        } else {
+            "Calibrating"
+        };
+        let movement = match state.state {
+            InputState::Tracking(observation) => {
+                let speed = observation.speed;
+                let unit = if data.record == Some(Record::SeratoCd) {
+                    format!("{:.2}×", speed.abs())
+                } else {
+                    format!("{:.1} RPM", speed.abs() * (100.0 / 3.0))
+                };
+                format!("{} {} · {unit} · {:+.1}%", if speed < 0.0 { "◀" } else { "▶" },
+                    native(self.motion.gesture(now)), (speed.abs() - 1.0) * 100.0)
+            }
+            _ if self.gap_since.is_some() => format!("■ {} · 0 RPM", native("Signal lost")),
+            _ => native("Waiting for timecode"),
+        };
+        status(ui, index, format!(
+            "{} · {edition} · {} · {movement} · {} {:+.1} dB",
+            if index == 0 { "A" } else { "B" }, self.motion.mode(), native(calibration), data.gain_db
+        ));
+    }
+}
+
+fn armed(ui: &AppWindow, index: usize, value: bool) {
+    if index == 0 {
+        ui.set_dvs_a_armed(value);
+    } else {
+        ui.set_dvs_b_armed(value);
+    }
+}
+
+fn meters(ui: &AppWindow, index: usize, quality: f32, accuracy: f32) {
+    if index == 0 {
+        ui.set_dvs_a_quality(quality);
+        ui.set_dvs_a_accuracy(accuracy);
+    } else {
+        ui.set_dvs_b_quality(quality);
+        ui.set_dvs_b_accuracy(accuracy);
+    }
 }
 struct State {
     controller: Rc<AudioController>,
     devices: Vec<InputDevice>,
     scan: Option<mpsc::Receiver<Result<InputInventory, String>>>,
     sessions: [Option<Session>; 2],
+    transport_timer: Timer,
+    save: Option<mpsc::Receiver<std::io::Result<()>>>,
 }
 fn deck(index: usize) -> DeckId {
     if index == 0 {
@@ -128,6 +273,8 @@ impl State {
         }
     }
     fn stop(&mut self, index: usize, ui: &AppWindow) {
+        armed(ui, index, false);
+        meters(ui, index, 0.0, 0.0);
         if let Some(mut session) = self.sessions[index].take() {
             if let Some(lease) = session.lease.take() {
                 self.controller.dvs_release(lease);
@@ -156,23 +303,39 @@ impl State {
             ui.set_dvs_status("This input is already assigned to the other deck".into());
             return;
         }
-        let record = match ui.get_dvs_record_choice() {
-            0 => Record::SeratoSecondEditionA,
-            1 => Record::SeratoSecondEditionB,
-            2 => Record::SeratoCd,
-            _ => return,
+        let Some(&(record, key)) = settings::EDITIONS.get(ui.get_dvs_record_choice() as usize) else {
+            return;
         };
+        let calibration = Calibration {
+            automatic: ui.get_dvs_auto_calibration(),
+            gain_db: ui.get_dvs_gain_db() as f32,
+            phase_deg: ui.get_dvs_phase_deg() as f32,
+        };
+        let learn_relative = key == "learn_relative";
+        let relative = learn_relative || ui.get_dvs_mode() == 1;
         self.stop(index, ui);
         let result = (|| -> Result<Session, String> {
             let lease = self.controller.dvs_arm(deck(index))?;
-            match InputCapture::native(device.clone(), record, ui.get_dvs_phono()) {
+            let offset = f64::from(ui.get_dvs_offset_ms()) / 1000.0;
+            let position = (lease.position()? + offset).max(0.0);
+            let automatic = calibration.automatic;
+            let input = if learn_relative {
+                InputCapture::learn_relative(device.clone(), ui.get_dvs_phono(), calibration)
+            } else {
+                InputCapture::configured(device.clone(), record, ui.get_dvs_phono(), calibration)
+            };
+            match input {
                 Ok(capture) => Ok(Session {
                     capture,
                     lease: Some(lease),
                     gate: Gate::new(),
-                    offset: f64::from(ui.get_dvs_offset_ms()) / 1000.0,
+                    offset,
                     device,
-                    tracking_status: false,
+                    motion: transport::Motion::new(relative, position, ui.get_dvs_pitch_range()),
+                    gap_since: None,
+                    last_display: None,
+                    automatic,
+                    learn_relative,
                 }),
                 Err(error) => {
                     self.controller.dvs_release(lease);
@@ -183,6 +346,11 @@ impl State {
         match result {
             Ok(session) => {
                 self.sessions[index] = Some(session);
+                armed(ui, index, true);
+                match settings::remember(key) {
+                    Ok(rx) => self.save = Some(rx),
+                    Err(_) => ui.set_dvs_status("Could not save DVS edition".into()),
+                }
                 status(
                     ui,
                     index,
@@ -195,7 +363,17 @@ impl State {
             Err(error) => status(ui, index, format!("DVS arm failed: {error}")),
         }
     }
-    fn tick(&mut self, ui: &AppWindow) {
+    fn poll_setup(&mut self, ui: &AppWindow) {
+        if let Some(rx) = &self.save {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                Ok(Ok(())) => self.save = None,
+                _ => {
+                    self.save = None;
+                    ui.set_dvs_status("Could not save DVS edition".into());
+                }
+            }
+        }
         if let Some(scan) = self.scan.as_ref() {
             let result = match scan.try_recv() {
                 Ok(result) => Some(result),
@@ -244,59 +422,24 @@ impl State {
                 }
             }
         }
+    }
+
+    fn transport(&mut self, ui: &AppWindow) {
         for (index, slot) in self.sessions.iter_mut().enumerate() {
-            let Some(session) = slot else {
-                continue;
-            };
-            let Some(lease) = session.lease.as_mut() else {
-                continue;
-            };
-            let decision = match session.capture.try_snapshot() {
-                Some(state) => {
-                    if let InputState::Failed(error) = &state.state {
-                        ui.set_dvs_status(error.into());
-                    }
-                    session.gate.decide(&state, Instant::now(), session.offset)
-                }
-                None if (session.gate.epoch.is_some()
-                    && session.gate.last_seen.elapsed() > Duration::from_millis(50))
-                    || (session.gate.epoch.is_none()
-                        && session.gate.armed.elapsed() > Duration::from_secs(3)) =>
-                {
-                    Decision::Disarm("input snapshot unavailable")
-                }
-                None => Decision::Wait,
-            };
-            let error = match decision {
-                Decision::Wait => None,
-                Decision::Disarm(reason) => Some(reason.to_string()),
-                Decision::Apply(seconds, speed) => {
-                    self.controller.dvs_apply(lease, seconds, speed).err()
-                }
-            };
-            if let Some(error) = error {
-                session.gate.live = false;
+            let Some(session) = slot else { continue };
+            if let Err(error) = session.advance(&self.controller, ui, index) {
                 if let Some(lease) = session.lease.take() {
                     self.controller.dvs_release(lease);
                 }
-                status(
-                    ui,
-                    index,
-                    format!(
-                        "{}: {error}; ARM required",
-                        if index == 0 { "A" } else { "B" }
-                    ),
-                );
+                armed(ui, index, false);
+                meters(ui, index, 0.0, 0.0);
+                let label = if index == 0 { "A" } else { "B" };
+                status(ui, index, format!("{label}: {error}; ARM required"));
                 *slot = None;
-            } else if session.gate.epoch.is_some() && !session.tracking_status {
-                session.tracking_status = true;
-                // A static status avoids formatting at the 5ms control cadence.
-                status(
-                    ui,
-                    index,
-                    format!("{}: DVS tracking", if index == 0 { "A" } else { "B" }),
-                );
             }
+        }
+        if self.sessions.iter().all(Option::is_none) {
+            self.transport_timer.stop();
         }
     }
 }
@@ -311,6 +454,9 @@ impl Drop for State {
 }
 pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
     ui.set_dvs_available(true);
+    if let Some(choice) = settings::load() {
+        ui.set_dvs_record_choice(choice);
+    }
     let weak = ui.as_weak();
     ui.on_dvs_license(move || {
         if let Some(ui) = weak.upgrade() {
@@ -329,6 +475,8 @@ pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
         devices: vec![],
         scan: None,
         sessions: [None, None],
+        transport_timer: Timer::default(),
+        save: None,
     }));
     let weak = ui.as_weak();
     let refresh = Rc::clone(&state);
@@ -342,7 +490,17 @@ pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
     ui.on_dvs_arm(move |index| {
         if let (Ok(index), Some(ui)) = (usize::try_from(index), weak.upgrade()) {
             if index < 2 {
-                arm.borrow_mut().arm(index, &ui);
+                let mut state = arm.borrow_mut();
+                state.arm(index, &ui);
+                if state.sessions[index].is_some() && !state.transport_timer.running() {
+                    let owner = Rc::downgrade(&arm);
+                    let window = ui.as_weak();
+                    state.transport_timer.start(TimerMode::Repeated, Duration::from_millis(2), move || {
+                        if let (Some(owner), Some(ui)) = (owner.upgrade(), window.upgrade()) {
+                            owner.borrow_mut().transport(&ui);
+                        }
+                    });
+                }
             }
         }
     });
@@ -357,9 +515,9 @@ pub fn wire(ui: &AppWindow, controller: Rc<AudioController>) -> Timer {
     });
     let timer = Timer::default();
     let weak = ui.as_weak();
-    timer.start(TimerMode::Repeated, Duration::from_millis(5), move || {
+    timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         if let Some(ui) = weak.upgrade() {
-            state.borrow_mut().tick(&ui);
+            state.borrow_mut().poll_setup(&ui);
         }
     });
     timer

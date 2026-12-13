@@ -35,7 +35,7 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         view.sampler_tools_dialog().on_select_pad(move |i| {
             if let Some(c) = weak.upgrade() {
-                if (0..4).contains(&i) {
+                if (0..crate::sampler::SLOT_COUNT as i32).contains(&i) {
                     c.sampler_tools.borrow_mut().slot = i as usize;
                     c.refresh_sampler_tools();
                 }

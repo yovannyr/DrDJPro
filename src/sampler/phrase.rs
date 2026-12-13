@@ -1,5 +1,5 @@
 //! Sample-clock pattern playback. Program creation and retired buffers belong to the control thread.
-use super::{Shared, Voice};
+use super::{Shared, Voice, SLOT_COUNT};
 use crossbeam::queue::ArrayQueue;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,10 +39,9 @@ impl Pattern {
     pub fn validate(&self, bars: u32) -> Result<(), String> {
         if !(40..=240).contains(&self.bpm)
             || self.hits.len() > LIMIT
-            || self
-                .hits
-                .iter()
-                .any(|h| h.pad >= 4 || u64::from(h.micros) >= self.duration_us(bars))
+            || self.hits.iter().any(|h| {
+                usize::from(h.pad) >= SLOT_COUNT || u64::from(h.micros) >= self.duration_us(bars)
+            })
             || self.hits.windows(2).any(|w| w[0].micros > w[1].micros)
         {
             return Err("Invalid sampler pattern, pad or onset.".into());
@@ -93,7 +92,10 @@ impl Take {
         self.pattern.duration_us(if self.fill { 1 } else { 4 })
     }
     pub fn hit(&mut self, pad: u8, at: Instant) {
-        if pad >= 4 || self.end.is_some_and(|end| at > end) || self.pattern.hits.len() >= LIMIT {
+        if usize::from(pad) >= SLOT_COUNT
+            || self.end.is_some_and(|end| at > end)
+            || self.pattern.hits.len() >= LIMIT
+        {
             return;
         }
         let Some(d) = at.checked_duration_since(self.start) else {
@@ -132,8 +134,8 @@ struct Player {
     cycle: u64,
     index: usize,
     use_fill: bool,
-    voices: [Voice; 4],
-    commands: [(u64, u64); 4],
+    voices: [Voice; SLOT_COUNT],
+    commands: [(u64, u64); SLOT_COUNT],
 }
 impl Player {
     fn new(base: &Pattern, fill: &Pattern, bars: u32, rate: u32) -> Result<Self, String> {
@@ -172,7 +174,7 @@ impl Player {
             index: 0,
             use_fill: false,
             voices: Default::default(),
-            commands: [(0, 0); 4],
+            commands: [(0, 0); SLOT_COUNT],
         })
     }
     fn sample(&mut self, bank: &Shared) -> [f32; 2] {
@@ -190,16 +192,20 @@ impl Player {
             self.index += 1;
         }
         let mut out = [0.; 2];
+        let mut voices = 0_u8;
         for (i, v) in self.voices.iter_mut().enumerate() {
+            if self.commands[i].0 == 0 {
+                continue;
+            }
             let f = v.render(
                 bank,
                 i,
                 bank.output_rate.div_ceil(200),
-                false,
                 Some(self.commands[i]),
             );
-            out[0] += f[0] * 0.25;
-            out[1] += f[1] * 0.25;
+            out[0] += f[0];
+            out[1] += f[1];
+            voices += u8::from(v.playing || f != [0.; 2]);
         }
         self.frame += 1;
         if self.frame == self.bar * self.bars {
@@ -208,7 +214,7 @@ impl Player {
             self.use_fill = false;
             self.cycle += 1;
         }
-        out
+        out.map(|sample| sample / f32::from(voices.max(4)))
     }
 }
 pub(crate) struct Audition {

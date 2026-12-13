@@ -3,6 +3,8 @@ use super::*;
 use crate::cancellation::Cancellation;
 use crate::set_planner::{PlanningTrack, Variant};
 mod bridges;
+mod comparison;
+mod playlist;
 
 pub(super) type Task<T> = Box<dyn FnOnce(&Cancellation) -> Result<T, String> + Send>;
 
@@ -81,6 +83,9 @@ struct Session {
 pub(super) struct State {
     session: Option<Session>,
     variants: Lane<Vec<Variant>>,
+    comparison: Lane<String>,
+    playlist: Lane<(i32, playlist::Preview)>,
+    stored_playlists: playlist::Storage,
     bridge: bridges::BridgeState,
 }
 
@@ -143,6 +148,10 @@ impl AudioController {
         }
         let view = self.ui.upgrade().ok_or("Main window closed.")?;
         let panel = view.planning_dialog();
+        panel.set_pair_finished(false);
+        panel.set_pair_result(Default::default());
+        self.wire_comparison(&view);
+        self.wire_playlist(&view);
         panel.set_anchor_label(Default::default());
         panel.set_destination_label(Default::default());
         panel.set_rows(Default::default());
@@ -211,6 +220,7 @@ impl AudioController {
             destination: None,
         };
         self.set_planning.borrow_mut().session = Some(session);
+        self.list_saved_playlists();
         if self.library.borrow().selected_id() > 0 {
             self.set_planning_anchor();
         }
@@ -220,7 +230,13 @@ impl AudioController {
         let mut state = self.set_planning.borrow_mut();
         state.variants.cancel();
         state.bridge.clear();
-        if let Some(s) = state.session.take() {
+        state.comparison.cancel();
+        state.playlist.cancel();
+        state.stored_playlists = Default::default();
+        let session = state.session.take();
+        drop(state);
+        if let Some(s) = session {
+            s.view.close_dialog(crate::DialogPage::PlaylistDelete);
             s.view.close_dialog(crate::DialogPage::Planning);
         }
     }
@@ -237,6 +253,7 @@ impl AudioController {
         let track = self.selected_planning_track();
         let mut state = self.set_planning.borrow_mut();
         state.variants.cancel();
+        state.clear_comparison();
         state.clear_bridge_results("Anchor changed. Search again.");
         let Some(s) = &mut state.session else {
             return;
@@ -302,6 +319,10 @@ impl AudioController {
             .is_some_and(|s| s.revision != revision || s.crate_id != crate_id)
         {
             state.variants.cancel();
+            state.invalidate_playlist_catalog("The catalog or crate changed. Preview again.");
+            state.refresh_playlist_genres(&self.library.borrow());
+            state.refresh_playlist_availability(&self.library.borrow());
+            state.clear_comparison();
             state.clear_bridge_results("The catalog or crate changed. Search again.");
             if let Some(s) = &mut state.session {
                 s.revision = revision;
@@ -331,6 +352,17 @@ impl AudioController {
             }
         }
         self.poll_bridges(&mut state);
+        state.poll_playlist(&self.library.borrow());
+        self.poll_recommendations(&mut state);
+        self.poll_playlist_storage(&mut state);
+        if let Some(result) = state.comparison.poll() {
+            if let Some(s) = &state.session {
+                s.view.planning_dialog().set_pair_finished(result.is_ok());
+                s.view
+                    .planning_dialog()
+                    .set_pair_result(result.unwrap_or_else(|e| e).into());
+            }
+        }
         let done = state.variants.poll();
         let Some(s) = &state.session else {
             return;

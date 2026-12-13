@@ -30,6 +30,7 @@ enum ResultView {
     Preview(Preview),
     Names(Vec<String>),
     Crate(Vec<Source>),
+    Grid(PathBuf, crate::beatgrid::BeatGrid),
     Load(
         PathBuf,
         Vec<portable_set::Mark>,
@@ -373,7 +374,7 @@ impl AudioController {
                         .pick_file()
                 });
             }
-            9..=12 | 14 => {
+            9..=12 | 14 | 18 => {
                 let p = state.preview.as_ref().ok_or("Open a set first.")?.clone();
                 let store = self.package_store()?;
                 let dialog = v.file_dialog();
@@ -409,6 +410,16 @@ impl AudioController {
                         .ok_or("This recording still needs a local file.")?;
                     portable_set::resolve(&mut p.set, i, &path, c)?;
                     let entry = &p.set.manifest.entries[i];
+                    if n == 18 {
+                        let grid = entry
+                            .grid
+                            .clone()
+                            .ok_or("This set entry has no beatgrid.")?;
+                        return Ok(ResultView::Grid(
+                            path,
+                            crate::beatgrid::BeatGrid::try_from(grid)?,
+                        ));
+                    }
                     Ok(ResultView::Load(
                         path,
                         entry.cues.clone(),
@@ -470,6 +481,38 @@ impl AudioController {
                 p.preview = Some(preview);
                 v.package_dialog()
                     .set_status("Review each mapping before saving to the catalog.".into());
+            }
+            Ok(ResultView::Grid(path, grid)) => {
+                let result = (|| {
+                    let mut lib = self.library.borrow_mut();
+                    let track = lib
+                        .track_id_for_path(&path)
+                        .and_then(|id| lib.track_by_id(id))
+                        .ok_or("Import the matching track into the library first.")?;
+                    if track.grid == Some(grid) {
+                        return Ok("Beatgrid is already present.");
+                    }
+                    if track.grid.is_some() {
+                        return Err(
+                            "Existing beatgrid kept. Review the difference in Prepare.".to_owned()
+                        );
+                    }
+                    if let Some(ms) = track
+                        .metadata
+                        .duration_ms
+                        .filter(|_| track.metadata.duration_exact)
+                    {
+                        grid.validate_duration(Duration::from_millis(ms))?;
+                    }
+                    lib.set_grid(&path, Some(grid))?;
+                    Ok("Beatgrid imported.")
+                })();
+                if matches!(result, Ok("Beatgrid imported.")) {
+                    self.library_changed();
+                    self.publish_library();
+                }
+                v.package_dialog()
+                    .set_status(result.map(str::to_owned).unwrap_or_else(|e| e).into());
             }
             Ok(ResultView::Load(path, cues, range, deck, replace)) => {
                 p.refresh();

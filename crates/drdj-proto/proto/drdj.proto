@@ -106,6 +106,13 @@ message PadBankMessage {
   repeated PadStateMessage pads = 1;
 }
 // Complete native snapshots: optional presence and fixed-slot identity matter.
+enum DetectedMeter {
+  DETECTED_METER_UNKNOWN = 0;
+  DETECTED_METER_THREE_FOUR = 1;
+  DETECTED_METER_FOUR_FOUR = 2;
+  DETECTED_METER_SIX_EIGHT = 3;
+  DETECTED_METER_FIVE_FOUR = 4;
+}
 message AnalysisMessage {
   required string file_path = 1;
   required float bpm = 2;
@@ -117,6 +124,16 @@ message AnalysisMessage {
   optional uint32 analyzed_ms = 8;
   repeated uint32 phrase_boundaries_ms = 9 [packed=true];
   optional uint32 estimated_energy = 10;
+  optional uint32 key_confidence_percent = 11;
+  optional uint32 bpm_confidence_percent = 12;
+  // Packed little-endian 24-bit values: source position in 5-ms ticks, then four strength bits (1..15).
+  optional bytes detected_beats = 13;
+  optional DetectedMeter detected_meter = 15;
+  // Twelve pitch classes from C through B, relative to the strongest class (255).
+  optional bytes pitch_class_profile = 16;
+  optional uint32 energy_percent = 17;
+  // UTC Unix seconds at completion, distinct from analyzed_ms (decoded duration).
+  optional int64 analyzed_at = 18;
 }
 message NativeMetadataMessage {
   optional AnalysisMessage analysis = 1;
@@ -130,6 +147,15 @@ message NativeMetadataMessage {
   optional bool prefer_imported_tags = 9;
   optional string confirmed_key = 10;
   optional uint32 dj_energy = 11;
+  optional string genre = 12;
+  optional string year = 13;
+  optional string comments = 14;
+  optional uint32 manual_fields = 15;
+  optional uint32 rating_percent = 16;
+  optional string moods = 17;
+  optional uint32 track_color_rgb = 18;
+  optional bool rating_manual = 19;
+  optional int64 added_ms = 20;
 }
 message NativeTrackMessage {
   required sint32 id = 1;

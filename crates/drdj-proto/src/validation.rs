@@ -207,6 +207,66 @@ contract!(LoopMessage, self, {
 
 contract!(AnalysisMessage, self, {
     if self
+        .energy_percent
+        .is_some_and(|n| n > 100 || self.is_corrupt || self.estimated_energy.is_none())
+    {
+        return Err(invalid(
+            "energy_percent",
+            "expected a valid energy estimate in 0..=100",
+        ));
+    }
+    if self
+        .pitch_class_profile
+        .as_ref()
+        .is_some_and(|bins| self.is_corrupt || bins.len() != 12 || !bins.contains(&255))
+    {
+        return Err(invalid(
+            "pitch_class_profile",
+            "expected twelve normalized pitch classes",
+        ));
+    }
+    if self.detected_beats.as_ref().is_some_and(|beats| {
+        self.is_corrupt
+            || self.bpm <= 0.0
+            || !self
+                .analyzed_ms
+                .is_some_and(|end| crate::valid_detected_beats(beats, end))
+    }) {
+        return Err(invalid(
+            "detected_beats",
+            "invalid detected beat positions or strengths",
+        ));
+    }
+    if self.detected_meter.is_some_and(|meter| {
+        self.detected_beats.is_none()
+            || DetectedMeter::try_from(meter)
+                .ok()
+                .is_none_or(|m| m == DetectedMeter::Unknown)
+    }) {
+        return Err(invalid(
+            "detected_meter",
+            "expected a supported meter with measured beat events",
+        ));
+    }
+    if self
+        .bpm_confidence_percent
+        .is_some_and(|n| n > 100 || self.bpm <= 0.0 || self.is_corrupt)
+    {
+        return Err(invalid(
+            "bpm_confidence_percent",
+            "expected 0 through 100 for a usable BPM estimate",
+        ));
+    }
+    if self
+        .key_confidence_percent
+        .is_some_and(|n| n > 100 || self.musical_key.is_empty() || self.is_corrupt)
+    {
+        return Err(invalid(
+            "key_confidence_percent",
+            "expected 0 through 100 for a usable key estimate",
+        ));
+    }
+    if self
         .estimated_energy
         .is_some_and(|n| !(1..=10).contains(&n))
     {
@@ -253,6 +313,42 @@ contract!(AnalysisMessage, self, {
     Ok(())
 });
 contract!(NativeMetadataMessage, self, {
+    if self.added_ms.is_some_and(|value| !(0..=253_402_300_799_999).contains(&value)) {
+        return Err(invalid("added_ms", "expected UTC milliseconds from 1970 through 9999"));
+    }
+    if self
+        .moods
+        .as_deref()
+        .is_some_and(|text| text.contains('\0'))
+    {
+        return Err(invalid("moods", "unexpected null character"));
+    }
+    if self.rating_percent.is_some_and(|value| value > 100) {
+        return Err(invalid("rating_percent", "expected a rating from 0 to 100"));
+    }
+    if self.track_color_rgb.is_some_and(|rgb| rgb > 0xFF_FFFF) {
+        return Err(invalid("track_color_rgb", "expected a 24-bit RGB color"));
+    }
+    if self.manual_fields.is_some_and(|mask| mask > 127) {
+        return Err(invalid("manual_fields", "invalid manual metadata mask"));
+    }
+    if self.year.as_deref().is_some_and(|year| {
+        !year.is_empty()
+            && !(year.len() == 4
+                && year.bytes().all(|b| b.is_ascii_digit())
+                && year
+                    .parse::<u16>()
+                    .is_ok_and(|v| (1900..=2100).contains(&v)))
+    }) {
+        return Err(invalid("year", "expected a year from 1900 to 2100"));
+    }
+    if [&self.genre, &self.comments, &self.moods]
+        .into_iter()
+        .flatten()
+        .any(|text| text.chars().count() > 512)
+    {
+        return Err(invalid("metadata", "native text exceeds 512 characters"));
+    }
     if self
         .confirmed_key
         .as_deref()

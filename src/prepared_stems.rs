@@ -1,8 +1,12 @@
-//! Worker-only, content-addressed four-stem cache. Two replaceable slots;
-//! each complete file and each in-progress writer is bounded to 128 MiB.
+//! Worker-only content-addressed four-stem cache. Up to 100 completed sets
+//! share a byte budget. One staged set is bounded separately on the same drive.
+mod catalog;
+#[cfg(feature = "ml-import")]
+mod stage;
 #[cfg(feature = "ml-import")]
 use crate::media::stems::StemCache;
 use crate::media::stems::{StemMixState, VoiceCategory};
+pub use catalog::{cache_directory, cache_usage, clear_cache};
 #[cfg(feature = "ml-import")]
 use drdj_ml::stem_tracking::Separator;
 use flate2::read::ZlibDecoder;
@@ -19,15 +23,14 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const LIMIT: u64 = 128 << 20;
+// Keep existing sets readable if the user later lowers the write budget.
+const MAX_SLOT: u64 = 512 << 20;
 const MAX_FRAMES: u64 = 44_100 * 3600;
 const MAGIC: &[u8; 8] = b"DRDJST02";
 const FRAMES_OFFSET: u64 = 40;
 const PAYLOAD_OFFSET: u64 = FRAMES_OFFSET + 8 + 32;
-#[cfg(feature = "ml-import")]
 const STAGING: &str = "spleeter-preparation.partial";
 
-#[cfg(feature = "ml-import")]
 fn reserve_writer(cache: &Path) -> Result<(File, tempfile::NamedTempFile)> {
     let lock = File::options()
         .read(true)
@@ -84,17 +87,90 @@ pub struct PreparedStems {
 impl PreparedStems {
     /// Read the existing versioned snapshot. This never prepares a replacement or loads inference models.
     pub fn cached(source: &mut File, cancel: impl Fn() -> bool) -> Result<Self> {
-        let cache = std::env::var_os("DRDJ_STEM_CACHE")
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .ok_or("No prepared stem cache configured")?;
+        let cache = cache_directory()?;
         source.seek(SeekFrom::Start(0))?;
         let key = hash_remaining(source, Sha256::new_with_prefix(MAGIC), &cancel)?;
+        Self::lookup(&cache, &key, &cancel)
+    }
+    fn lookup(cache: &Path, key: &[u8; 32], cancel: &impl Fn() -> bool) -> Result<Self> {
+        let path = catalog::entry_path(cache, key);
+        if let Ok(hit) = Self::open(&path, key, cancel) {
+            if let Ok(file) = File::options().write(true).open(path) {
+                let _ = file.set_modified(std::time::SystemTime::now());
+            }
+            return Ok(hit);
+        }
+        if cancel() {
+            return Err("cancelled".into());
+        }
         Self::open(
             &cache.join(format!("spleeter-v1-{}.stems", key[0] % 2)),
-            &key,
-            &cancel,
+            key,
+            cancel,
         )
+    }
+    /// Number of complete synchronized stereo frames on the 44.1 kHz source clock.
+    pub fn frame_count(&self) -> u64 {
+        self.frames
+    }
+    /// Visit each packed four-stem PCM16 frame once, including the final partial millisecond.
+    pub fn visit_all(
+        self,
+        cancel: impl Fn() -> bool,
+        mut consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
+    ) -> Result<()> {
+        let mut reader = ZlibDecoder::new(self.file);
+        let mut bytes = vec![0; 65536];
+        let mut left = self.frames;
+        while left > 0 {
+            if cancel() {
+                return Err("cancelled".into());
+            }
+            let n = left.min(4096);
+            let buf = &mut bytes[..n as usize * 16];
+            reader.read_exact(buf)?;
+            consume(buf.as_chunks::<16>().0)?;
+            left -= n;
+        }
+        if reader.read(&mut [0])? != 0 {
+            return Err("Invalid stem frame count".into());
+        }
+        Ok(())
+    }
+    /// Use the offline cache even in builds without model inference.
+    pub fn prepare(
+        source: &Path,
+        cancel: impl Fn() -> bool,
+        mut progress: impl FnMut(u64),
+    ) -> Result<Self> {
+        #[cfg(not(feature = "ml-import"))]
+        {
+            let _ = &mut progress;
+            match Self::cached(&mut File::open(source)?, &cancel) { Ok(hit) => Ok(hit), Err(_) if cancel() => Err("cancelled".into()), Err(e) => Err(format!("Prepared stems unavailable ({e}). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models.").into()) }
+        }
+        #[cfg(feature = "ml-import")]
+        {
+            if let Ok(hit) = Self::cached(&mut File::open(source)?, &cancel) {
+                return Ok(hit);
+            }
+            if cancel() {
+                return Err("cancelled".into());
+            }
+            let setting = |k| {
+                std::env::var_os(k)
+                    .map(std::path::PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .ok_or_else(|| format!("Missing absolute {k}"))
+            };
+            StemCache::prepare_file_progress(
+                source,
+                &cache_directory()?,
+                &setting("DRDJ_STEM_MODELS")?,
+                &setting("DRDJ_ORT_LIBRARY")?,
+                cancel,
+                &mut progress,
+            )
+        }
     }
     /// Visit exactly the requested stereo interval on the source's 44.1 kHz stem clock.
     pub fn visit_window(
@@ -202,7 +278,7 @@ impl PreparedStems {
         };
         StemCache::prepare_file(
             source,
-            &setting("DRDJ_STEM_CACHE")?,
+            &cache_directory()?,
             &setting("DRDJ_STEM_MODELS")?,
             &setting("DRDJ_ORT_LIBRARY")?,
             cancel,
@@ -219,7 +295,7 @@ impl PreparedStems {
         }
         let mut file = opts.open(path)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.len() > LIMIT {
+        if !metadata.is_file() || metadata.len() > MAX_SLOT {
             return Err("oversize stem cache".into());
         }
         let mut header = [0; 48];
@@ -255,30 +331,42 @@ impl StemCache {
         runtime: &Path,
         cancel: impl Fn() -> bool,
     ) -> Result<PreparedStems> {
+        Self::prepare_file_progress(source, cache, models, runtime, cancel, |_| {})
+    }
+    fn prepare_file_progress(
+        source: &Path,
+        cache: &Path,
+        models: &Path,
+        runtime: &Path,
+        cancel: impl Fn() -> bool,
+        mut progress: impl FnMut(u64),
+    ) -> Result<PreparedStems> {
         if !cache.is_absolute() {
             return Err("stem cache must be an absolute directory".into());
         }
         let key = identity(source, &cancel)?;
         std::fs::create_dir_all(cache)?;
-        let slot = cache.join(format!("spleeter-v1-{}.stems", key[0] % 2));
-        if let Ok(hit) = PreparedStems::open(&slot, &key, &cancel) {
+        let slot = catalog::entry_path(cache, &key);
+        if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
             return Ok(hit);
         }
         if cancel() {
             return Err("cancelled".into());
         }
         let (_reservation, mut temp) = reserve_writer(cache)?;
-        if let Ok(hit) = PreparedStems::open(&slot, &key, &cancel) {
+        if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
             return Ok(hit);
         }
         if cancel() {
             return Err("cancelled".into());
         }
+        let budget = catalog::budget()?;
+        let mut stage = stage::Stage::new(temp.as_file_mut(), cache, budget)?;
         let mut separator = Separator::load(models, runtime)?;
-        temp.write_all(MAGIC)?;
-        temp.write_all(&key)?;
-        temp.write_all(&[0; 40])?;
-        let mut encoder = ZlibEncoder::new(temp.as_file_mut(), Compression::fast());
+        stage.write_all(MAGIC)?;
+        stage.write_all(&key)?;
+        stage.write_all(&[0; 40])?;
+        let mut encoder = ZlibEncoder::new(stage, Compression::fast());
         let mut child = Command::new("ffmpeg")
             .args([
                 "-nostdin",
@@ -302,6 +390,7 @@ impl StemCache {
             child.stdout.take().expect("piped stdout"),
             |block| {
                 frames += block.len() as u64;
+                progress(frames);
                 if frames > MAX_FRAMES {
                     return Err("stem input exceeds one hour".into());
                 }
@@ -316,9 +405,6 @@ impl StemCache {
                             .extend_from_slice(&((sample * 32768.).round() as i16).to_le_bytes());
                     }
                     encoder.write_all(&encoded)?;
-                    if encoder.total_out() + 65536 > LIMIT {
-                        return Err("stem cache slot full".into());
-                    }
                 }
                 Ok(())
             },
@@ -332,9 +418,9 @@ impl StemCache {
         if !status.success() || frames == 0 {
             return Err("incomplete stem decode".into());
         }
-        encoder.finish()?;
-        if temp.as_file().metadata()?.len() > LIMIT || identity(source, &cancel)? != key {
-            return Err("source changed or cache slot full".into());
+        encoder.finish()?.flush()?;
+        if identity(source, &cancel)? != key {
+            return Err("source changed during stem separation".into());
         }
         temp.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         let checksum = hash_remaining(
@@ -346,10 +432,12 @@ impl StemCache {
         temp.write_all(&frames.to_le_bytes())?;
         temp.write_all(&checksum)?;
         temp.flush()?;
+        temp.as_file().sync_all()?;
         if cancel() {
             return Err("cancelled".into());
         }
-        let file = temp.persist(&slot)?;
+        let mut file = catalog::publish(temp, cache, &slot, budget)?;
+        file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         Ok(PreparedStems { file, frames })
     }
 }

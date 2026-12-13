@@ -12,6 +12,19 @@ Der [Messplan für Specs 18 und 23](G01_SPEC18_23_MEASUREMENT_PLAN.md) konkretis
 
 ## Spec 10: Audio Mastering
 
+### Lokaler Masterpfad vor gemeinsamer Abnahme
+
+| Anforderungen | Implementierter Desktop-/Audiopfad |
+|---|---|
+| FR-001–004 | Gemeinsamer Stereo-Kompressor mit Threshold, Ratio, Attack, Release, Knee und Makeup. Drei separat einstellbare Kompressoren verwenden komplementäre Frequenzbereiche mit nominalen Trennfrequenzen 250 Hz und 4 kHz. Die Programmsumme läuft abschließend durch einen gekoppelten Peak-Limiter mit Schwelle, Ceiling, Release und 0–5 ms Lookahead. [Dynamik](../../src/playback/master_dynamics.rs) · [DSP-Stufen](../../src/playback/master_stages.rs) |
+| FR-005–007, FR-016–017 | Einstellbare M/S-Breite und Side-Gain, frequenz- und gainregelbare Low-/High-Shelves, parametrisches Mittenband und regelbarer Sättigungseffekt. Kompressor, EQ, Multiband, Stereobreite und Exciter können beliebig angeordnet werden. Der Schutzlimiter bleibt am Ende. Die Stufen arbeiten in Gleitkomma; trockene und bearbeitete Pfade verwenden dieselbe eingestellte Lookahead-Verzögerung. |
+| FR-008, FR-013–014 | Sechs editierbare Ausgangspresets für Club, Festival, Radio, Streaming, Lounge und Outdoor, vier benutzerspezifische Speicherplätze pro Bibliothek, Bypass und Wiederherstellung beim regulären Schließen. Die Werkseinstellungen sind Startwerte. Die erzielte Lautheit hängt vom Musikmaterial ab und ist noch zu messen. [Bedienung](../../ui/mastering.slint) · [Persistenz](../../src/library_store/mixer_session.rs) |
+| FR-009–012, FR-015 | Eingangs- und Ausgangs-Sample-Peak, tatsächliche Gain Reduction von Kompressor und Limiter, momentane LUFS, True Peak mit Überlastanzeige und ein logarithmisch gruppiertes Stereospektrum von 20 Hz bis höchstens zur Nyquist-Frequenz. LUFS, True Peak und FFT verwenden das tatsächliche Post-Limiter-Programmsignal. Der Analysethread verarbeitet die PCM-Blöcke abseits des Audiocallbacks. Messlücken setzen die Auswertung zurück. [Meter](../../src/playback/master_meter.rs) |
+
+Der Recorder erhält den bearbeiteten Master. Die separaten PFL-Kanäle durchlaufen die Masteringstufen nicht. Der Audiocallback legt keine neuen PCM-Puffer an. Die Meterwarteschlange fasst 64 Blöcke mit je 256 Stereoframes (128 KiB PCM-Nutzlast), der Lookahead-Ring höchstens 5 ms Stereo zuzüglich eines Frames. Die FFT-Arbeitsbereiche entstehen beim ersten Öffnen des Panels im Hintergrund. Tests, Benchmarks, Build und CI sind pausiert. Die Referenzmessungen für SC-001–008, Abhörprüfung, Geräte-Latenz und UI-Bildrate bleiben offen. [Messplan](G01_SPEC10_11_12_MEASUREMENT_PLAN.md)
+
+### Historischer Abgleich vom 08.11.2026
+
 Deck-EQ und Peakmeter existieren. Die integrierte Track-Lautheits-/True-Peak-Analyse ist kein Live-Master-LUFS- oder True-Peak-Meter und keine Mastering-Kette. Quellen: [mixer_dsp.rs](../../src/mixer_dsp.rs), [peak_meter.rs](../../src/peak_meter.rs); [Originalspec](10-audio-mastering/spec.md).
 
 | ID | Anforderung / Originalüberschrift | Status |
@@ -68,13 +81,13 @@ Die trackbezogene History speichert Zähler und letzten Zeitpunkt, jedoch nicht 
 |---|---|---|
 | FR-023-001 | Session Creation | Offen: automatische/manuelle Mix-Sessionerstellung ist nicht nachgewiesen. |
 | FR-023-002 | Session Metadata | Offen: Session-ID, Name, Start/Ende, Venue, Hörer und Aufnahmeverknüpfung fehlen als nachgewiesener Sessionvertrag. |
-| FR-023-003 | Transition Recording | Offen: Übergangsereignis mit Quell-/Zieltrack, Timing, Fader und Score nicht nachgewiesen. |
+| FR-023-003 | Transition Recording | Lokal implementiert für eindeutige Deckwechsel mit Quell-/Zieltrack, Zeitpunkt, Faderverlauf und optionaler Bewertung. Effekte und Bewegungen auf A/B werden heuristisch zugeordnet. Praktische Prüfung offen. |
 | FR-023-004 | Quality Scoring Algorithm | Offen: heuristische Qualitätsbewertung mit den geforderten Eingaben nicht nachgewiesen. |
-| FR-023-005 | Session Statistics | Offen: sessionbezogene BPM-, Genre-, Energie- und Übergangsstatistik nicht nachgewiesen. |
+| FR-023-005 | Session Statistics | Sitzungsbezogene BPM- und Energiedaten sowie paginierte Genreanteile, Übergangsarten und meistgespielte Tracks sind angebunden. Gemeinsame Prüfung offen. |
 | FR-023-006 | Session List Display | Offen: Sitzungsliste mit Spec-Anzeigen nicht nachgewiesen. |
 | FR-023-007 | Session Filtering | Offen: Filter auf Sessionmetadaten und Qualität nicht nachgewiesen. |
 | FR-023-008 | Session Sorting | Offen: Sortierung der Sessions nach den vier Kriterien nicht nachgewiesen. |
-| FR-023-009 | Detailed Transition View | Offen: detaillierte Übergangsansicht nicht nachgewiesen. |
+| FR-023-009 | Detailed Transition View | Detailansicht mit beiden Tracks, Technik, Zeitpunkt, Dauer und vorhandenen BPM-, Tonart- und Qualitätswerten. Sichtprüfung offen. |
 | FR-023-010 | Session Deletion | Offen: Sessionlöschung mit Aufnahme-Erhaltungsoption nicht nachgewiesen. |
 | FR-023-011 | Overall Statistics | Offen: spezifizierte sessionübergreifende Statistik nicht nachgewiesen. |
 | FR-023-012 | Data Export | Offen: JSON-/CSV-/PDF-Sessionexport nicht nachgewiesen. |

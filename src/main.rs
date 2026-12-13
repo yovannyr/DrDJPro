@@ -10,6 +10,7 @@ mod audio_devices;
 mod audio_formats;
 mod audio_identity;
 mod beatgrid;
+mod broadcast;
 mod cancellation;
 mod chord_passage;
 mod chord_timing;
@@ -22,6 +23,7 @@ mod crates;
 mod cue_bus;
 mod deck_render;
 mod delay_fx;
+mod desktop_updates;
 #[cfg(feature = "dvs-xwax")]
 mod dvs_ui;
 #[cfg(any(target_os = "windows", test))]
@@ -36,12 +38,14 @@ mod legacy_catalog;
 mod library;
 mod library_perf;
 mod library_store;
+mod live_remix;
 mod local_harmony;
 mod looping;
 mod mc4000;
 mod media_input;
 mod midi_file;
 mod midi_scene;
+mod midi_wake;
 mod mixer_dsp;
 #[cfg(windows)]
 mod native_dialog_position;
@@ -54,8 +58,10 @@ mod phase_sync;
 mod pitch_control;
 mod playback;
 mod playback_speed;
+mod playlist_export;
 mod portable_set;
 mod preferences;
+mod recording;
 mod render_bus;
 mod sampler;
 mod saved_loops;
@@ -64,6 +70,7 @@ mod scene_transcription;
 mod set_planner;
 mod set_timeline;
 mod source_monitor;
+mod stem_control;
 mod sync_control;
 mod table_columns;
 mod tempo;
@@ -71,6 +78,7 @@ mod tempo;
 mod test_support;
 mod track_metadata;
 mod transport;
+mod video_media;
 mod waveform;
 mod waveform_color;
 mod waveform_layers;
@@ -222,8 +230,9 @@ fn main() -> Result<(), slint::PlatformError> {
         .backend_name("winit".into())
         .select()?;
     let ui = AppWindow::new()?;
+    ui.window().set_maximized(true);
     language::wire(&ui);
-    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    let updates = desktop_updates::Updates::wire(&ui);
     let weak = ui.as_weak();
     ui.on_quit_requested(move || {
         if let Some(ui) = weak.upgrade() {
@@ -337,8 +346,14 @@ fn main() -> Result<(), slint::PlatformError> {
         .as_ref()
         .map(|controller| controller.audio_owner());
     drop(audio_engine);
-    let mut midi = if controller.is_some() {
-        match mc4000::Input::connect() {
+    let midi_relay = controller.as_ref().and_then(|_| {
+        midi_wake::Relay::start(ui.as_weak())
+            .map_err(|error| eprintln!("MIDI event relay unavailable, using timer: {error}"))
+            .ok()
+    });
+    let wake = midi_relay.as_ref().map(midi_wake::Relay::wake).unwrap_or_default();
+    let midi = if controller.is_some() {
+        match mc4000::Input::connect(wake.clone()) {
             Ok(input) => {
                 ui.set_mc4000_connected(input.is_some());
                 if input.is_some() {
@@ -356,6 +371,9 @@ fn main() -> Result<(), slint::PlatformError> {
         None
     };
     let mut midi_discovery = std::time::Instant::now();
+    if let Some(c) = &controller {
+        c.start_midi_mapping(wake.clone());
+    }
     let selected = controller.as_ref().map(Rc::downgrade);
     ai_settings_ui::wire(
         &ui,
@@ -395,31 +413,34 @@ fn main() -> Result<(), slint::PlatformError> {
     // transition to absent, not on every absent-discovery poll.
     let mut mc4000_was_connected = midi.is_some();
     let midi_trace = std::env::var_os("DRDJ_MIDI_TRACE").is_some_and(|v| v == "1");
-    let timer = Timer::default();
-    let closing_controller = controller.clone();
-    let weak = ui.as_weak();
-    timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
-        if let Some(ui) = weak.upgrade() {
-            if let Some(controller) = &controller {
-                let reconnect = ui.get_controller_reconnect_requested();
-                ui.set_controller_reconnect_requested(false);
-                if reconnect {
-                    ui.invoke_controller_platter_touch(0, false);
-                    ui.invoke_controller_platter_touch(1, false);
-                    controller.mc4000_release_holds();
-                    ui.set_controller_shift(false);
-                }
-                mc4000::release_for_reconnect(&mut midi, reconnect);
-                if let Some(midi) = &mut midi {
+    let midi_slot = Rc::new(std::cell::RefCell::new(midi));
+    let visuals = Timer::default();
+    if let Some(c) = &controller {
+        let weak = Rc::downgrade(c);
+        visuals.start(TimerMode::Repeated, Duration::from_millis(8), move || {
+            if let Some(c) = weak.upgrade() {
+                c.refresh_playback_positions();
+            }
+        });
+        let weak = Rc::downgrade(c);
+        let view = ui.as_weak();
+        let slot = Rc::downgrade(&midi_slot);
+        let again = wake.clone();
+        ui.on_drain_midi(move || {
+            let (Some(controller), Some(ui), Some(slot)) =
+                (weak.upgrade(), view.upgrade(), slot.upgrade()) else { return };
+            if !ui.get_controller_reconnect_requested() {
+                let Ok(mut input) = slot.try_borrow_mut() else { return };
+                if let Some(midi) = input.as_mut() {
                     midi.discard_buttons_before(controller.transport_accept_after());
                     if midi.poll(|command, received| {
-                        let before = (ui.get_left_playing(), ui.get_right_playing());
-                        let transport = matches!(&command, mc4000::Command::Toggle(_));
-                        if midi_trace && transport {
+                        let transport = midi_trace && matches!(&command, mc4000::Command::Toggle(_));
+                        if transport {
+                            let before = (ui.get_left_playing(), ui.get_right_playing());
                             eprintln!("MC4000 dispatch {command:?} playing_before={before:?}");
                         }
                         controller.with_midi_time(received, || mc4000::apply(&ui, command));
-                        if midi_trace && transport {
+                        if transport {
                             eprintln!(
                                 "MC4000 playing_after={:?}",
                                 (ui.get_left_playing(), ui.get_right_playing())
@@ -436,11 +457,35 @@ fn main() -> Result<(), slint::PlatformError> {
                         );
                     }
                 }
+            }
+            controller.dispatch_midi_mapping(&again);
+        });
+    }
+    let timer = Timer::default();
+    let closing_controller = controller.clone();
+    let weak = ui.as_weak();
+    timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
+        if let Some(ui) = weak.upgrade() {
+            updates.poll(&ui);
+            if let Some(controller) = &controller {
+                // Fallback for startup, failed event posts and diagnostics. Device
+                // discovery and LED feedback stay on the maintenance timer.
+                ui.invoke_drain_midi();
+                let mut midi = midi_slot.borrow_mut();
+                let reconnect = ui.get_controller_reconnect_requested();
+                ui.set_controller_reconnect_requested(false);
+                if reconnect {
+                    ui.invoke_controller_platter_touch(0, false);
+                    ui.invoke_controller_platter_touch(1, false);
+                    controller.mc4000_release_holds();
+                    ui.set_controller_shift(false);
+                }
+                mc4000::release_for_reconnect(&mut midi, reconnect);
                 if reconnect || midi_discovery.elapsed() >= Duration::from_secs(2) {
                     midi_discovery = std::time::Instant::now();
                     match mc4000::present() {
                         Ok(false) => {
-                            midi = None;
+                            *midi = None;
                             if mc4000_was_connected {
                                 controller.mc4000_release_holds();
                                 ui.set_controller_shift(false);
@@ -449,9 +494,9 @@ fn main() -> Result<(), slint::PlatformError> {
                             ui.set_mc4000_connected(false);
                             ui.set_controller_status("MC4000 disconnected".into());
                         }
-                        Ok(true) if midi.is_none() => match mc4000::Input::connect() {
+                        Ok(true) if midi.is_none() => match mc4000::Input::connect(wake.clone()) {
                             Ok(input) => {
-                                midi = input;
+                                *midi = input;
                                 if midi.is_some() {
                                     mc4000_was_connected = true;
                                     ui.set_mc4000_connected(true);
@@ -469,7 +514,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             }
                         },
                         Err(error) => {
-                            midi = None;
+                            *midi = None;
                             if mc4000_was_connected {
                                 controller.mc4000_release_holds();
                                 ui.set_controller_shift(false);
@@ -482,7 +527,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                         _ => (),
                     }
-                    if let Some(input) = &mut midi {
+                    if let Some(input) = midi.as_mut() {
                         let message = match input.refresh_output() {
                             Err(error) => format!("MC4000 input connected; LED retry: {error}"),
                             Ok(()) if input.leds_connected() => {
@@ -493,8 +538,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         ui.set_controller_status(message.into());
                     }
                 }
+                drop(midi);
                 controller.tick();
-                if let Some(midi) = &mut midi {
+                if let Some(midi) = midi_slot.borrow_mut().as_mut() {
                     if let Err(error) = midi.sync_feedback(&ui) {
                         ui.set_controller_status(
                             format!("MC4000 LED feedback failed: {error}; retrying").into(),
@@ -521,6 +567,8 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .ok();
     let result = ui.run();
+    visuals.stop();
+    drop(midi_relay);
     crash_reports.shutdown(); // Hide auxiliary window/cancel network before audio teardown.
     let performance_result = match (performance_output, performance) {
         (Some(output), Some(recorder)) => {
@@ -556,7 +604,7 @@ fn main() -> Result<(), slint::PlatformError> {
         lifecycle_trace("storage flush begin");
         if let Err(error) = controller.close_library() {
             return Err(slint::PlatformError::Other(format!(
-                "Library final save failed: {error}"
+                "Application shutdown failed: {error}"
             )));
         }
         lifecycle_trace("storage flush complete");

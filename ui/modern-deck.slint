@@ -3,10 +3,12 @@ import { SectionJumpControl, SectionJumpView } from "section-jump.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
 import { HotCueRow, DjTheme } from "theme.slint";
+import { PlatterCues } from "controls.slint";
 import { HoldButton, ValueRail } from "modern-controls.slint";
 import { ModernOverviewStrip, ModernDetailWaveform } from "modern-waveform.slint";
 
 export component ModernTrackHeader inherits Rectangle {
+    in property <int> deck-index;
     in property <SectionJumpView> section-jump;
     callback select-section(int);
     callback arm-section();
@@ -74,6 +76,7 @@ export component ModernTrackHeader inherits Rectangle {
                 if root.show-bpm : Text { width: 104px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
             ModernOverviewStrip {
+                deck-index: root.deck-index;
                 section-mark: root.section-jump.supported ? root.section-jump.mark : -1;
                 height: 29px; horizontal-stretch: 1;
                 deck-label: root.label;
@@ -93,6 +96,7 @@ export component ModernTrackHeader inherits Rectangle {
 }
 
 export component ModernPlatter inherits Rectangle {
+    in property <[HotCueRow]> cues;
     in property <image> cover-image;
     in property <color> cover;
     in property <bool> loaded: false;
@@ -148,7 +152,11 @@ export component ModernPlatter inherits Rectangle {
         accessible-role: image;
         accessible-label: root.deck-label + @tr(" position marker at ") + round(root.angle) + @tr(" degrees");
     }
+    PlatterCues { width: root.width; height: root.height; cues: root.cues; angle: root.angle; }
     property <bool> engaged: false;
+    // Both layouts send the same centred, radius-60 coordinates to the controller.
+    property <float> pointer-x: (touch.mouse-x - root.width / 2) / max(root.width, 1px) * 120;
+    property <float> pointer-y: (touch.mouse-y - root.height / 2) / max(root.height, 1px) * 120;
     touch := TouchArea {
         enabled: root.enabled;
         pointer-event(event) => {
@@ -158,11 +166,11 @@ export component ModernPlatter inherits Rectangle {
                 if !root.engaged {
                     keys.focus();
                     root.engaged = true;
-                    root.jog(JogPhase.begin, (self.mouse-x - root.width / 2) / 1px, (self.mouse-y - root.height / 2) / 1px);
+                    root.jog(JogPhase.begin, root.pointer-x, root.pointer-y);
                 }
             }
         }
-        moved => { if root.engaged { root.jog(JogPhase.move, (self.mouse-x - root.width / 2) / 1px, (self.mouse-y - root.height / 2) / 1px); } }
+        moved => { if root.engaged { root.jog(JogPhase.move, root.pointer-x, root.pointer-y); } }
     }
     changed enabled => { if !root.enabled && root.engaged { root.engaged = false; root.jog(JogPhase.cancel, 0, 0); } }
     keys := FocusScope {
@@ -219,6 +227,10 @@ export component PerformanceDeck inherits Rectangle {
     in property <bool> active-view: true;
     in property <bool> compact: false;
     property <bool> controllable: root.active-view && root.supported && root.can-control;
+    // C/D share a single load worker, but transport remains independent.
+    in property <bool> peer-ready: true;
+    private property <bool> transport-enabled: root.controllable || (root.deck-index >= 2 && root.active-view && root.supported);
+    private property <bool> load-enabled: root.transport-enabled && (root.deck-index < 2 || (root.peer-ready && !root.playing));
     callback action(int, DeckAction);
     callback hold-started(int, HoldAction, int);
     callback hold-ended(int, HoldAction, int);
@@ -341,15 +353,15 @@ export component PerformanceDeck inherits Rectangle {
                 HoldButton {
                     text: root.playing ? @tr("PAUSE") : @tr("PLAY"); horizontal-stretch: 1.4; height: 42px;
                     active: root.playing; accent: DjTheme.play-green;
-                    enabled: root.controllable && root.loaded;
+                    enabled: root.transport-enabled && root.loaded;
                     started => { root.action(root.deck-index, DeckAction.play-pause); }
                     canceled => { }
                 }
                 HoldButton {
-                    text: !root.supported ? @tr("UNSUPPORTED") : (root.can-control ? @tr("LOAD") : @tr("READ ONLY"));
+                    text: root.deck-index >= 2 ? @tr("LOAD") : !root.supported ? @tr("UNSUPPORTED") : (root.can-control ? @tr("LOAD") : @tr("READ ONLY"));
                     accent: root.accent; height: 42px; horizontal-stretch: 0.8;
                     accessibility-label: @tr("DECK ") + root.label + @tr(" load track");
-                    enabled: root.controllable;
+                    enabled: root.load-enabled;
                     started => { root.action(root.deck-index, DeckAction.load); }
                     canceled => { }
                 }
@@ -366,7 +378,7 @@ export component PerformanceDeck inherits Rectangle {
         padding: 10px; spacing: 8px;
         HorizontalLayout {
             Text { text: @tr("DECK ") + root.label; color: root.accent; font-size: 11px; font-weight: 700; }
-            Text { text: !root.supported ? @tr("UNSUPPORTED") : (root.can-control ? "" : @tr("READ ONLY")); color: ModernTheme.muted; font-size: 9px; horizontal-alignment: right; }
+            Text { text: root.deck-index >= 2 ? root.title : !root.supported ? @tr("UNSUPPORTED") : (root.can-control ? "" : @tr("READ ONLY")); color: ModernTheme.muted; font-size: 9px; horizontal-alignment: right; overflow: elide; }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -380,6 +392,7 @@ export component PerformanceDeck inherits Rectangle {
                     cover-image: root.cover-image; cover: root.cover; loaded: root.loaded; accent: root.accent;
                     enabled: root.controllable && root.loaded;
                     angle: root.platter-angle;
+                    cues: root.cues;
                     time: root.platter-time;
                     touched: root.platter-touched;
                     position: root.platter-position;
@@ -416,14 +429,14 @@ export component PerformanceDeck inherits Rectangle {
             HoldButton {
                 text: root.playing ? @tr("PAUSE") : @tr("PLAY"); horizontal-stretch: 1;
                 active: root.playing; accent: root.accent;
-                enabled: root.controllable && root.loaded;
+                enabled: root.transport-enabled && root.loaded;
                 started => { root.action(root.deck-index, DeckAction.play-pause); }
                 canceled => { }
             }
             HoldButton {
                 text: @tr("LOAD"); accent: root.accent;
                 accessibility-label: @tr("DECK ") + root.label + @tr(" load track");
-                enabled: root.controllable;
+                enabled: root.load-enabled;
                 started => { root.action(root.deck-index, DeckAction.load); }
                 canceled => { }
             }

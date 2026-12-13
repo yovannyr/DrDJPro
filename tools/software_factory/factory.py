@@ -182,7 +182,52 @@ def planned_spec_files(registry: dict) -> dict[int, Path]:
 def declared_requirements(spec: Path) -> set[str]:
     """Read FR and SC declarations in list items or headings, excluding prose references."""
     declarations = r'^(?:- \*\*|### )((?:FR|SC)-(?:\d{3}-)?\d{3})(?:\*\*)?:'
-    return set(re.findall(declarations, spec.read_text(encoding="utf-8"), re.MULTILINE))
+    ids = set()
+    for requirement in re.findall(declarations, spec.read_text(encoding="utf-8"), re.MULTILINE):
+        if requirement in ids:
+            raise ValueError(f'{spec}: doppelte Deklaration {requirement}')
+        ids.add(requirement)
+    return ids
+
+
+def matrix_owners(text: str) -> dict[tuple[int, str], set[str]]:
+    owners = {}
+    spec = None
+    for line_number, line in enumerate(text.splitlines(), 1):
+        heading = re.match(r'^## Spec (\d+):', line)
+        if heading:
+            spec = int(heading[1])
+        row = re.match(r'^\| ((?:FR|SC)-(?:\d{3}-)?\d{3}) \|', line)
+        if not row:
+            continue
+        key = (spec, row[1])
+        if spec is None or key in owners:
+            raise ValueError(f'Matrixzeile {line_number}: fehlende Spec oder doppelte ID {key}')
+        # The requirement text itself can contain Markdown pipes.
+        _, slices, _ = line.rstrip('|').rsplit('|', 2)
+        owners[key] = {item.strip() for item in slices.split(',')}
+    return owners
+
+
+def validate_coverage(registry: dict) -> None:
+    sources = planned_spec_files(registry)
+    declared = {(number, req) for number, path in sources.items() for req in declared_requirements(path)}
+    matrix = matrix_owners(MATRIX.read_text(encoding='utf-8'))
+    planned = {}
+    for node in registry['items']:
+        for req in node['requirements']:
+            planned.setdefault((node['spec'], req), set()).add(node['id'])
+    audit = json.loads((MATRIX.parent / 'G01_AUDIT_STATUS.json').read_text(encoding='utf-8'))
+    audited = {}
+    for entry in audit['eintraege']:
+        key = (entry['spec'], entry['id'])
+        if key in audited:
+            raise ValueError(f'Doppelte Audit-ID: {key}')
+        audited[key] = {item.strip() for item in entry['zustaendiger_slice'].split(',')}
+    for key in sorted(declared | matrix.keys() | planned.keys() | audited.keys()):
+        if key not in declared or not planned.get(key) or not (planned[key] == matrix.get(key) == audited.get(key)):
+            raise ValueError(f'Abdeckung {key}: Quelle={key in declared}, Plan={planned.get(key)}, '
+                             f'Matrix={matrix.get(key)}, Audit={audited.get(key)}')
 
 
 def g01_baseline(registry: dict) -> str:
@@ -256,6 +301,7 @@ def main(argv=None) -> int:
             expected = extract_registry()
             if registry != expected:
                 raise ValueError("Register stimmt nicht mit Plan überein")
+            validate_coverage(registry)
             print(f"OK: {len(nodes)} Pakete und Slices, gültige Abhängigkeiten")
         elif args.command == "next":
             candidates = [x["id"] for x in registry["items"] if ready(x, nodes, state)]

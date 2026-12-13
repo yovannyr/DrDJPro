@@ -23,9 +23,11 @@ dvs-xwax = ["dep:drdj-dvs"]
 ab_glyph = "=0.2.32"
 drdj-ml = { path = "crates/drdj-ml", features = ["ort"], optional = true }
 sha2 = "=0.10.9"
+semver = "=1.0.28"
 base64 = "=0.23.1"
 ring = "=0.17.14"
 webbrowser = "=1.2.5"
+native-tls = "=0.2.18"
 zeroize = "=1.9.1"
 bytemuck = { version = "=1.25.2", optional = true }
 drdj-itunes = { path = "crates/drdj-itunes" }
@@ -36,7 +38,7 @@ drdj-proto = { path = "crates/drdj-proto" }
 drdj-usb = { path = "crates/drdj-usb" }
 drdj-dvs = { path = "crates/drdj-dvs", optional = true }
 midir = "=0.10.3"
-rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "backup"] }
+rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "backup", "fallible_uint"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 rfd = "=0.15.4"
@@ -85,7 +87,7 @@ keyring = { version = "=3.6.3", default-features = false, features = ["sync-secr
 
 [dev-dependencies]
 rsa = { version = "=0.9.10", default-features = false, features = ["getrandom", "sha2", "u64_digit"] }
-native-tls = "=0.2.18"
+
 minidump = "0.22"
 tempfile = "=3.27.0"
 i-slint-backend-testing = "=1.18.1"

@@ -157,6 +157,7 @@ export component ModernPair inherits Rectangle {
         HorizontalLayout {
             spacing: 2px;
             left-header := ModernTrackHeader {
+                deck-index: root.first-index;
                 // Equal halves regardless of title length.
                 horizontal-stretch: 1; preferred-width: 0px;
                 section-jump: root.left-section;
@@ -174,6 +175,7 @@ export component ModernPair inherits Rectangle {
                 seek(position) => { root.seek-requested(root.first-index, position); }
             }
             right-header := ModernTrackHeader {
+                deck-index: root.first-index + 1;
                 // Equal halves regardless of title length.
                 horizontal-stretch: 1; preferred-width: 0px;
                 section-jump: root.right-section;
@@ -199,6 +201,7 @@ export component ModernPair inherits Rectangle {
                 ModernDetailWaveform {
                     min-height: 48px; vertical-stretch: 1;
                     deck-label: @tr("A / DETAIL"); accessible-deck-label: @tr("Deck A");
+                    deck-index: root.first-index;
                     accent: root.left-accent;
                     section-mark: root.left-section.supported ? root.left-section.mark : -1;
                     detail: root.left-detail; colors: root.left-detail-colors; picture: root.left-detail-image;
@@ -213,6 +216,7 @@ export component ModernPair inherits Rectangle {
                 ModernDetailWaveform {
                     min-height: 48px; vertical-stretch: 1;
                     deck-label: @tr("B / DETAIL"); accessible-deck-label: @tr("Deck B");
+                    deck-index: root.first-index + 1;
                     accent: root.right-accent;
                     section-mark: root.right-section.supported ? root.right-section.mark : -1;
                     detail: root.right-detail; colors: root.right-detail-colors; picture: root.right-detail-image;
@@ -233,6 +237,7 @@ export component ModernPair inherits Rectangle {
             min-height: root.performance ? 244px : 0px;
             // Left deck
             left-performance-deck := PerformanceDeck {
+                peer-ready: root.right-supported;
                 cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; bpm: root.left-bpm;
                 pitch-percent: root.left-pitch-percent; pitch-min: root.left-pitch-min; pitch-max: root.left-pitch-max;
                 loaded: root.left-loaded; playing: root.left-playing; loop-active: root.left-loop-active;
@@ -325,6 +330,7 @@ export component ModernPair inherits Rectangle {
                     ModernDetailWaveform {
                         min-height: 38px; vertical-stretch: 1;
                         deck-label: root.first-index == 0 ? @tr("A / DETAIL") : @tr("C / DETAIL");
+                        deck-index: root.first-index;
                         accessible-deck-label: root.first-index == 0 ? @tr("Deck A") : @tr("Deck C");
                         accent: root.left-accent;
                         section-mark: root.left-section.supported ? root.left-section.mark : -1;
@@ -340,6 +346,7 @@ export component ModernPair inherits Rectangle {
                     ModernDetailWaveform {
                         min-height: 38px; vertical-stretch: 1;
                         deck-label: root.first-index == 0 ? @tr("B / DETAIL") : @tr("D / DETAIL");
+                        deck-index: root.first-index + 1;
                         accessible-deck-label: root.first-index == 0 ? @tr("Deck B") : @tr("Deck D");
                         accent: root.right-accent;
                         section-mark: root.right-section.supported ? root.right-section.mark : -1;
@@ -426,6 +433,7 @@ export component ModernPair inherits Rectangle {
             }
             // Right deck
             right-performance-deck := PerformanceDeck {
+                peer-ready: root.left-supported;
                 cover-image: root.right-cover-image; cover: root.right-cover; title: root.right-title; bpm: root.right-bpm;
                 pitch-percent: root.right-pitch-percent; pitch-min: root.right-pitch-min; pitch-max: root.right-pitch-max;
                 loaded: root.right-loaded; playing: root.right-playing; loop-active: root.right-loop-active;

@@ -16,6 +16,7 @@ pub(super) fn schema(db: &Connection) -> Result<(), String> {
 pub(super) enum Request {
     Read(i32, mpsc::Sender<Result<Vec<i32>, String>>),
     Saved(i32, mpsc::Sender<Result<Option<Vec<i32>>, String>>),
+    Move(i32, i32, bool, mpsc::Sender<Result<Vec<i32>, String>>),
     Replace {
         id: i32,
         expected: Vec<i32>,
@@ -38,6 +39,18 @@ impl Worker {
 }
 
 impl CrateOrders {
+    pub(crate) fn begin_move_track(
+        &self,
+        id: i32,
+        track: i32,
+        up: bool,
+    ) -> Result<mpsc::Receiver<Result<Vec<i32>, String>>, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .try_send(Command::Order(Request::Move(id, track, up, tx)))
+            .map_err(|e| e.to_string())?;
+        Ok(rx)
+    }
     pub(crate) fn saved_crate_order(&self, id: i32) -> Result<Option<Vec<i32>>, String> {
         let (tx, rx) = mpsc::channel();
         self.tx
@@ -76,6 +89,10 @@ impl CrateOrders {
 }
 
 fn read(db: &Connection, id: i32) -> Result<Vec<i32>, String> {
+    read_bounded(db, id, MAX_ENTRIES)
+}
+
+fn read_bounded(db: &Connection, id: i32, limit: usize) -> Result<Vec<i32>, String> {
     let valid: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM crates WHERE id=? AND smart_query IS NULL)",
@@ -94,15 +111,13 @@ fn read(db: &Connection, id: i32) -> Result<Vec<i32>, String> {
         )
         .map_err(|e| e.to_string())?;
     let rows = statement
-        .query_map(params![id, (MAX_ENTRIES + 1) as i64], |r| r.get(0))
+        .query_map(params![id, (limit + 1) as i64], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let ids = rows
         .collect::<rusqlite::Result<Vec<i32>>>()
         .map_err(|e| e.to_string())?;
-    if ids.len() > MAX_ENTRIES {
-        return Err(format!(
-            "Choose a crate with at most {MAX_ENTRIES} entries."
-        ));
+    if ids.len() > limit {
+        return Err(format!("Choose a crate with at most {limit} entries."));
     }
     Ok(ids)
 }
@@ -122,25 +137,95 @@ fn replace(store: &mut Store, id: i32, expected: &[i32], proposed: &[i32]) -> Re
     if before != after {
         return Err("The preview does not contain the same entries.".into());
     }
-    tx.execute("DELETE FROM crate_set_order WHERE crate_id=?", [id])
-        .map_err(|e| e.to_string())?;
-    {
-        let mut put = tx
-            .prepare("INSERT INTO crate_set_order(crate_id,track_id,position) VALUES(?1,?2,?3)")
-            .map_err(|e| e.to_string())?;
-        for (index, track) in proposed.iter().enumerate() {
-            put.execute(params![id, track, index as i64])
-                .map_err(|e| e.to_string())?;
-        }
+    write_order(&tx, id, proposed)?;
+    if expected != proposed {
+        super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Playlist(id))?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     store.backup_pending = true;
     Ok(())
 }
 
+/// Run inside the membership transaction. A later local removal in the same
+/// delta must not leave a stale order row when the track is added again.
+pub(super) fn write_order(db: &Connection, id: i32, order: &[i32]) -> Result<(), String> {
+    db.execute("DELETE FROM crate_set_order WHERE crate_id=?", [id])
+        .map_err(|e| e.to_string())?;
+    let mut put = db
+        .prepare(
+            "INSERT INTO crate_set_order(crate_id,track_id,position)
+             SELECT crate_id,track_id,?3 FROM crate_tracks WHERE crate_id=?1 AND track_id=?2",
+        )
+        .map_err(|e| e.to_string())?;
+    for (index, track) in order.iter().enumerate() {
+        put.execute(params![id, track, index as i64])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn move_track(store: &mut Store, id: i32, track: i32, up: bool) -> Result<Vec<i32>, String> {
+    use rusqlite::OptionalExtension;
+    let tx = store
+        .connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let member: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM crate_tracks m JOIN crates c ON c.id=m.crate_id
+        WHERE c.id=?1 AND m.track_id=?2 AND c.smart_query IS NULL)",
+            params![id, track],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !member {
+        return Err("Select a track in an ordinary crate.".into());
+    }
+    // Append unranked members in the same order used by the setlist reader.
+    tx.execute("INSERT INTO crate_set_order(crate_id,track_id,position)
+        SELECT ?1,m.track_id,coalesce((SELECT max(position) FROM crate_set_order WHERE crate_id=?1),-1)
+            + row_number() OVER (ORDER BY m.track_id)
+        FROM crate_tracks m LEFT JOIN crate_set_order o ON o.crate_id=m.crate_id AND o.track_id=m.track_id
+        WHERE m.crate_id=?1 AND o.track_id IS NULL", [id]).map_err(|e|e.to_string())?;
+    let position: i64 = tx
+        .query_row(
+            "SELECT position FROM crate_set_order WHERE crate_id=? AND track_id=?",
+            params![id, track],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let peer_query = if up {
+        "SELECT track_id,position FROM crate_set_order WHERE crate_id=? AND position<? ORDER BY position DESC LIMIT 1"
+    } else {
+        "SELECT track_id,position FROM crate_set_order WHERE crate_id=? AND position>? ORDER BY position LIMIT 1"
+    };
+    let peer: Option<(i32, i64)> = tx
+        .query_row(peer_query, params![id, position], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let (other, target) =
+        peer.ok_or("Track is already at the end of the list in that direction.")?;
+    tx.execute("UPDATE crate_set_order SET position=(SELECT max(position)+1 FROM crate_set_order WHERE crate_id=?1) WHERE crate_id=?1 AND track_id=?2", params![id,track]).map_err(|e|e.to_string())?;
+    let swap = "UPDATE crate_set_order SET position=?3 WHERE crate_id=?1 AND track_id=?2";
+    tx.execute(swap, params![id, other, position])
+        .map_err(|e| e.to_string())?;
+    tx.execute(swap, params![id, track, target])
+        .map_err(|e| e.to_string())?;
+    let order = read_bounded(&tx, id, crate::library::MAX_TRACKS)?;
+    super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Playlist(id))?;
+    tx.commit().map_err(|e| e.to_string())?;
+    store.backup_pending = true;
+    Ok(order)
+}
+
 impl Request {
     pub(super) fn run(self, store: &mut Store) {
         match self {
+            Self::Move(id, track, up, reply) => {
+                let _ = reply.send(move_track(store, id, track, up));
+            }
             Self::Saved(id, reply) => {
                 let exists = store.connection.query_row(
                     "SELECT EXISTS(SELECT 1 FROM crate_set_order WHERE crate_id=?)",
@@ -149,7 +234,7 @@ impl Request {
                 );
                 let result = exists.map_err(|e| e.to_string()).and_then(|saved| {
                     if saved {
-                        read(&store.connection, id).map(Some)
+                        read_bounded(&store.connection, id, crate::library::MAX_TRACKS).map(Some)
                     } else {
                         Ok(None)
                     }

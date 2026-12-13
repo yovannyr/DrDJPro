@@ -14,6 +14,7 @@ use std::{
 
 const MAX_COUNT: usize = 2048;
 const MAX_JSON: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_CLOUD_JSON: usize = 16_000;
 const MANIFEST: &str = "set.json";
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +34,8 @@ pub(crate) struct Entry {
     pub bytes: u64,
     pub media: Option<String>,
     pub cues: Vec<Mark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<drdj_proto::BeatGridMessage>,
     pub in_ns: u64,
     pub out_ns: Option<u64>,
 }
@@ -48,6 +51,7 @@ pub(crate) struct Source {
     pub path: PathBuf,
     pub title: String,
     pub cues: Vec<Mark>,
+    pub grid: Option<crate::beatgrid::BeatGrid>,
     pub in_ns: u64,
     pub out_ns: Option<u64>,
     pub attach: bool,
@@ -72,6 +76,7 @@ impl Source {
             path: t.path.clone(),
             title: t.display_title().into(),
             cues,
+            grid: t.grid,
             in_ns: 0,
             out_ns: t
                 .metadata
@@ -125,6 +130,9 @@ impl Manifest {
                 return Err(format!("Invalid entry {}.", e.entry));
             }
             let mut slots = HashSet::new();
+            if let Some(grid) = &e.grid {
+                crate::beatgrid::BeatGrid::try_from(grid.clone())?;
+            }
             for cue in &e.cues {
                 if cue.slot >= 8 || !slots.insert(cue.slot) {
                     return Err("Invalid or repeated cue slot.".into());
@@ -182,7 +190,7 @@ fn package_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
 
 pub(crate) fn inspect(
     folder: &Path,
-    mut local_files: impl FnMut(i32) -> Result<Vec<(i32, PathBuf)>, String>,
+    local_files: impl FnMut(i32) -> Result<Vec<(i32, PathBuf)>, String>,
     cancel: &Cancellation,
 ) -> Result<Preview, String> {
     let root = folder.canonicalize().map_err(|e| e.to_string())?;
@@ -198,6 +206,28 @@ pub(crate) fn inspect(
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     manifest.validate()?;
+    resolve_manifest(manifest, Some(&root), local_files, cancel)
+}
+
+/// Resolve a metadata-only cloud manifest against the target library.
+pub(crate) fn resolve_cloud(
+    manifest: Manifest,
+    local_files: impl FnMut(i32) -> Result<Vec<(i32, PathBuf)>, String>,
+    cancel: &Cancellation,
+) -> Result<Preview, String> {
+    manifest.validate()?;
+    if manifest.entries.iter().any(|entry| entry.media.is_some()) {
+        return Err("Cloud manifests must not contain media paths.".into());
+    }
+    resolve_manifest(manifest, None, local_files, cancel)
+}
+
+fn resolve_manifest(
+    manifest: Manifest,
+    root: Option<&Path>,
+    mut local_files: impl FnMut(i32) -> Result<Vec<(i32, PathBuf)>, String>,
+    cancel: &Cancellation,
+) -> Result<Preview, String> {
     let wanted: HashSet<u64> = manifest
         .entries
         .iter()
@@ -252,7 +282,7 @@ pub(crate) fn inspect(
         cancel.check()?;
         let (found, label) = if let Some(relative) = &e.media {
             let item = checked.entry(relative).or_insert_with(|| {
-                let path = package_path(&root, relative)?;
+                let path = package_path(root.ok_or("Missing package folder.")?, relative)?;
                 let (digest, size) = copy_hash(&path, None, cancel)?;
                 if size != e.bytes || digest != e.sha256 {
                     return Err("Length or SHA-256 mismatch".into());
@@ -335,7 +365,7 @@ pub(crate) fn verify_paths(set: &ImportedSet, cancel: &Cancellation) -> Result<(
     }
     Ok(())
 }
-fn copy_hash(
+pub(crate) fn copy_hash(
     path: &Path,
     mut dest: Option<&mut dyn Write>,
     cancel: &Cancellation,
@@ -377,6 +407,77 @@ pub(crate) fn export(
     export_with_media(entries, name, target, all_media, cancel, |path, file, c| {
         copy_hash(path, Some(file), c)
     })
+}
+
+fn entry_from_source(
+    source: &Source,
+    entry: u32,
+    sha256: String,
+    bytes: u64,
+) -> Result<Entry, String> {
+    Ok(Entry {
+        entry,
+        title: source.title.clone(),
+        file_name: source
+            .path
+            .file_name()
+            .ok_or("No file name.")?
+            .to_string_lossy()
+            .into_owned(),
+        sha256,
+        bytes,
+        media: None,
+        cues: source.cues.clone(),
+        grid: source.grid.as_ref().map(drdj_proto::BeatGridMessage::from),
+        in_ns: source.in_ns,
+        out_ns: source.out_ns,
+    })
+}
+
+pub(crate) fn cloud_manifest(
+    entries: &[Source],
+    name: String,
+    cancel: &Cancellation,
+) -> Result<Manifest, String> {
+    if entries.is_empty() || entries.len() > MAX_COUNT || !plain_name(&name) {
+        return Err("Choose 1–2048 entries and a set name.".into());
+    }
+    let mut manifest = Manifest {
+        version: 1,
+        name,
+        entries: Vec::with_capacity(entries.len()),
+    };
+    let mut encoded_size = serde_json::to_vec(&manifest)
+        .map_err(|e| e.to_string())?
+        .len();
+    for (index, source) in entries.iter().enumerate() {
+        cancel.check()?;
+        // Check the exact encoded size before reading audio. A SHA-256 digest
+        // always contributes exactly 64 unescaped characters.
+        let before = crate::library::import_review::Stamp::at(&source.path)?;
+        let entry = entry_from_source(source, (index + 1) as u32, "0".repeat(64), before.len())?;
+        encoded_size +=
+            serde_json::to_vec(&entry).map_err(|e| e.to_string())?.len() + usize::from(index > 0);
+        if encoded_size > MAX_CLOUD_JSON {
+            return Err("Set exceeds the 16 KB cloud manifest limit".into());
+        }
+        manifest.entries.push(entry);
+    }
+    for (entry, source) in manifest.entries.iter_mut().zip(entries) {
+        cancel.check()?;
+        let before = crate::library::import_review::Stamp::at(&source.path)?;
+        let (sha256, bytes) = copy_hash(&source.path, None, cancel)?;
+        if bytes != entry.bytes || crate::library::import_review::Stamp::at(&source.path)? != before
+        {
+            return Err(format!(
+                "Recording changed during export: {}",
+                source.path.display()
+            ));
+        }
+        entry.sha256 = sha256;
+    }
+    manifest.validate()?;
+    Ok(manifest)
 }
 
 fn export_with_media(
@@ -443,22 +544,9 @@ fn export_with_media(
             dst.sync_all().map_err(|e| e.to_string())?;
             included.insert(hash.clone(), rel);
         }
-        manifest.entries.push(Entry {
-            entry: (i + 1) as u32,
-            title: s.title.clone(),
-            file_name: s
-                .path
-                .file_name()
-                .ok_or("No file name.")?
-                .to_string_lossy()
-                .into_owned(),
-            sha256: hash,
-            bytes,
-            media: None,
-            cues: s.cues.clone(),
-            in_ns: s.in_ns,
-            out_ns: s.out_ns,
-        });
+        manifest
+            .entries
+            .push(entry_from_source(s, (i + 1) as u32, hash, bytes)?);
     }
     for e in &mut manifest.entries {
         e.media = included.get(&e.sha256).cloned();

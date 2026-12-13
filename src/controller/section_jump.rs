@@ -170,7 +170,7 @@ impl AudioController {
         self.refresh_section_now(id);
     }
 
-    fn section_ready(&self, id: DeckId) -> Result<(), &'static str> {
+    pub(super) fn section_ready(&self, id: DeckId) -> Result<(), &'static str> {
         let index = Self::grid_index(id);
         if !self.can_control_deck(id) || self.pending_device_switch.borrow().is_some() {
             return Err("Waiting for the deck or audio output.");
@@ -216,6 +216,7 @@ impl AudioController {
     }
 
     pub(super) fn refresh_section_jump(&self, ui: &AppWindow, id: DeckId, snap: &DeckSnapshot) {
+        self.refresh_phrase_guide(ui, id, snap);
         let mut decks = self.section_jumps.borrow_mut();
         let state = &mut decks[Self::grid_index(id)];
         let source_changed = match (state.source.upgrade(), snap.detail.as_ref()) {

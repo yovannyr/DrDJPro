@@ -176,16 +176,36 @@ impl From<&Track> for NativeTrackMessage {
                 title: metadata.title.clone(),
                 artist: metadata.artist.clone(),
                 album: metadata.album.clone(),
+                rating_percent: metadata.rating_percent.map(u32::from),
+                track_color_rgb: metadata.color_rgb,
+                rating_manual: metadata.rating_manual.then_some(true),
+                added_ms: metadata.added_ms,
+                genre: (!metadata.genre.is_empty()).then(|| metadata.genre.clone()),
+                year: (!metadata.year.is_empty()).then(|| metadata.year.clone()),
+                comments: (!metadata.comments.is_empty()).then(|| metadata.comments.clone()),
+                moods: (!metadata.moods.is_empty()).then(|| metadata.moods.clone()),
+                manual_fields: (metadata.manual_fields != 0)
+                    .then_some(u32::from(metadata.manual_fields)),
                 duration_ms: metadata.duration_ms,
                 duration_exact: metadata.duration_exact,
                 scanned: metadata.scanned,
                 error: metadata.error.clone(),
                 analysis: metadata.analysis.as_ref().map(|a| AnalysisMessage {
+                    detected_beats: a
+                        .detected_beats
+                        .as_ref()
+                        .map(|beats| beats.bytes().to_vec()),
                     beat_anchor_ms: a.beat_anchor_ms,
                     analyzed_ms: a.analyzed_ms,
                     file_path: a.file_path.clone(),
                     bpm: a.bpm,
                     musical_key: a.musical_key.clone(),
+                    key_confidence_percent: a.key_confidence_percent.map(u32::from),
+                    pitch_class_profile: a.pitch_class_profile.map(|bins| bins.to_vec()),
+                    energy_percent: a.energy_percent.map(u32::from),
+                    analyzed_at: a.analyzed_at,
+                    bpm_confidence_percent: a.bpm_confidence_percent.map(u32::from),
+                    detected_meter: a.detected_meter.map(|m| m as i32),
                     gain: a.gain,
                     estimated_energy: a.estimated_energy.map(u32::from),
                     phrase_boundaries_ms: a.phrase_boundaries_ms.clone(),
@@ -225,11 +245,24 @@ impl From<Track> for NativeTrackMessage {
                 title: m.title,
                 artist: m.artist,
                 album: m.album,
+                rating_percent: m.rating_percent.map(u32::from),
+                track_color_rgb: m.color_rgb,
+                rating_manual: m.rating_manual.then_some(true),
+                added_ms: m.added_ms,
+                genre: (!m.genre.is_empty()).then_some(m.genre),
+                year: (!m.year.is_empty()).then_some(m.year),
+                comments: (!m.comments.is_empty()).then_some(m.comments),
+                moods: (!m.moods.is_empty()).then_some(m.moods),
+                manual_fields: (m.manual_fields != 0).then_some(u32::from(m.manual_fields)),
                 duration_ms: m.duration_ms,
                 duration_exact: m.duration_exact,
                 scanned: m.scanned,
                 error: m.error,
                 analysis: m.analysis.map(|a| AnalysisMessage {
+                    detected_beats: a
+                        .detected_beats
+                        .as_ref()
+                        .map(|beats| beats.bytes().to_vec()),
                     beat_anchor_ms: a.beat_anchor_ms,
                     analyzed_ms: a.analyzed_ms,
                     file_path: a.file_path,
@@ -237,6 +270,12 @@ impl From<Track> for NativeTrackMessage {
                     musical_key: a.musical_key,
                     gain: a.gain,
                     estimated_energy: a.estimated_energy.map(u32::from),
+                    key_confidence_percent: a.key_confidence_percent.map(u32::from),
+                    pitch_class_profile: a.pitch_class_profile.map(|bins| bins.to_vec()),
+                    energy_percent: a.energy_percent.map(u32::from),
+                    analyzed_at: a.analyzed_at,
+                    bpm_confidence_percent: a.bpm_confidence_percent.map(u32::from),
+                    detected_meter: a.detected_meter.map(|m| m as i32),
                     phrase_boundaries_ms: a.phrase_boundaries_ms,
                     waveform_overview: a.waveform_overview,
                     is_corrupt: a.is_corrupt,
@@ -257,8 +296,26 @@ impl TryFrom<NativeTrackMessage> for Track {
         if !path.is_absolute() {
             return Err("native_path: must be absolute".into());
         }
-        let m = value.metadata;
+        let mut m = value.metadata;
+        let pitch_class_profile = m
+            .analysis
+            .as_mut()
+            .and_then(|a| a.pitch_class_profile.take())
+            .map(<[u8; 12]>::try_from)
+            .transpose()
+            .map_err(|_| "Invalid pitch class profile length")?;
+        let detected_beats = m
+            .analysis
+            .as_mut()
+            .and_then(|a| a.detected_beats.take())
+            .map(crate::audio_analyzer::beat_events::DetectedBeats::from_bytes)
+            .transpose()?;
         let metadata = crate::track_metadata::TrackMetadata {
+            remote: None,
+            remote_beats: None,
+            color_rgb: m.track_color_rgb,
+            rating_manual: m.rating_manual.unwrap_or(false),
+            added_ms: m.added_ms,
             music_labels: crate::track_metadata::MusicLabels::from_stored(
                 m.confirmed_key.as_deref(),
                 m.dj_energy,
@@ -267,6 +324,17 @@ impl TryFrom<NativeTrackMessage> for Track {
             title: m.title,
             artist: m.artist,
             album: m.album,
+            rating_percent: m
+                .rating_percent
+                .map(u8::try_from)
+                .transpose()
+                .map_err(|_| "Invalid track rating")?,
+            genre: m.genre.unwrap_or_default(),
+            year: m.year.unwrap_or_default(),
+            comments: m.comments.unwrap_or_default(),
+            moods: m.moods.unwrap_or_default(),
+            manual_fields: u8::try_from(m.manual_fields.unwrap_or(0))
+                .map_err(|_| "Invalid manual metadata mask")?,
             duration_ms: m.duration_ms,
             duration_exact: m.duration_exact,
             scanned: m.scanned,
@@ -274,6 +342,7 @@ impl TryFrom<NativeTrackMessage> for Track {
             analysis: m
                 .analysis
                 .map(|a| crate::audio_analyzer::TrackAnalysisResult {
+                    detected_beats,
                     beat_anchor_ms: a.beat_anchor_ms,
                     analyzed_ms: a.analyzed_ms,
                     file_path: a.file_path,
@@ -281,6 +350,14 @@ impl TryFrom<NativeTrackMessage> for Track {
                     musical_key: a.musical_key,
                     gain: a.gain,
                     estimated_energy: a.estimated_energy.map(|n| n as u8),
+                    key_confidence_percent: a.key_confidence_percent.map(|n| n as u8),
+                    pitch_class_profile,
+                    energy_percent: a.energy_percent.map(|n| n as u8),
+                    analyzed_at: a.analyzed_at,
+                    bpm_confidence_percent: a.bpm_confidence_percent.map(|n| n as u8),
+                    detected_meter: a
+                        .detected_meter
+                        .and_then(|m| drdj_proto::DetectedMeter::try_from(m).ok()),
                     phrase_boundaries_ms: a.phrase_boundaries_ms,
                     waveform_overview: a.waveform_overview,
                     is_corrupt: a.is_corrupt,
@@ -332,7 +409,7 @@ impl TryFrom<NativeTrackMessage> for Track {
                 )?),
             )?;
         }
-        track.refresh_search();
+        track.refresh_search(None);
         Ok(track)
     }
 }
@@ -360,6 +437,7 @@ mod tests {
         let mut track = Track::new(42, path, false);
         track.metadata.title = "Entrada 🎵".into();
         track.metadata.duration_ms = Some(0);
+        track.metadata.added_ms = Some(1_730_000_000_123);
         track.metadata.error = Some(String::new());
         track.metadata.duration_exact = true;
         track.metadata.scanned = true;
@@ -369,6 +447,13 @@ mod tests {
             beat_anchor_ms: Some(0),
             analyzed_ms: Some(45000),
             estimated_energy: Some(6),
+            key_confidence_percent: None,
+            pitch_class_profile: None,
+            energy_percent: None,
+            analyzed_at: None,
+            bpm_confidence_percent: None,
+            detected_beats: None,
+            detected_meter: None,
             phrase_boundaries_ms: vec![16000, 32000],
             file_path: "analysis-source".into(),
             bpm: 128.125,

@@ -24,6 +24,8 @@ pub enum PhraseType {
     Buildup,
     /// Chorus / Drop phrase.
     Chorus,
+    /// Sudden high-energy entry after a measured build or break.
+    Drop,
     /// Break phrase.
     Break,
     /// Outro phrase.
@@ -42,6 +44,7 @@ impl PhraseType {
             Self::Verse => "Verse",
             Self::Buildup => "Buildup",
             Self::Chorus => "Chorus / Drop",
+            Self::Drop => "Drop",
             Self::Break => "Break",
             Self::Outro => "Outro",
             Self::Bridge => "Bridge",
@@ -54,7 +57,7 @@ impl PhraseType {
         use PhraseCompatibility::*;
 
         // Buildup → Chorus is the strongest transition.
-        if matches!((self, other), (Self::Buildup, Self::Chorus)) {
+        if matches!((self, other), (Self::Buildup, Self::Chorus | Self::Drop)) {
             return Strong;
         }
 
@@ -504,7 +507,7 @@ impl PhraseAlignmentScore {
 
         // Musical structure logic.
         let structure_score = match (from_phrase.phrase_type, to_phrase.phrase_type) {
-            (PhraseType::Buildup, PhraseType::Chorus) => 0.95,
+            (PhraseType::Buildup, PhraseType::Chorus | PhraseType::Drop) => 0.95,
             (PhraseType::Verse, PhraseType::Chorus) => 0.85,
             (PhraseType::Break, PhraseType::Buildup) => 0.90,
             (PhraseType::Bridge, PhraseType::Chorus) => 0.80,
@@ -815,6 +818,7 @@ impl PhraseWaveformSegment {
             PhraseType::Verse => 0x88aa44,
             PhraseType::Buildup => 0xffaa00,
             PhraseType::Chorus => 0xff4444,
+            PhraseType::Drop => 0xeb485c,
             PhraseType::Break => 0x8844cc,
             PhraseType::Outro => 0x4488cc,
             PhraseType::Bridge => 0xcc8844,

@@ -1,11 +1,15 @@
-//! GPL-3.0-only xwax decoder. Construction belongs off audio callbacks.
-//! Only explicitly named upstream record editions are supported. Physical
-//! compatibility/accuracy are separate from synthetic decoder verification.
+//! GPL-3.0-only DVS capture. Absolute positions require a named xwax edition.
+//! Explicit relative control learns a reference without identifying a record
+//! or decoding its absolute position. Construction belongs off audio callbacks.
 use std::{ffi::c_void, fmt, marker::PhantomData, ptr::NonNull, sync::Mutex};
+mod calibration;
+mod detection;
 mod input;
 mod native_input;
+mod relative;
+pub use calibration::Calibration;
 pub use input::{
-    InputCapture, InputProducer, InputSnapshot, InputState, InputStream, StreamFailure,
+    InputCapture, InputProducer, InputSnapshot, InputState, InputStream, StreamFailure, Telemetry,
 };
 pub use native_input::{enumerate_inputs, InputDevice, InputFormat, InputInventory};
 
@@ -21,6 +25,10 @@ pub enum Record {
     SeratoSecondEditionA,
     SeratoSecondEditionB,
     SeratoCd,
+    TraktorA,
+    TraktorB,
+    RekordboxA,
+    RekordboxB,
 }
 impl Record {
     fn name(self) -> &'static std::ffi::CStr {
@@ -28,6 +36,10 @@ impl Record {
             Self::SeratoSecondEditionA => c"serato_2a",
             Self::SeratoSecondEditionB => c"serato_2b",
             Self::SeratoCd => c"serato_cd",
+            Self::TraktorA => c"traktor_a",
+            Self::TraktorB => c"traktor_b",
+            Self::RekordboxA => c"pioneer_a",
+            Self::RekordboxB => c"pioneer_b",
         }
     }
 }
@@ -48,10 +60,11 @@ impl fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
-/// Absolute decoded control at the end of the submitted PCM block.
+/// Decoded control at the end of the submitted PCM block.
 #[derive(Clone, Copy, Debug)]
 pub struct Observation {
-    /// Record-time seconds at nominal reference speed (not application time).
+    /// Record-time seconds at nominal speed. Only a locked xwax record provides
+    /// an absolute position. Relative control cannot support a needle drop.
     pub position_seconds: f64,
     /// Signed speed; negative means reverse. Never replaced by a simulated 1.0.
     pub speed: f64,
@@ -71,7 +84,7 @@ unsafe extern "C" {
 
 /// Single-owner decoder, intentionally neither Send nor Sync. Construct, use and
 /// destroy it on the decoding worker. Its lookup tables are initialized under
-/// a process mutex and retained for process lifetime (bounded by three editions).
+/// a process mutex and retained for process lifetime (bounded by seven editions).
 pub struct Decoder {
     native: NonNull<c_void>,
     rate: u32,

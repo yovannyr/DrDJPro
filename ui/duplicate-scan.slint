@@ -1,0 +1,59 @@
+import { ComboBox, ListView } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+
+export struct DuplicateScanRow { path: string, reference: string, kind: string, detail: string }
+
+export global DuplicateScanDialog {
+    in property <[DuplicateScanRow]> rows;
+    in property <int> exact;
+    in property <int> variants;
+    in property <int> unchecked;
+    in property <bool> complete;
+    in property <int> filter;
+    callback filter-changed(int);
+    in property <bool> busy;
+    in property <string> status;
+    callback scan();
+    callback dismiss();
+}
+
+export component DuplicateScanPanel inherits Rectangle {
+    background: DjTheme.app-bg; accessible-role: groupbox; accessible-label: @tr("Find duplicates");
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: @tr("Find duplicates"); color: DjTheme.text-primary; font-weight: 700; horizontal-stretch: 1; }
+            if DuplicateScanDialog.complete : ComboBox {
+                model: [@tr("All findings"), @tr("Exact copies"), @tr("Possible edits"), @tr("Unchecked files")];
+                accessible-label: @tr("Filter findings");
+                current-index: DuplicateScanDialog.filter;
+                selected(_) => { DuplicateScanDialog.filter-changed(self.current-index); }
+            }
+            DjButton { text: @tr("Rescan"); enabled: !DuplicateScanDialog.busy; clicked => { DuplicateScanDialog.scan(); } }
+            DjButton { text: DuplicateScanDialog.busy ? @tr("Cancel") : @tr("Close"); clicked => { DuplicateScanDialog.dismiss(); } }
+        }
+        Text {
+            text: DuplicateScanDialog.complete
+                ? @tr("Files with exact copies: {} · Possible edits: {} · Unchecked: {}", DuplicateScanDialog.exact, DuplicateScanDialog.variants, DuplicateScanDialog.unchecked)
+                : MessageText.display(DuplicateScanDialog.status);
+            accessible-role: text; color: DjTheme.text-primary; wrap: word-wrap;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in DuplicateScanDialog.rows : Rectangle {
+                height: content.preferred-height + 14px;
+                background: mod(i, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark;
+                content := Text {
+                    x: 7px; y: 7px; width: max(0px, parent.width - 14px);
+                    text: MessageText.display(row.kind) + "\n" + row.path
+                        + (row.reference == "" ? "" : "\n" + @tr("Compared with {}.", row.reference))
+                        + "\n" + MessageText.display(row.detail);
+                    color: DjTheme.text-primary; wrap: word-wrap; accessible-role: text;
+                }
+            }
+        }
+    }
+}

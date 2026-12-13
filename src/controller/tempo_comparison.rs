@@ -6,10 +6,35 @@ use crate::{
     playback::{PreviewClip, PREVIEW_DURATION},
 };
 
+/// Both catalog editors preserve the original downbeat, meter and grid protections.
+pub(super) fn catalog_grid(track: &crate::library::Track, input: &str) -> Result<BeatGrid, String> {
+    if let Some(reason) = track.grid.as_ref().and_then(TempoComparison::protection) {
+        return Err(reason.into());
+    }
+    let anchor = track.grid.map(BeatGrid::anchor)
+        .or_else(|| {
+            track.metadata.analysis.as_ref()
+                .filter(|a| !a.is_corrupt)
+                .and_then(|a| a.beat_anchor_ms)
+                .map(|ms| Duration::from_millis(u64::from(ms)))
+        })
+        .unwrap_or_default();
+    let duration = Duration::from_millis(
+        track.metadata.duration_ms.unwrap_or(crate::track_metadata::MAX_DURATION_MS),
+    );
+    if anchor >= duration {
+        return Err("The downbeat is outside the selected track".into());
+    }
+    let mut draft = crate::beatgrid::GridDraft::new(track.grid, 120.0, anchor, duration)?;
+    draft.set_bpm(input)?;
+    draft.value().ok_or_else(|| "Enter a decimal BPM between 40 and 240".into())
+}
+
 pub(super) struct Comparison {
     id: i32,
     path: PathBuf,
     draft: TempoComparison,
+    detected: Option<crate::audio_analyzer::beat_events::DetectedBeats>,
     fast: bool,
     start: Duration,
     end: Duration,
@@ -115,6 +140,7 @@ impl Comparison {
             id: track.id,
             path: track.path.clone(),
             draft,
+            detected: track.metadata.beat_markers(),
             fast,
             start,
             end,
@@ -167,7 +193,7 @@ impl Comparison {
             status: messages.join(" ").into(),
             beats: self
                 .grid()
-                .map(|g| tempo_lines(g, self.start, self.end))
+                .map(|g| tempo_lines(g, self.start, self.end, self.detected.as_ref()))
                 .unwrap_or_default(),
         }
     }
@@ -177,8 +203,9 @@ fn tempo_lines(
     grid: crate::beatgrid::BeatGrid,
     start: Duration,
     end: Duration,
+    detected: Option<&crate::audio_analyzer::beat_events::DetectedBeats>,
 ) -> ModelRc<crate::BeatLine> {
-    let beat_lines: Vec<crate::BeatLine> = grid
+    let mut beat_lines: Vec<crate::BeatLine> = grid
         .lines(start, end)
         .into_iter()
         .map(|l| crate::BeatLine {
@@ -186,14 +213,25 @@ fn tempo_lines(
             downbeat: l.downbeat,
             first: l.first,
             warp_marker: l.warp_marker,
+            strength: 0,
+            beat_in_bar: 0,
             bar: l.bar,
         })
         .collect();
+    super::detected_beats::append(&mut beat_lines, detected, start, end, 1.0, Some(grid));
     ModelRc::new(Rc::new(VecModel::from(beat_lines)))
 }
 
 impl AudioController {
     pub(super) fn wire_tempo_comparison(self: &Rc<Self>, ui: &AppWindow) {
+        let weak = Rc::downgrade(self);
+        ui.on_save_prepare_bpm(move |id, value| {
+            let Some(c) = weak.upgrade() else { return false };
+            let result = c.save_prepare_bpm(id, value.as_str());
+            let saved = result.is_ok();
+            c.comparison_feedback(result);
+            saved
+        });
         let weak = Rc::downgrade(self);
         ui.on_open_tempo_comparison(move || {
             if let Some(c) = weak.upgrade() {
@@ -408,6 +446,42 @@ impl AudioController {
         }
     }
 
+    /// Save a library override without modifying the analysis or the running decks.
+    fn save_prepare_bpm(&self, id: i32, input: &str) -> Result<(), String> {
+        let ui = self.ui.upgrade().ok_or("Window closed")?;
+        if !self.storage_ready.get() || ui.get_library_busy() || self.search_in_progress() {
+            return Err("Wait for the library/load operation".into());
+        }
+        let (path, original, candidate) = {
+            let library = self.library.borrow();
+            if ui.get_library_tab() != 4
+                || ui.get_selected_track() != id
+                || library.selected_id() != id
+                || self.comparison.borrow().is_some()
+            {
+                return Err("Select a track in Prepare first".into());
+            }
+            let track = library
+                .track_by_id(id)
+                .filter(|t| t.available)
+                .ok_or("The selected library track is missing")?;
+            let grid = catalog_grid(track, input)?;
+            (track.path.clone(), track.grid, grid)
+        };
+        self.persistence
+            .borrow()
+            .as_ref()
+            .ok_or("Library unavailable for saving")?
+            .commit_prepare_grid(id, &path, original, candidate)?;
+        self.library.borrow_mut().reflect_saved(|lib| lib.set_grid(&path, Some(candidate)))?;
+        self.library_changed();
+        self.schedule_metadata_sync(true, false);
+        self.notify_prepare_row(id);
+        self.publish_library();
+        ui.set_status("Tempo and downbeat saved".into());
+        Ok(())
+    }
+
     fn apply_comparison(&self) -> Result<(), String> {
         self.ensure_comparison_current()?;
         {
@@ -423,10 +497,12 @@ impl AudioController {
                 .commit_prepare_grid(cmp.id, &cmp.path, cmp.draft.original(), candidate)?;
             self.library
                 .borrow_mut()
-                .set_grid(&cmp.path, Some(candidate))?;
+                .reflect_saved(|lib| lib.set_grid(&cmp.path, Some(candidate)))?;
         }
         self.library_changed();
+        self.schedule_metadata_sync(true, false);
         self.close_comparison();
+        self.publish_library();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_status("Tempo and downbeat saved".into());
         }
@@ -454,6 +530,7 @@ impl AudioController {
             cmp.draft =
                 TempoComparison::new(Some(grid.with_locked(locked)), grid.bpm(), grid.anchor())?;
             cmp.notice.clear();
+            self.notify_prepare_row(cmp.id);
         }
         self.library_changed();
         self.publish_comparison();

@@ -9,6 +9,9 @@ use std::{
     time::Duration,
 };
 
+const CUE: u64 = 1 << 32;
+const SMOOTH: u64 = 1 << 33;
+
 pub struct DeckMixControl(AtomicU64, AtomicBool, AtomicBool);
 impl DeckMixControl {
     pub fn new() -> Arc<Self> {
@@ -22,23 +25,35 @@ impl DeckMixControl {
     pub fn gain(&self) -> f32 {
         f32::from_bits(self.0.load(Ordering::Acquire) as u32)
     }
+    /// Apply a discrete routing decision on the next source frame, cancelling any ramp.
     pub fn set_gain(&self, gain: f32) {
+        self.publish_gain(gain, false);
+    }
+    /// Dezipper continuous fader motion on the program path only.
+    pub fn set_smooth_gain(&self, gain: f32) {
+        self.publish_gain(gain, true);
+    }
+    fn publish_gain(&self, gain: f32, smooth: bool) {
         // One control-plane writer; renderer only reads one coherent frame snapshot.
         let state = self.0.load(Ordering::Acquire);
+        if smooth && state as u32 == gain.to_bits() {
+            return;
+        }
+        let mode = if smooth { SMOOTH } else { 0 };
         self.0.store(
-            (state & (1 << 32)) | u64::from(gain.to_bits()),
+            (state & CUE) | mode | u64::from(gain.to_bits()),
             Ordering::Release,
         );
     }
     pub fn set_cue(&self, enabled: bool) {
         let state = self.0.load(Ordering::Acquire);
         self.0.store(
-            (state & 0xffff_ffff) | (u64::from(enabled) << 32),
+            (state & !CUE) | (u64::from(enabled) << 32),
             Ordering::Release,
         );
     }
     pub fn cue(&self) -> bool {
-        self.0.load(Ordering::Acquire) >> 32 != 0
+        self.0.load(Ordering::Acquire) & CUE != 0
     }
     pub fn monitor_mode(&self) -> bool {
         self.2.load(Ordering::Acquire) || self.cue()
@@ -51,23 +66,62 @@ impl DeckMixControl {
     }
 }
 pub struct CueSend<S> {
+    stems: Option<Arc<crate::stem_control::Control>>,
+    stem_pfl: Option<[f32; 2]>,
     source: S,
     control: Arc<DeckMixControl>,
     channel: u16,
     stereo: [f32; 2],
     gain: f32,
+    target: Option<f32>,
+    step: f32,
+    ramp_frames: u32,
+    remaining: u32,
     cue: bool,
 }
 impl<S: Source> CueSend<S> {
     pub fn new(source: S, control: Arc<DeckMixControl>) -> Self {
+        let ramp_frames = source.sample_rate().saturating_mul(3).div_ceil(1000).max(1);
         Self {
+            stems: None,
+            stem_pfl: None,
             source,
             control,
             channel: 0,
             stereo: [0.; 2],
             gain: 1.,
+            target: None,
+            step: 0.,
+            ramp_frames,
+            remaining: 0,
             cue: false,
         }
+    }
+}
+impl<S> CueSend<S> {
+    fn advance_gain(&mut self, state: u64) {
+        let target = f32::from_bits(state as u32);
+        if self.target.is_none() || state & SMOOTH == 0 {
+            self.gain = target;
+            self.target = Some(target);
+            self.remaining = 0;
+            return;
+        }
+        if self.target != Some(target) {
+            // Retarget from the last audible level, including mid-ramp changes.
+            self.target = Some(target);
+            self.remaining = self.ramp_frames;
+            self.step = (target - self.gain) / self.ramp_frames as f32;
+        }
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            self.gain = if self.remaining == 0 { target } else { self.gain + self.step };
+        }
+    }
+
+    pub(crate) fn with_stems(mut self, stems: Arc<crate::stem_control::Control>) -> Self {
+        self.stems = Some(stems);
+        self
     }
 }
 impl<S: Source> Iterator for CueSend<S> {
@@ -76,10 +130,17 @@ impl<S: Source> Iterator for CueSend<S> {
         let sample = self.source.next()?;
         if self.channel == 0 {
             let state = self.control.0.load(Ordering::Acquire);
-            self.gain = f32::from_bits(state as u32);
-            self.cue = state >> 32 != 0;
+            self.advance_gain(state);
+            self.cue = state & CUE != 0;
             // Publish what this actual source frame contains, not a later UI request.
-            self.control.1.store(self.cue, Ordering::Release);
+            self.stem_pfl = self
+                .stems
+                .as_ref()
+                .filter(|s| s.cued())
+                .map(|s| s.cue_frame());
+            self.control
+                .1
+                .store(self.cue || self.stem_pfl.is_some(), Ordering::Release);
         }
         let output = match self.channel {
             0..=1 => {
@@ -87,7 +148,9 @@ impl<S: Source> Iterator for CueSend<S> {
                 sample * self.gain
             }
             2..=3 if self.source.channels() >= 4 => {
-                if self.cue {
+                if let Some(frame) = self.stem_pfl {
+                    frame[usize::from(self.channel - 2)]
+                } else if self.cue {
                     self.stereo[usize::from(self.channel - 2)]
                 } else {
                     sample * self.gain

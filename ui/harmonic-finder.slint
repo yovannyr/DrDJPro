@@ -1,0 +1,116 @@
+import { ListView } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+import { HarmonyTabs, HarmonyDecks } from "harmony-views.slint";
+import { KeyRelationView, KeyRelationStyle } from "key-relation.slint";
+
+component FinderBadge inherits Rectangle {
+    in property <string> caption;
+    in property <color> tint;
+    min-width: label.preferred-width + 12px; min-height: 20px; horizontal-stretch: 0;
+    background: DjTheme.panel-bg; border-color: tint; border-radius: 5px; border-width: 1px;
+    accessible-role: text; accessible-label: caption;
+    label := Text { x: 6px; width: parent.width - 12px; text: root.caption;
+        color: root.tint; font-size: 11px; vertical-alignment: center; }
+}
+
+export struct FinderRow {
+    id: int, epoch: int, title: string, artist: string, genre: string, bpm: string,
+    key: string, tint: color, relative: bool, major: bool, relation: KeyRelationView,
+}
+
+export global HarmonicFinderDialog {
+    in property <[FinderRow]> rows;
+    in property <int> source;
+    in property <bool> expanded;
+    in property <bool> exact;
+    in property <int> total;
+    in property <bool> can-load-a;
+    in property <bool> can-load-b;
+    in property <string> origin;
+    in property <string> origin-key;
+    in property <string> status;
+    callback open-finder();
+    callback change-source(int);
+    callback expand(bool);
+    callback exact-only(bool);
+    callback load-hit(int, int, int);
+    callback dismiss();
+
+}
+
+export component HarmonicFinderPanel inherits Rectangle {
+    accessible-role: groupbox; accessible-label: @tr("Mixing assistant"); background: DjTheme.app-bg;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            Text { text: @tr("Mixing assistant"); color: DjTheme.text-primary; font-weight: 700; horizontal-stretch: 1; }
+            DjButton { text: @tr("Close"); clicked => { HarmonicFinderDialog.dismiss(); } }
+        }
+        HarmonyTabs {}
+        HarmonyDecks {}
+        HorizontalLayout {
+            spacing: 4px;
+            for name[index] in [@tr("Deck A"), @tr("Deck B"), @tr("Selected track")] : DjButton {
+                text: name; primary: HarmonicFinderDialog.source == index;
+                clicked => { HarmonicFinderDialog.change-source(index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if HarmonicFinderDialog.source > 2 : DjButton {
+                text: @tr("Only this key"); primary: HarmonicFinderDialog.exact;
+                accessible-checkable: true; accessible-checked: HarmonicFinderDialog.exact;
+                clicked => { HarmonicFinderDialog.exact-only(!HarmonicFinderDialog.exact); }
+            }
+            DjButton {
+                text: @tr("Expand search"); primary: HarmonicFinderDialog.expanded && !HarmonicFinderDialog.exact;
+                enabled: !HarmonicFinderDialog.exact;
+                accessible-checkable: true; accessible-checked: self.primary;
+                clicked => { HarmonicFinderDialog.expand(!HarmonicFinderDialog.expanded); }
+            }
+        }
+        Text {
+            text: (HarmonicFinderDialog.source > 2 ? @tr("Selected key") : HarmonicFinderDialog.origin) + (HarmonicFinderDialog.origin-key == "" ? "" : " · " + HarmonicFinderDialog.origin-key);
+            color: DjTheme.text-primary; overflow: elide;
+        }
+        Text {
+            text: @tr("{} of {} matches", HarmonicFinderDialog.rows.length, HarmonicFinderDialog.total)
+                + (HarmonicFinderDialog.status == "" ? "" : " · " + MessageText.display(HarmonicFinderDialog.status));
+            color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for item in HarmonicFinderDialog.rows : VerticalLayout {
+                spacing: 2px; padding: 3px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    DjButton {
+                        text: item.title; horizontal-stretch: 1;
+                        accessible-description: item.artist + " · " + KeyRelationStyle.detail(item.relation);
+                        clicked => { HarmonicFinderDialog.load-hit(item.id, item.epoch, -1); }
+                    }
+                    DjButton { text: @tr("Load A"); enabled: HarmonicFinderDialog.can-load-a;
+                        clicked => { HarmonicFinderDialog.load-hit(item.id, item.epoch, 0); } }
+                    DjButton { text: @tr("Load B"); enabled: HarmonicFinderDialog.can-load-b;
+                        clicked => { HarmonicFinderDialog.load-hit(item.id, item.epoch, 1); } }
+                }
+                Text {
+                    text: item.artist + (item.genre == "" ? "" : " · " + item.genre);
+                    color: DjTheme.text-secondary; overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    FinderBadge { caption: item.key; tint: item.tint; }
+                    FinderBadge { caption: item.bpm == "" ? "— BPM" : item.bpm + " BPM"; tint: #7dd3fc; }
+                    FinderBadge { caption: KeyRelationStyle.transition(item.relation); tint: KeyRelationStyle.transition-tint(item.relation); }
+                    Text {
+                        text: KeyRelationStyle.detail(item.relation);
+                        color: DjTheme.text-secondary; horizontal-stretch: 1; wrap: word-wrap;
+                        accessible-role: text; accessible-label: self.text;
+                    }
+                }
+                Text { text: KeyRelationStyle.guidance(item.relation); color: DjTheme.text-secondary; wrap: word-wrap; }
+            }
+        }
+    }
+}

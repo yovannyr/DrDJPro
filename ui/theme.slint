@@ -50,11 +50,11 @@ export struct LoopRange { valid: bool, active: bool, visible: bool, in-visible: 
 
 export struct SavedLoopRow { occupied: bool, description: string }
 
-export struct HotCueRow { occupied: bool, description: string, tint: color, position: float, valid: bool, name: string, label-row: int, label-column: int }
+export struct HotCueRow { occupied: bool, description: string, tint: color, position: float, platter-angle: float, valid: bool, name: string, label-row: int, label-column: int }
 
-export struct CrateRow { id: int, name: string, count: int, depth: int, smart: bool }
+export struct CrateRow { id: int, name: string, count: int, depth: int, smart: bool, icon: string, has-children: bool, collapsed: bool }
 
-export struct BeatLine { position: float, downbeat: bool, first: bool, warp-marker: bool, bar: int }
+export struct BeatLine { position: float, downbeat: bool, first: bool, warp-marker: bool, bar: int, beat-in-bar: int, strength: int }
 
 export struct TempoComparisonView {
     open: bool,
@@ -72,10 +72,24 @@ export struct TempoComparisonView {
 
 export struct CoverLabelEditor { open: bool, track-id: int, key: string, energy: string, status: string }
 
-export struct LibraryRow { cover: image, cover-key: string, cover-energy: string, energy: string, id: int, name: string, artist: string, album: string, duration: string, prepare-duration: string, bpm: string, key: string, gain: string, analysis-status: string, metadata-error: string, format: string, path: string, available: bool }
+export struct LibraryRow { crate-marked: bool, track-color-label: string, track-color-swatch: color, play-count: string, last-played: string, date-added: string, year: string, comments: string, genre: string, moods: string, rating: string, cover: image, cover-key: string, cover-energy: string, energy: string, id: int, name: string, artist: string, album: string, duration: string, prepare-duration: string, bpm: string, tempo-class: string, key: string, key-index: int, key-confidence: int, gain: string, analysis-status: string, cue-count: int, analysis-marked: bool, grid-locked: bool, metadata-complete: bool, metadata-error: string, format: string, path: string, available: bool }
 
 export struct TableColumn { id: int, title: string, sort-label: string, visible: bool, width: float }
 
 export enum DeckView { training, virtual }
 
-export struct SamplerRow {name:string,loaded:bool,busy:bool,playing:bool,occupied:bool}
+export struct ExtraMixerRow {
+    clipped:bool,solo-blocked:bool,master-muted:bool,
+    title:string,time:string,loaded:bool,playing:bool,active:bool,busy:bool,peak:float,
+    progress:float,volume:float,assigned:int,muted:bool,solo:bool,cued:bool,cue-available:bool,
+    trim:float,low:float,mid:float,high:float,filter:float
+}
+export struct SampleBrowserRow {
+    name: string, duration: string, category: string, from-genre: bool, pending: bool,
+    file-size: string, favorite: bool,
+}
+export struct SamplerRow {
+    name:string,loaded:bool,busy:bool,playing:bool,occupied:bool,volume:int,looping:bool,
+    duration:string,category:string,color-id:int,triggered:bool,pulse-phase:bool,
+    waveform:image, file-size:string, trigger-count:int,
+}

@@ -287,29 +287,162 @@ impl BeatGrid {
         self.warp_markers[count - 1] = EMPTY_WARP_MARKER;
         Ok(self)
     }
+    /// Move in quarter-note coordinates across tempo and warp changes, retaining phase.
+    pub(crate) fn pad_jump(self, position: Duration, end: Duration, beats: i32) -> Duration {
+        let target = self.beat_at_time(position.as_secs_f64()) + f64::from(beats);
+        let nanos = self
+            .time_at_beat_nanos(target)
+            .clamp(0, end.as_nanos() as i128);
+        Duration::new(
+            (nanos / 1_000_000_000) as u64,
+            (nanos % 1_000_000_000) as u32,
+        )
+    }
+
     pub fn bar_start_beat(self, bar: u32) -> Result<f64, String> {
         if !(1..=MAX_BAR).contains(&bar) {
             return Err("Invalid bar number".into());
         }
         Ok(self.bar_start_beat_signed(i64::from(bar)))
     }
+    /// Ordered source-frame cuts on the anchored quarter-note or bar lattice. Include
+    /// preroll and the final partial slice rather than discarding either end of the track.
+    pub(crate) fn remix_cuts(
+        self,
+        bars: bool,
+        step: u32,
+        rate: u32,
+        end: usize,
+        limit: usize,
+    ) -> Result<Vec<usize>, String> {
+        if step == 0 || rate == 0 || end == 0 {
+            return Err("Invalid remix grid".into());
+        }
+        let start = self.beat_at_time(0.);
+        let unit = if bars {
+            self.bar_at_beat(start).0 - 1
+        } else {
+            start.floor() as i64
+        };
+        let mut group = unit.div_euclid(i64::from(step));
+        let mut cuts = vec![0];
+        loop {
+            let unit = group
+                .checked_mul(i64::from(step))
+                .ok_or("Remix grid overflow")?;
+            let beat = if bars {
+                self.bar_start_beat_signed(unit + 1)
+            } else {
+                unit as f64
+            };
+            let frame = (self.time_at_beat(beat) * f64::from(rate)).round().max(0.) as usize;
+            if frame >= end {
+                break;
+            }
+            if frame > *cuts.last().unwrap_or(&0) {
+                if cuts.len() == limit {
+                    return Err("Too many slices. Choose a longer interval.".into());
+                }
+                cuts.push(frame);
+            }
+            group += 1;
+        }
+        cuts.push(end);
+        Ok(cuts)
+    }
+    /// Resolve held pad boundaries in musical coordinates before converting to source frames.
+    pub(crate) fn pad_region(
+        self,
+        position: Duration,
+        rate: u32,
+        frames: usize,
+        slot: usize,
+        slice: bool,
+    ) -> Result<crate::looping::FrameLoop, String> {
+        if slot >= 8 {
+            return Err("Invalid pad".into());
+        }
+        let beat = self.beat_at_time(position.as_secs_f64());
+        let (bar, _) = self.bar_at_beat(beat);
+        let bar_start = self.bar_start_beat_signed(bar);
+        let bar_len = self.bar_start_beat_signed(bar + 1) - bar_start;
+        let (first, last) = if slice {
+            let step = bar_len / 8.;
+            (
+                bar_start + slot as f64 * step,
+                bar_start + (slot + 1) as f64 * step,
+            )
+        } else if slot < 4 {
+            (beat, beat + bar_len / (16 >> slot) as f64)
+        } else {
+            let target_bar = bar + (1_i64 << (slot - 4));
+            let target_start = self.bar_start_beat_signed(target_bar);
+            let target_len = self.bar_start_beat_signed(target_bar + 1) - target_start;
+            (
+                beat,
+                target_start + (beat - bar_start) / bar_len * target_len,
+            )
+        };
+        let start = (self.time_at_beat(first) * f64::from(rate)).round();
+        let end = (self.time_at_beat(last) * f64::from(rate)).round();
+        if start < 0. || end > frames as f64 {
+            return Err("Pad region is outside the track".into());
+        }
+        crate::looping::FrameLoop::new(start as usize, end as usize, frames)
+    }
+    /// Source timestamp of a notated downbeat, including warp, tempo and meter changes.
+    pub(crate) fn bar_start_ms(self, bar: u32) -> Option<u64> {
+        let nanos = self.time_at_beat_nanos(self.bar_start_beat(bar).ok()?);
+        u64::try_from((nanos + 500_000) / 1_000_000).ok()
+    }
+
     /// Project source milliseconds onto the current notated bar and beat, including warp and meter changes.
     pub(crate) fn bar_beat_at_ms(self, milliseconds: u64) -> (i64, u8) {
-        let quarters = self.beat_at_time(Duration::from_millis(milliseconds).as_secs_f64()) + 1e-9;
+        let (bar, beat, _, _) = self.monitor_position(Duration::from_millis(milliseconds));
+        (bar, beat)
+    }
+
+    /// Notated beat and meter for display, plus continuous quarters for phase comparison.
+    pub(crate) fn monitor_position(self, position: Duration) -> (i64, u8, u8, f64) {
+        let quarters = self.beat_at_time(position.as_secs_f64()) + 1e-9;
         let (bar, _) = self.bar_at_beat(quarters);
-        let (beats, denominator) = self
-            .meter_changes()
+        let (beats, denominator) = self.meter_for_bar(bar);
+        let offset = (quarters - self.bar_start_beat_signed(bar)) * f64::from(denominator) / 4.;
+        let beat = (offset.floor() + 1.).clamp(1., f64::from(beats)) as u8;
+        (bar, beat, beats, quarters)
+    }
+    fn meter_for_bar(&self, bar: i64) -> (u8, u8) {
+        self.meter_changes()
             .iter()
             .rev()
             .find(|m| i64::from(m.bar) <= bar)
             .map_or((self.beats_per_bar, self.meter_denominator), |m| {
                 (m.beats, m.denominator)
-            });
-        let offset = (quarters - self.bar_start_beat_signed(bar)) * f64::from(denominator) / 4.;
-        let beat = (offset.floor() + 1.).clamp(1., f64::from(beats)) as u8;
-        (bar, beat)
+            })
     }
-    fn bar_start_beat_signed(self, bar: i64) -> f64 {
+
+    /// Label a measured transient without moving it. Compare in source time so a
+    /// tempo or warp boundary between adjacent pulses does not bias the choice.
+    pub(crate) fn nearest_notated_beat(&self, time_ms: u32) -> (i32, i32) {
+        let seconds = f64::from(time_ms) / 1000.;
+        let quarters = self.beat_at_time(seconds);
+        let (bar, _) = self.bar_at_beat(quarters);
+        let (beats, denominator) = self.meter_for_bar(bar);
+        let step = 4. / f64::from(denominator);
+        let start = self.bar_start_beat_signed(bar);
+        let index = ((quarters - start) / step).floor().clamp(0., f64::from(beats) - 1.);
+        let lower = start + step * index;
+        let closer_to_next =
+            self.time_at_beat(lower + step) - seconds <= seconds - self.time_at_beat(lower);
+        let pulse = index as i32 + i32::from(closer_to_next);
+        if pulse == i32::from(beats) {
+            ((bar + 1) as i32, 1)
+        } else {
+            (bar as i32, pulse + 1)
+        }
+    }
+
+    fn bar_start_beat_signed(&self, bar: i64) -> f64 {
         if bar <= 1 {
             return (bar - 1) as f64
                 * quarter_beats_per_bar(self.beats_per_bar, self.meter_denominator);
@@ -348,7 +481,7 @@ impl BeatGrid {
         }
         Ok(frame.round() as usize)
     }
-    fn bar_at_beat(self, index: f64) -> (i64, bool) {
+    fn bar_at_beat(&self, index: f64) -> (i64, bool) {
         let (mut bar, mut start, mut beats, mut denominator) =
             (1_i64, 0_f64, self.beats_per_bar, self.meter_denominator);
         for change in self.meter_changes() {
@@ -392,7 +525,7 @@ impl BeatGrid {
         }
         Ok(())
     }
-    fn time_at_beat(self, beat: f64) -> f64 {
+    fn time_at_beat(&self, beat: f64) -> f64 {
         let base_time = self.base_time_at_beat(beat);
         if beat <= 0. || self.warp_markers().is_empty() {
             return base_time;
@@ -413,7 +546,7 @@ impl BeatGrid {
         }
         previous_position + (base_time - previous_base_time)
     }
-    fn base_time_at_beat(self, beat: f64) -> f64 {
+    fn base_time_at_beat(&self, beat: f64) -> f64 {
         if beat <= 0. || self.tempo_changes().is_empty() {
             return self.anchor.as_secs_f64() + beat * 60. / self.bpm;
         }
@@ -431,7 +564,7 @@ impl BeatGrid {
         }
         seconds + (beat - current_beat) * 60. / current_bpm
     }
-    fn beat_at_time(self, seconds: f64) -> f64 {
+    fn beat_at_time(&self, seconds: f64) -> f64 {
         if seconds <= self.anchor.as_secs_f64() || self.warp_markers().is_empty() {
             return self.base_beat_at_time(seconds);
         }
@@ -453,7 +586,7 @@ impl BeatGrid {
         }
         self.base_beat_at_time(previous_base_time + seconds - previous_position)
     }
-    fn base_beat_at_time(self, seconds: f64) -> f64 {
+    fn base_beat_at_time(&self, seconds: f64) -> f64 {
         let elapsed = seconds - self.anchor.as_secs_f64();
         if elapsed <= 0. || self.tempo_changes().is_empty() {
             return elapsed * self.bpm / 60.;
@@ -850,6 +983,14 @@ impl BeatGrid {
         let (index, _, _) = nearest.ok_or("No nonnegative quantization point")?;
         frame_at(index as f64 * unit)
     }
+    /// First quarter beat and signed bar starting at or after a waveform column edge.
+    /// Adjacent edges delimit every marker in the column, even at overview zoom.
+    pub(crate) fn marker_boundary(&self, seconds: f64) -> (i64, i64) {
+        let beat = self.beat_at_time(seconds);
+        let (bar, downbeat) = self.bar_at_beat(beat);
+        ((beat - 1e-9).ceil() as i64, if downbeat { bar } else { bar + 1 })
+    }
+
     /// Return visible beat lines and any fractional-quarter downbeats.
     pub fn lines(self, start: Duration, end: Duration) -> Vec<GridLine> {
         if end <= start {

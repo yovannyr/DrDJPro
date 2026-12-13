@@ -1,0 +1,157 @@
+import {ComboBox, LineEdit, ListView, SpinBox, CheckBox} from "std-widgets.slint";
+import {DjButton} from "dj-button.slint";
+import {DjTheme} from "theme.slint";
+import {MessageText} from "message-text.slint";
+
+export struct RecordingRow { id:string, name:string, artist:string, length:string, size:string, date:string, source:string, detail:string, format:string }
+export global RecordingDialog {
+    in property <[RecordingRow]> rows;
+    in property <bool> active;
+    in property <bool> settings-loaded;
+    in property <bool> folder-ready;
+    in property <string> destination;
+    in property <int> offline;
+    in-out property <string> details;
+    in-out property <string> genre;
+    in-out property <string> comments;
+    in-out property <string> bpm;
+    in property <bool> ready;
+    in property <bool> paused;
+    in property <bool> stopping;
+    in property <bool> busy;
+    in property <string> duration;
+    in property <string> size;
+    in property <string> countdown;
+    in property <string> total;
+    in property <int> unfinished;
+    in property <int> unreadable;
+    in property <bool> low-space;
+    in property <string> status;
+    in-out property <int> source;
+    in-out property <int> format;
+    in-out property <int> quality: 2;
+    in-out property <int> split-minutes: 30;
+    in-out property <bool> split;
+    in-out property <int> sort: 3;
+    in-out property <bool> descending: true;
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <string> selected;
+    in-out property <string> edit-name;
+    in-out property <bool> confirming;
+    callback open-recorder();
+    callback start();
+    callback toggle-pause();
+    callback stop();
+    callback reload();
+    callback manage(int,string,string);
+    callback dismiss();
+}
+
+export component RecordingPanel inherits Rectangle {
+    background: DjTheme.app-bg; accessible-role: groupbox; accessible-label: @tr("Mix recorder");
+    private property <bool> editable: RecordingDialog.settings-loaded && !RecordingDialog.active && !RecordingDialog.busy;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            Text { text: @tr("Mix recorder"); color: DjTheme.text-primary; font-weight: 700; horizontal-stretch: 1; }
+            DjButton { text: @tr("Close"); clicked => { RecordingDialog.dismiss(); } }
+        }
+        HorizontalLayout { spacing: 5px;
+            ComboBox { model:[@tr("Master output"),@tr("Deck A"),@tr("Deck B")]; current-index <=> RecordingDialog.source;
+                enabled: root.editable; accessible-label: @tr("Recording source"); }
+            ComboBox { model:["WAV","FLAC","MP3"]; current-index <=> RecordingDialog.format; enabled: root.editable; accessible-label: @tr("Recording format"); }
+            if RecordingDialog.format == 2 : ComboBox { model:["128 kbps","256 kbps","320 kbps"]; current-index <=> RecordingDialog.quality; enabled: root.editable; accessible-label: @tr("Quality"); }
+            if RecordingDialog.format != 2 : Text { text: @tr("Lossless"); color: DjTheme.text-primary; vertical-alignment: center; }
+            CheckBox { text: @tr("Split (min)"); checked <=> RecordingDialog.split; enabled: root.editable; }
+            SpinBox { minimum: 15; maximum: 120; value <=> RecordingDialog.split-minutes; enabled: RecordingDialog.split && root.editable; accessible-label: @tr("Split interval in minutes"); }
+        }
+        HorizontalLayout { spacing:5px;
+            LineEdit { text <=> RecordingDialog.title; placeholder-text: @tr("Recording name"); accessible-label: @tr("Recording name"); enabled: root.editable; }
+            LineEdit { text <=> RecordingDialog.artist; placeholder-text: @tr("Artist"); accessible-label: @tr("Artist"); enabled: root.editable; }
+            DjButton { text: @tr("Save recording defaults"); enabled: root.editable;
+                accessible-description: @tr("Remember source, format, quality, split and artist for this profile.");
+                clicked => { RecordingDialog.manage(5,"",""); } }
+        }
+        HorizontalLayout { spacing:5px;
+            LineEdit { text <=> RecordingDialog.genre; placeholder-text: @tr("Genre"); accessible-label: @tr("Genre"); enabled: root.editable; }
+            LineEdit { width:80px; text <=> RecordingDialog.bpm; placeholder-text: @tr("BPM"); accessible-label: @tr("BPM"); enabled: root.editable; }
+            LineEdit { horizontal-stretch: 2; text <=> RecordingDialog.comments; placeholder-text: @tr("Comments"); accessible-label: @tr("Comments"); enabled: root.editable; }
+        }
+        HorizontalLayout { spacing:5px;
+            Text { text:RecordingDialog.destination; overflow:elide; horizontal-stretch:1; vertical-alignment:center;
+                color:RecordingDialog.folder-ready ? DjTheme.text-secondary : DjTheme.warning; accessible-label:@tr("Recording folder") + " " + self.text; }
+            DjButton { text:@tr("Recording folder"); enabled:root.editable; clicked=>{ RecordingDialog.manage(3,"",""); } }
+            DjButton { text:@tr("Default folder"); enabled:root.editable; clicked=>{ RecordingDialog.manage(4,"",""); } }
+        }
+        if RecordingDialog.settings-loaded && !RecordingDialog.folder-ready : Text {
+            text: @tr("Choose an available recording folder."); color: DjTheme.warning;
+        }
+        HorizontalLayout { spacing: 5px;
+            DjButton { text: @tr("Start recording"); enabled: root.editable && RecordingDialog.folder-ready && !RecordingDialog.low-space; clicked => { RecordingDialog.start(); } }
+            DjButton { text: RecordingDialog.paused ? @tr("Resume") : @tr("Pause"); enabled: RecordingDialog.ready && !RecordingDialog.stopping; clicked => { RecordingDialog.toggle-pause(); } }
+            DjButton { text: @tr("Stop and save"); enabled: RecordingDialog.active && !RecordingDialog.stopping; clicked => { RecordingDialog.stop(); } }
+            Text { text: RecordingDialog.duration + " · ≈ " + RecordingDialog.size; color: DjTheme.text-primary; vertical-alignment: center; }
+        }
+        Text { text: RecordingDialog.stopping ? @tr("Saving…") : RecordingDialog.paused ? @tr("Paused") : MessageText.display(RecordingDialog.status);
+            color: RecordingDialog.paused && !RecordingDialog.stopping ? DjTheme.meter-yellow : DjTheme.text-primary;
+            wrap: word-wrap; accessible-role:text; }
+        if RecordingDialog.low-space : Text { text:@tr("Recording disk has less than 500 MB free."); color:DjTheme.warning; }
+        if RecordingDialog.countdown != "" : Text { text:@tr("Next split") + " · " + RecordingDialog.countdown; color:DjTheme.text-secondary; }
+        HorizontalLayout { spacing: 5px;
+            Text { text: @tr("Recordings") + " (" + RecordingDialog.rows.length + ") · " + RecordingDialog.total;
+                color: DjTheme.text-primary; horizontal-stretch: 1; vertical-alignment: center; }
+            if RecordingDialog.offline > 0 : Text { text: @tr("Unavailable folders: {}", RecordingDialog.offline); color: DjTheme.warning; }
+            DjButton { text: @tr("REFRESH"); enabled: !RecordingDialog.busy; clicked => { RecordingDialog.manage(6,"",""); } }
+        }
+        HorizontalLayout { spacing: 2px;
+            for label[i] in [@tr("Name"),@tr("Artist"),@tr("Duration"),@tr("Size"),@tr("Date"),@tr("Source"),@tr("Recording format")] : DjButton {
+                private property <int> field: [0,6,1,2,3,4,5][i];
+                width: (parent.width - 12px) * [22,16,12,11,17,11,11][i] / 100;
+                text: label + (RecordingDialog.sort == self.field ? (RecordingDialog.descending ? " ↓" : " ↑") : "");
+                primary: RecordingDialog.sort == self.field;
+                accessible-label: @tr("Sort recordings") + " · " + label;
+                clicked => {
+                    RecordingDialog.descending = RecordingDialog.sort == self.field ? !RecordingDialog.descending : self.field == 3;
+                    RecordingDialog.sort = self.field;
+                    RecordingDialog.reload();
+                }
+            }
+        }
+        ListView { vertical-stretch:1; min-height:84px;
+            for item in RecordingDialog.rows : DjButton {
+                height: 28px;
+                text: ""; primary: RecordingDialog.selected == item.id;
+                accessible-label: item.name + " · " + item.artist + " · " + item.length + " · " + item.size + " · " + item.date + " · " + item.source + " · " + item.format;
+                clicked => {
+                    RecordingDialog.selected = item.id; RecordingDialog.edit-name = item.name;
+                    RecordingDialog.details = item.detail; RecordingDialog.confirming = false;
+                }
+                HorizontalLayout { spacing:2px;
+                    for cell[i] in [item.name,item.artist,item.length,item.size,item.date,item.source,item.format] : Text {
+                        width: (parent.width - 12px) * [22,16,12,11,17,11,11][i] / 100;
+                        text: cell; vertical-alignment: center; horizontal-alignment: center;
+                        color: DjTheme.text-primary; overflow: elide; font-size: 11px;
+                    }
+                }
+            }
+        }
+        if RecordingDialog.selected != "" && RecordingDialog.details != "" : Text {
+            text: RecordingDialog.details; color: DjTheme.text-secondary; overflow: elide;
+        }
+        if RecordingDialog.unfinished > 0 || RecordingDialog.unreadable > 0 : Text {
+            text:@tr("Unfinished folders: {} · Unreadable entries: {}",RecordingDialog.unfinished,RecordingDialog.unreadable);
+            color:DjTheme.text-secondary; }
+        HorizontalLayout { spacing:4px;
+            LineEdit { text <=> RecordingDialog.edit-name; accessible-label:@tr("Recording name"); enabled: RecordingDialog.selected != "" && !RecordingDialog.busy; }
+            DjButton { text:@tr("Rename"); enabled:RecordingDialog.selected != "" && !RecordingDialog.busy && !RecordingDialog.confirming; clicked => { RecordingDialog.manage(0,RecordingDialog.selected,RecordingDialog.edit-name); } }
+            DjButton { text:@tr("Export copy"); enabled:RecordingDialog.selected != "" && !RecordingDialog.busy && !RecordingDialog.confirming; clicked => { RecordingDialog.manage(1,RecordingDialog.selected,""); } }
+            DjButton { text:@tr("Delete"); enabled:RecordingDialog.selected != "" && !RecordingDialog.busy && !RecordingDialog.confirming; clicked => { RecordingDialog.confirming=true; } }
+        }
+        if RecordingDialog.confirming : HorizontalLayout {
+            Text { text:@tr("Permanently delete the selected recording?"); color:DjTheme.text-primary; horizontal-stretch:1; }
+            DjButton { text:@tr("Cancel"); clicked => { RecordingDialog.confirming=false; } }
+            DjButton { text:@tr("Delete"); clicked => { RecordingDialog.confirming=false; RecordingDialog.manage(2,RecordingDialog.selected,""); } }
+        }
+    }
+}

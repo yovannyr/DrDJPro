@@ -48,6 +48,22 @@ Am 08.11.2026 zusätzlich über Windows-CIM erfasst: Intel Core i7-11850H, 8 Ker
 
 **Vor der jeweiligen Abnahme festzulegen und zu erfassen:** exakte CPU/RAM/GPU, Netz, Stromprofil, Treiber, Geräte, Samplerate, Buffer, OS und Release-Build; reproduzierbares Musik-Corpus mit Lizenzen und unabhängigen Referenzannotationen für BPM, Beats, Tonart und Phrasen; Regression für unbekannte bzw. unanalysierbare Tracks; gekennzeichnete Kalt-/Warmcache-Läufe, Ausreißer und Wiederholungen. Für Windows/macOS und weitere unterstützte Plattformen separate Protokolle; bei MC4000/Audio zusätzlich reale Geräte, vierkanaliges Cue-Routing und Hörprüfung. Die konkreten Geräte, Corpus-Zusammensetzung und Kohorten sind noch nicht festgelegt: D6 ist als vollständiges Abnahme-Gate weiterhin offen.
 
+## D4
+
+Stand 12.12.2026. Die Zuordnung beschreibt die lokalen Anschlüsse und die noch fehlenden externen Nachweise. Für die spätere Betriebsabnahme gehören Versionsstand, Plattform, Ergebnis und eventuelle Einschränkungen ins jeweilige Q-Protokoll. Zugangsdaten gehören dort nicht hinein.
+
+| Bereich | Vorhandene Grundlage | Offener Nachweis |
+|---|---|---|
+| Updates | GitHub-Release- und Prüfsummenpfad in Q01 | Signiertes Produktionspaket und nativer Upgrade-/Rollbackversuch mit Bestandsprofil |
+| Cloud | E-Mail-Code, lokaler Tresor, Mixer-, Set- und Katalog-RPC in Q02 | Eingerichtetes Supabase-Projekt, freigegebene Konten, Nachweis der Isolation mit zwei Konten und Geräten |
+| Spotify | Import eigener Titellisten. Die [Developer Policy, Abschnitt III](https://developer.spotify.com/business/documentation/policy) schränkt Kombinationen mit anderen Diensten und das Mischen von Musik ausdrücklich ein. | Schriftliche Freigabe und geeignete Partnerschnittstelle für den DJ-Einsatz fehlen im Projekt. |
+| TIDAL | Die [SDK-Übersicht](https://developer.tidal.com/documentation/api-sdk/api-sdk-overview) beschreibt Vorschauen mit dem unveränderten Player. | Ein für native Decks und Volltitel freigegebener SDK-Zugang fehlt. |
+| SoundCloud | Die [API-Bedingungen](https://developers.soundcloud.com/docs/api/terms-of-use/) beschränken Bearbeitung, Kopien und die Kombination mehrerer Musikquellen. | Für die vorgesehenen Mix-, Aufnahme- und Ausgabepfade fehlen projektspezifische Freigaben. |
+| DVS | Optionaler xwax-Decoder gemäß [DVS-Entscheidung](28-direct-libusb/DVS_DECISION.md) | Physische Timecode-Signale, Kalibrierung, Latenz und Distributionsprüfung der konkreten Binärpakete |
+| Stems | Lokale Modelle über DRDJ_STEM_MODELS und ONNX-Laufzeit über DRDJ_ORT_LIBRARY | Lizenz und Identität der tatsächlich eingesetzten Modelle, Stimmtrennung, Echtzeittauglichkeit und Hörabnahme |
+| Video und Aufnahme | Lokale Encoder und Decoder für Q08 und Q14 | Ausgelieferte Codec-Konfiguration, Nutzungsrechte, Synchronität und Dauerbetrieb |
+| Livestream | Q15 mit FFmpeg, Twitch, YouTube, Facebook und benutzerdefiniertem RTMP(S) | Freigegebenes Ingest-Ziel, Rechte an den Inhalten, gültige Schlüssel, Chat-Berechtigungen und tatsächlicher Empfänger |
+
 ## Ergebnis / Grenzen
 
 D1–D3 und D5 besitzen jetzt einen konkreten Arbeitsvertrag und reproduzierbare Testideen; die ausdrücklich genannten inhaltlichen Konflikte und ihre endgültige Akzeptanz sind weiterhin offen. D6 benötigt reale Umgebung und Daten. D4 ist G02 und wurde hier nicht als erledigt ausgewiesen. Die Einzelprüfung aller 418 FR und 200 SC läuft weiter; G01 nicht als vollständig markieren.

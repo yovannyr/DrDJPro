@@ -4,7 +4,27 @@ import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-wid
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 
+// A cue is painted on the disc and passes the fixed notch at its source time.
+export component PlatterCues inherits Rectangle {
+    in property <[HotCueRow]> cues;
+    in property <float> angle;
+    Rectangle {
+        x: parent.width / 2 - 1px; y: 1px;
+        width: 2px; height: 7px; background: #ffffff;
+    }
+    for cue in root.cues : Rectangle {
+        visible: cue.occupied && cue.valid;
+        property <angle> cue-bearing: (root.angle - cue.platter-angle) * 1deg;
+        x: root.width / 2 + (root.width / 2 - 11px) * sin(self.cue-bearing) - self.width / 2;
+        y: root.height / 2 - (root.height / 2 - 11px) * cos(self.cue-bearing) - self.height / 2;
+        width: 7px; height: 7px; border-radius: 3.5px;
+        background: cue.tint; border-width: 1px; border-color: #111820;
+        accessible-role: image; accessible-label: cue.description;
+    }
+}
+
 export component VirtualPlatter inherits Rectangle {
+    in property <[HotCueRow]> cues;
     in property <length> diameter: 120px;
     in property <bool> metadata-known: true;
     in property <string> deck-label;
@@ -49,6 +69,7 @@ export component VirtualPlatter inherits Rectangle {
             Text { text: root.metadata-known ? round(root.position) + "%" : "—"; font-size: 9px; color: #343434; horizontal-alignment: center; }
         }
     }
+    PlatterCues { width: root.width; height: root.height; cues: root.cues; angle: root.angle; }
     touch := TouchArea {
         enabled: root.scratch-enabled;
         mouse-cursor: root.dragging && root.mouse-owned && root.touched ? none : grab;

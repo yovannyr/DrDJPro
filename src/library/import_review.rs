@@ -77,6 +77,19 @@ fn file_id(file: &File, _metadata: &Metadata) -> io::Result<(u64, u64)> {
 }
 
 impl Stamp {
+    pub(crate) fn cache_key(&self) -> Option<String> {
+        let (volume, file) = self.file_id;
+        if volume == 0 || file == 0 {
+            return None;
+        }
+        let nanos = self.modified.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos();
+        Some(format!("{volume:x}:{file:x}:{nanos:x}:{:x}", self.len))
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
     /// Some filesystems provide no usable file number. Skip reuse in those cases.
     pub(crate) fn for_cache(file: &File) -> Option<Self> {
         Self::read(file)
@@ -276,7 +289,30 @@ pub(crate) fn inspect(
     cancel: &Cancellation,
 ) -> Result<Vec<ImportFinding>, String> {
     cancel.check()?;
-    let (mut items, incoming) = collect_candidates(batch, existing, cancel)?;
+    let (items, incoming) = collect_candidates(batch, existing, cancel)?;
+    compare(items, incoming, cancel)
+}
+
+/// Inspect each catalog path once as an input, including renamed copies in other folders.
+pub(crate) fn inspect_catalog(
+    catalog: &super::ImportCatalog,
+    cancel: &Cancellation,
+) -> Result<Vec<ImportFinding>, String> {
+    let mut items = Vec::new();
+    for row in catalog.references() {
+        cancel.check()?;
+        let key = song(&row.path, &row.title, &row.artist);
+        items.push(Item::probe(row.path, key, row.duration_ms, None));
+    }
+    let count = items.len();
+    compare(items, count, cancel)
+}
+
+fn compare(
+    mut items: Vec<Item>,
+    incoming: usize,
+    cancel: &Cancellation,
+) -> Result<Vec<ImportFinding>, String> {
     hash_candidates(&mut items, incoming, cancel)?;
     let groups = Groups::build(&items, incoming, cancel)?;
     let mut findings = Vec::new();

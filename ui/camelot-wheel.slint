@@ -1,0 +1,167 @@
+import { ComboBox } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { HarmonyTabs, HarmonyDecks, HarmonyViews, KeyDistribution } from "harmony-views.slint";
+import { KeyRating, KeyRelationView, KeyRelationStyle } from "key-relation.slint";
+
+export struct WheelKey { number: int, major: bool, camelot: string, open-key: string, note: string, short-note: string, tint: color }
+
+export global CamelotWheelDialog {
+    in property <[WheelKey]> keys;
+    in property <[string]> picker-labels;
+    in property <[KeyRelationView]> relations;
+    in property <[int]> suggestions;
+    in property <int> selected: -1;
+    in-out property <int> notation;
+    callback open-wheel(int);
+    callback select-key(int);
+    callback move-selection(int, int);
+    callback dismiss();
+    public pure function traditional(key: WheelKey) -> string {
+        return key.major ? @tr("{} major", key.note) : @tr("{} minor", key.note);
+    }
+}
+
+export component CamelotWheelPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    accessible-role: groupbox; accessible-label: @tr("Camelot wheel");
+    private property <int> hovered-suggestion: -1;
+    private property <int> focused-suggestion: -1;
+    private property <int> preview: root.hovered-suggestion >= 0 ? root.hovered-suggestion
+        : root.focused-suggestion >= 0 ? root.focused-suggestion : CamelotWheelDialog.selected;
+    VerticalLayout {
+        padding: 8px; spacing: 5px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: @tr("Camelot wheel"); color: DjTheme.text-primary; vertical-alignment: center; font-weight: 700; horizontal-stretch: 1; }
+            ComboBox {
+                model: [@tr("Camelot"), "Open Key", @tr("Traditional notation")];
+                current-index <=> CamelotWheelDialog.notation; accessible-label: @tr("Key notation");
+            }
+            DjButton { text: @tr("Close"); clicked => { CamelotWheelDialog.dismiss(); } }
+        }
+        HarmonyTabs {}
+        HarmonyDecks {}
+        if HarmonyViews.mode == 2 : KeyDistribution { vertical-stretch: 1; }
+        if HarmonyViews.mode == 0 : HorizontalLayout {
+        spacing: 8px;
+        board := Rectangle {
+            background: DjTheme.panel-bg; vertical-stretch: 1;
+            horizontal-stretch: 1; min-width: 600px; min-height: 600px;
+            private property <length> size: 600px;
+            Image { source: @image-url("camelot-rings.svg"); width: board.size; height: self.width;
+                x: (board.width - self.width) / 2; y: (board.height - self.height) / 2; }
+            Text {
+                width: 108px; height: 66px; x: (board.width - self.width) / 2; y: (board.height - self.height) / 2;
+                text: CamelotWheelDialog.selected < 0 ? @tr("Choose a key") :
+                    CamelotWheelDialog.keys[CamelotWheelDialog.selected].camelot + "\n" +
+                    CamelotWheelDialog.traditional(CamelotWheelDialog.keys[CamelotWheelDialog.selected]);
+                horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; color: DjTheme.text-primary;
+                accessible-role: text; accessible-description: self.text;
+            }
+            for key[index] in CamelotWheelDialog.keys : chip := DjButton {
+                private property <length> radius: board.size * (key.major ? 260 : 160) / 600;
+                private property <angle> angle: key.number * 30deg;
+                private property <bool> current: CamelotWheelDialog.selected == index;
+                private property <bool> on-a: HarmonyViews.key-a == index;
+                private property <bool> on-b: HarmonyViews.key-b == index;
+                private property <KeyRelationView> relation: CamelotWheelDialog.relations[index];
+                private property <string> detail: key.camelot + " · " + CamelotWheelDialog.traditional(key) + " · " + key.open-key
+                    + (self.on-a ? " · " + @tr("Deck A") : "") + (self.on-b ? " · " + @tr("Deck B") : "")
+                    + (relation.rating == KeyRating.unknown ? "" : "\n" + KeyRelationStyle.transition(relation)
+                        + " · " + KeyRelationStyle.detail(relation) + "\n" + KeyRelationStyle.guidance(relation));
+                x: board.width / 2 + self.radius * sin(self.angle) - self.width / 2;
+                y: board.height / 2 - self.radius * cos(self.angle) - self.height / 2;
+                width: board.size * (self.current ? 70 : 56) / 600; height: self.width;
+                border-radius: self.width / 2;
+                text: CamelotWheelDialog.notation == 1 ? key.open-key : CamelotWheelDialog.notation == 2 ? key.short-note : key.camelot;
+                primary: self.current;
+                opacity: self.hovered || self.has-focus || self.current || self.on-a || self.on-b ? 1 : 0.83;
+                animate opacity { duration: 45ms; }
+                border-width: self.has-focus || self.current || self.hovered ? 3px : 2px;
+                border-color: self.has-focus ? DjTheme.text-primary : key.tint;
+                accessible-label: key.camelot; accessible-description: self.detail;
+                accessible-checkable: true; accessible-checked: self.current;
+                init => { if self.current { self.focus(); } }
+                changed current => { if self.current { self.focus(); } }
+                clicked => { CamelotWheelDialog.select-key(index); }
+                for shown[i] in [chip.on-a, chip.on-b] : Rectangle {
+                    visible: shown;
+                    width: 18px; height: 15px; border-radius: 6px;
+                    x: (chip.width - self.width) / 2 + (chip.on-a && chip.on-b ? (i == 0 ? -10px : 10px) : 0px);
+                    y: 2px;
+                    background: i == 0 ? #3b82f6 : #f97316;
+                    opacity: shown && (i == 0 ? HarmonyViews.playing-a : HarmonyViews.playing-b)
+                        ? 0.76 + 0.24 * cos(360deg * (mod(animation-tick() / 1ms, 1200) / 1200)) : 1;
+                    Text {
+                        text: i == 0 ? "A" : "B"; font-size: 11px; font-weight: 800; color: #080d15;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                if chip.relation.rating != KeyRating.unknown : Rectangle {
+                    x: parent.width / 4; y: parent.height * 0.75; width: parent.width / 2; height: 3px;
+                    background: KeyRelationStyle.transition-tint(chip.relation);
+                }
+                Tooltip { text: @markdown("\{chip.detail}"); }
+            }
+        }
+        VerticalLayout {
+            width: 264px; spacing: 3px;
+            Text { text: @tr("Suggested transitions"); color: DjTheme.text-primary; }
+            for idx in CamelotWheelDialog.suggestions : suggestion := DjButton {
+                private property <WheelKey> key: CamelotWheelDialog.keys[idx];
+                private property <KeyRelationView> relation: CamelotWheelDialog.relations[idx];
+                private property <string> title: key.camelot + " · " + key.short-note + " · " + KeyRelationStyle.transition(relation);
+                private property <string> reason: KeyRelationStyle.detail(relation);
+                private property <string> guidance: KeyRelationStyle.guidance(relation);
+                height: 38px; horizontal-stretch: 1;
+                border-width: self.has-focus || self.hovered ? 2px : 1px;
+                border-color: self.has-focus ? DjTheme.text-primary : key.tint;
+                accessible-label: self.title; accessible-description: self.reason + " · " + self.guidance;
+                changed hovered => {
+                    if self.hovered { root.hovered-suggestion = idx; }
+                    else if root.hovered-suggestion == idx { root.hovered-suggestion = -1; }
+                }
+                changed has-focus => {
+                    if self.has-focus { root.focused-suggestion = idx; }
+                    else if root.focused-suggestion == idx { root.focused-suggestion = -1; }
+                }
+                VerticalLayout {
+                    padding-left: 7px; padding-right: 7px;
+                    Text { text: suggestion.title; color: KeyRelationStyle.transition-tint(suggestion.relation);
+                        font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: suggestion.reason; font-size: 11px; color: DjTheme.text-secondary; vertical-alignment: center; }
+                }
+                clicked => { HarmonyViews.find-key(idx); }
+                Tooltip { text: @markdown("\{suggestion.title}\n\{suggestion.reason}\n\{suggestion.guidance}"); }
+            }
+            if root.preview >= 0 && root.preview < CamelotWheelDialog.relations.length : Text {
+                text: CamelotWheelDialog.keys[root.preview].camelot + " · " + KeyRelationStyle.guidance(CamelotWheelDialog.relations[root.preview]);
+                font-size: 12px; min-height: 42px; wrap: word-wrap; color: DjTheme.text-primary;
+                vertical-alignment: center; accessible-role: text; accessible-label: self.text;
+            }
+            if CamelotWheelDialog.selected >= 0 : DjButton { text: @tr("Find tracks for this key"); clicked => { HarmonyViews.find-key(CamelotWheelDialog.selected); } }
+            for tip[i] in [@tr("✓ Perfect match · Blend on a phrase boundary."),
+                @tr("↕ Energy shift · Move one semitone up or down."),
+                @tr("◐ Major/minor · Keep the number and change rings."),
+                @tr("! Advanced · Separate melodies with a drum break.")] : Rectangle {
+                min-height: 44px; border-radius: 5px; background: [#19392b,#423913,#172e49,#40252d][i];
+                Text { x: 6px; width: parent.width - 12px; text: tip; font-size: 12px; wrap: word-wrap; vertical-alignment: center;
+                    color: [#86efac,#fde047,#93c5fd,#fb7185][i]; accessible-role: text; }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        }
+        Text {
+            text: @tr("Outer ring: major · Inner ring: minor");
+            color: DjTheme.text-secondary; horizontal-alignment: center;
+        }
+        if HarmonyViews.mode == 0 : HorizontalLayout {
+            alignment: center; spacing: 14px;
+            for label[i] in [@tr("Easy · Perfect match"), @tr("Medium · Energy boost"),
+                @tr("Medium · Energy drop"), @tr("Hard · Dramatic")] : Text {
+                text: label; color: [#86efac,#fde047,#c4b5fd,#fb7185][i]; font-weight: 600; font-size: 12px;
+            }
+        }
+    }
+}

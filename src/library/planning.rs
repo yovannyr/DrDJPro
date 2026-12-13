@@ -13,8 +13,10 @@ const NO_CUE: u64 = u64::MAX;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct PlanningData {
-    key: Option<CamelotKey>,
-    bpm: f32,
+    duration_exact: bool,
+    pub(super) rating_percent: Option<u8>,
+    pub(super) key: Option<CamelotKey>,
+    pub(super) bpm: f32,
     entry_bpm: f32,
     exit_bpm: f32,
     entry_ns: u64,
@@ -22,18 +24,8 @@ pub(super) struct PlanningData {
 }
 impl PlanningData {
     pub(super) fn from_track(track: &Track) -> Self {
-        let analysis = track.metadata.analysis.as_ref().filter(|a| !a.is_corrupt);
-        let key = track
-            .metadata
-            .music_labels
-            .key()
-            .or_else(|| analysis.and_then(|a| CamelotKey::parse(&a.musical_key)));
-        let bpm = track
-            .grid
-            .as_ref()
-            .map(|g| g.bpm() as f32)
-            .or_else(|| analysis.map(|a| a.bpm))
-            .unwrap_or(0.);
+        let key = track.effective_key();
+        let bpm = track.catalog_bpm().unwrap_or(0.0) as f32;
         let (entry, exit) = cue_points(&track.hot_cues);
         let local_bpm = |point: Option<Duration>| {
             point
@@ -41,6 +33,8 @@ impl PlanningData {
                 .unwrap_or(bpm)
         };
         Self {
+            duration_exact: track.metadata.duration_exact,
+            rating_percent: track.metadata.rating_percent,
             key,
             bpm,
             entry_bpm: local_bpm(entry),
@@ -83,7 +77,7 @@ pub(crate) struct PlanningCatalog {
     tracks: SearchRecordChunks,
     excluded: Arc<Vec<i32>>,
     members: Option<Arc<Vec<u64>>>,
-    smart_query: String,
+    smart_query: super::rules::Filter,
 }
 
 impl SearchRecord {
@@ -93,6 +87,10 @@ impl SearchRecord {
         let tempo = |v: f32| (v.is_finite() && v > 0.).then_some(f64::from(v));
         let cue = |v| (v != NO_CUE).then(|| Duration::from_nanos(v));
         PlanningRef {
+            duration_exact: data.duration_exact,
+            rating_percent: data.rating_percent,
+            moods: &text.moods,
+            genre: &text.genre,
             id: self.id,
             name: text.planning_title.as_deref().unwrap_or(if self.has_title {
                 &text.title
@@ -105,6 +103,8 @@ impl SearchRecord {
                 .unwrap_or_else(|| Path::new(&text.path)),
             key: data.key,
             bpm: tempo(data.bpm),
+            duration_ms: self.duration,
+            energy: self.energy,
             entry_bpm: tempo(data.entry_bpm),
             exit_bpm: tempo(data.exit_bpm),
             entry: cue(data.entry_ns),
@@ -116,7 +116,7 @@ impl SearchRecord {
     }
 }
 impl PlanningCatalog {
-    pub(crate) fn rows(&self) -> impl Iterator<Item = PlanningRef<'_>> {
+    pub(crate) fn rows(&self) -> impl Iterator<Item = PlanningRef<'_>> + Clone {
         self.tracks
             .iter()
             .flat_map(|chunk| chunk.iter())
@@ -125,7 +125,7 @@ impl PlanningCatalog {
                 let in_scope = self.members.as_ref().is_none_or(|bits| {
                     bits.get(index / 64)
                         .is_some_and(|w| w & (1u64 << (index % 64)) != 0)
-                }) && record.matches(&self.smart_query);
+                }) && self.smart_query.matches(record);
                 record.planning_ref(self.excluded.binary_search(&record.id).is_ok(), in_scope)
             })
     }
@@ -155,6 +155,51 @@ impl Library {
     }
     /// Catalog records remain in shared 256-track chunks; snapshot only membership bits and active exclusions.
     pub(crate) fn planning_catalog(&self) -> PlanningCatalog {
+        self.planning_catalog_in(self.active_crate, self.active_rule.clone())
+    }
+
+    /// Catalog history changes only after confirmed playback. Never-played tracks stay eligible.
+    pub(crate) fn recent_for_playlist(&self, days: u16) -> std::collections::BTreeSet<i32> {
+        if days == 0 {
+            return Default::default();
+        }
+        let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let cutoff = now.saturating_sub(u64::from(days) * 86_400_000);
+        self.history
+            .values()
+            .filter(|entry| entry.last_played_ms >= cutoff)
+            .map(|entry| entry.track_id)
+            .collect()
+    }
+
+    pub(crate) fn whole_planning_catalog(&self) -> PlanningCatalog {
+        self.planning_catalog_in(0, super::rules::Filter::All)
+    }
+
+    pub(crate) fn recommendation_history(&self) -> std::collections::HashMap<i32, (u64, u32)> {
+        self.history
+            .iter()
+            .map(|(&id, h)| (id, (h.last_played_ms, h.play_count)))
+            .collect()
+    }
+
+    /// Snapshot a saved playlist's source without changing the displayed library scope.
+    pub(crate) fn planning_catalog_for_crate(&self, id: i32) -> Option<PlanningCatalog> {
+        if id == 0 {
+            return Some(self.whole_planning_catalog());
+        }
+        let entry = self.crates.entries.iter().find(|entry| entry.id == id)?;
+        Some(self.planning_catalog_in(
+            id,
+            super::rules::Filter::saved(entry.smart_query.as_deref()).ok()?,
+        ))
+    }
+
+    fn planning_catalog_in(
+        &self,
+        scope: i32,
+        smart_query: super::rules::Filter,
+    ) -> PlanningCatalog {
         let mut excluded = Vec::new();
         if let Some(gig) = self.active_gig() {
             excluded.extend(
@@ -173,10 +218,10 @@ impl Library {
             }
             Arc::new(bits)
         };
-        let members = match self.active_crate {
+        let members = match scope {
             PREP_SCOPE => Some(membership(&mut self.prep_queue.iter())),
-            HISTORY_SCOPE => Some(membership(&mut self.history.keys())),
-            id if id != 0 && self.active_smart_query().is_none() => {
+            HISTORY_SCOPE => Some(membership(&mut self.recent_plays.iter().map(|(_, id)| id))),
+            id if id != 0 && smart_query == super::rules::Filter::All => {
                 Some(self.scope_bits.get(&id).cloned().unwrap_or_default())
             }
             _ => None,
@@ -185,7 +230,7 @@ impl Library {
             tracks: Arc::clone(&self.search_records),
             excluded: Arc::new(excluded),
             members,
-            smart_query: self.active_smart_query().unwrap_or_default().to_owned(),
+            smart_query,
         }
     }
 }

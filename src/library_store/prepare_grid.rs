@@ -90,42 +90,71 @@ impl Store {
                 "Track changed or has not finished saving; reopen the tempo comparison".into(),
             );
         }
-        let current = saved_prepare_grid(&tx, request.id)?;
-        if current != request.expected {
-            return Err("Saved grid changed; reopen the tempo comparison".into());
-        }
         let grid = &request.grid;
         match request.edit {
             GridEdit::Lock => {
-                current.ok_or("Save a beatgrid before locking it")?;
+                if saved_prepare_grid(&tx, request.id)? != request.expected {
+                    return Err("Saved grid changed; reopen the tempo comparison".into());
+                }
+                request.expected.ok_or("Save a beatgrid before locking it")?;
                 tx.execute(
                     "UPDATE track_grids SET locked=?1 WHERE track_id=?2",
                     params![grid.is_locked(), request.id],
                 )
                 .map_err(|e| e.to_string())?;
+                super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Grid(request.id))?;
             }
-            GridEdit::Tempo => {
-                for source in [current.as_ref(), Some(grid)].into_iter().flatten() {
-                    if let Some(reason) = TempoComparison::protection(source) {
-                        return Err(reason.into());
-                    }
-                }
-                if current.is_some_and(|saved| {
-                    saved.beats_per_bar() != grid.beats_per_bar()
-                        || saved.meter_denominator() != grid.meter_denominator()
-                }) {
-                    return Err("Tempo comparison cannot change the meter".into());
-                }
-                tx.execute("INSERT INTO track_grids(track_id,bpm,anchor_ns,beats_per_bar,base_meter_denominator) VALUES(?1,?2,?3,?4,?5)
-                    ON CONFLICT(track_id) DO UPDATE SET bpm=excluded.bpm,anchor_ns=excluded.anchor_ns",
-                    params![request.id, grid.bpm(), grid.anchor().as_nanos() as i64, grid.beats_per_bar(), grid.meter_denominator()])
-                    .map_err(|e| e.to_string())?;
-            }
+            GridEdit::Tempo => write_tempo(&tx, request.id, request.expected.as_ref(), grid)?,
         }
         tx.commit().map_err(|e| e.to_string())?;
         self.backup_pending = true;
         Ok(())
     }
+}
+
+/// Both metadata and tempo edits guard the original grid in their own transaction.
+pub(super) fn write_tempo(
+    tx: &rusqlite::Transaction<'_>,
+    id: i32,
+    expected: Option<&BeatGrid>,
+    grid: &BeatGrid,
+) -> Result<(), String> {
+    let current = saved_prepare_grid(tx, id)?;
+    if current.as_ref() != expected {
+        return Err("Saved grid changed; reopen the tempo comparison".into());
+    }
+    for source in [current.as_ref(), Some(grid)].into_iter().flatten() {
+        if let Some(reason) = TempoComparison::protection(source) {
+            return Err(reason.into());
+        }
+    }
+    if current.is_some_and(|saved| {
+        saved.beats_per_bar() != grid.beats_per_bar()
+            || saved.meter_denominator() != grid.meter_denominator()
+    }) {
+        return Err("Tempo comparison cannot change the meter".into());
+    }
+    tx.execute(
+        "INSERT INTO track_grids(track_id,bpm,anchor_ns,beats_per_bar,base_meter_denominator)
+         VALUES(?1,?2,?3,?4,?5)
+         ON CONFLICT(track_id) DO UPDATE SET bpm=excluded.bpm,anchor_ns=excluded.anchor_ns",
+        params![
+            id,
+            grid.bpm(),
+            grid.anchor().as_nanos() as i64,
+            grid.beats_per_bar(),
+            grid.meter_denominator()
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    use crate::library::cloud_tracks::Document;
+    if current.as_ref() != Some(grid) {
+        super::cloud_clock::record(tx, Document::Grid(id))?;
+    }
+    if current.map(|g| g.bpm()) != Some(grid.bpm()) {
+        super::cloud_clock::record(tx, Document::Library(id))?;
+    }
+    Ok(())
 }
 
 pub(super) fn saved_prepare_grid(

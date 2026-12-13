@@ -1,0 +1,75 @@
+import { SpinBox, Slider, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+export struct StemRow { plot:image, level:string, similar:int, gain:int, mute:bool, solo:bool, pfl:bool, effect:int, wet:int }
+export global StemDialog {
+    in property <int> operation;
+    in property <int> remaining: -1;
+    in property <[StemRow]> rows;
+    in property <bool> ready; in property <bool> mixing; in property <bool> busy;
+    in property <int> deck; in property <int> progress; in property <int> marked;
+    in property <string> track; in property <string> status; in property <string> usage; in property <string> estimate;
+    in-out property <string> name;
+    callback open-editor(); callback use-deck(int); callback action(int); callback adjust(int,int,int); callback dismiss();
+}
+export component StemPanel inherits Rectangle {
+    background:DjTheme.app-bg; accessible-role:groupbox; accessible-label:@tr("Stem mixer");
+    in-out property <bool> confirm-clear:false;
+    VerticalLayout {padding:8px;spacing:5px;
+        HorizontalLayout {spacing:4px;
+            Text {text:@tr("Stem mixer")+" · "+StemDialog.track;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;}
+            for label[i] in [@tr("Deck A"),@tr("Deck B")]:DjButton{text:label;primary:StemDialog.deck==i;enabled:!StemDialog.busy;clicked=>{StemDialog.use-deck(i);}}
+            DjButton{text:@tr("Close");clicked=>{StemDialog.dismiss();}}
+        }
+        HorizontalLayout {spacing:4px;
+            DjButton{text:@tr("Prepare stems");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
+            DjButton{text:@tr("Prepare marked")+" ("+StemDialog.marked+")";enabled:!StemDialog.busy && StemDialog.marked>0;clicked=>{StemDialog.action(1);}}
+            DjButton{text:@tr("Use stems");checkable:true;checked:StemDialog.mixing;enabled:StemDialog.ready;clicked=>{StemDialog.action(8);}}
+            DjButton{text:@tr("Export WAV");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(2);}}
+            if StemDialog.busy:DjButton{text:@tr("Cancel")+" · "+StemDialog.progress+"%";clicked=>{StemDialog.action(7);}}
+        }
+        Text{
+            text:StemDialog.busy && (StemDialog.operation==0 || StemDialog.operation==1)
+                ? (StemDialog.operation==1 ? @tr("Prepare marked") : @tr("Prepare stems")) + " · " + StemDialog.progress + "%"
+                    + (StemDialog.remaining>=0 ? " · " + @tr("Estimated time remaining") + " ≈ " + StemDialog.remaining + " s" : "")
+                : StemDialog.estimate;
+            color:DjTheme.text-secondary;wrap:word-wrap;
+        }
+        ScrollView{vertical-stretch:1;
+            VerticalLayout{spacing:3px;
+                for row[i] in StemDialog.rows:VerticalLayout{
+                    HorizontalLayout{spacing:4px;
+                        Text{text:[@tr("Vocals"),@tr("Drums"),@tr("Bass"),@tr("Other")][i];color:DjTheme.text-primary;width:65px;}
+                        Image{source:row.plot;image-fit:fill;height:34px;horizontal-stretch:1;}
+                        VerticalLayout{width:205px;
+                            Text{text:row.level;color:DjTheme.text-secondary;}
+                            if StemDialog.ready : Text{
+                                text:row.similar<0 ? @tr("No active signal") : @tr("High correlation") + " · " + row.similar + "%";
+                                color:DjTheme.text-secondary;
+                            }
+                        }
+                    }
+                    HorizontalLayout{spacing:4px;
+                        Slider{enabled:StemDialog.ready;minimum:0;maximum:100;value:row.gain;accessible-label:@tr("Stem volume");changed=>{StemDialog.adjust(i,0,round(self.value));}}
+                        Text{text:row.gain+"%";width:38px;color:DjTheme.text-secondary;}
+                        DjButton{text:@tr("Mute");primary:row.mute;enabled:StemDialog.ready;clicked=>{StemDialog.adjust(i,1,row.mute?0:1);}}
+                        DjButton{text:@tr("Solo");primary:row.solo;enabled:StemDialog.ready;clicked=>{StemDialog.adjust(i,2,row.solo?0:1);}}
+                        DjButton{text:@tr("Headphones");primary:row.pfl;enabled:StemDialog.mixing;clicked=>{StemDialog.adjust(i,3,row.pfl?0:1);}}
+                        ComboBox{enabled:StemDialog.ready;model:[@tr("Dry"),@tr("Delay"),@tr("Reverb")];current-index:row.effect;selected(v)=>{StemDialog.adjust(i,4,self.current-index);}}
+                        SpinBox{enabled:StemDialog.ready && row.effect!=0;minimum:0;maximum:15;value:row.wet;accessible-label:@tr("Effect amount");edited(v)=>{StemDialog.adjust(i,5,v);}}
+                    }
+                }
+            }
+        }
+        Text{text:@tr("High correlation shows how often an active passage resembles another stem. Separation accuracy requires reference audio.");color:DjTheme.text-secondary;wrap:word-wrap;}
+        HorizontalLayout{spacing:4px;LineEdit{text<=>StemDialog.name;placeholder-text:@tr("Preset name");}
+            DjButton{text:@tr("Save preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(4);}}
+            DjButton{text:@tr("Load preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(5);}}
+        }
+        HorizontalLayout{spacing:4px;Text{text:StemDialog.usage;color:DjTheme.text-secondary;horizontal-stretch:1;}
+            DjButton{text:root.confirm-clear?@tr("Confirm clear cache"):@tr("Clear cache");enabled:!StemDialog.busy;clicked=>{if root.confirm-clear {StemDialog.action(3);}root.confirm-clear=!root.confirm-clear;}}
+        }
+        Text{text:MessageText.display(StemDialog.status);color:DjTheme.text-primary;wrap:word-wrap;}
+    }
+}

@@ -199,6 +199,17 @@ pub(crate) fn decode_stream_until(
     cancel: &Cancellation,
     mut complete: impl FnMut(u16, u32, &[f32]) -> Result<bool, String>,
 ) -> Result<(), String> {
+    decode_stream_with_length(path, cancel, |channels, rate, pcm, _| {
+        complete(channels, rate, pcm)
+    })
+}
+
+/// Like `decode_stream_until`, also reporting the number of trimmed PCM frames when known.
+pub(crate) fn decode_stream_with_length(
+    path: &Path,
+    cancel: &Cancellation,
+    mut complete: impl FnMut(u16, u32, &[f32], Option<u64>) -> Result<bool, String>,
+) -> Result<(), String> {
     cancel.check()?;
     let (final_granule, empty_eos, first_page_packets) = terminal_page(path, cancel)?;
     let file = crate::media_input::open_regular(path).map_err(|e| e.to_string())?;
@@ -209,6 +220,11 @@ pub(crate) fn decode_stream_until(
     let mut reader = OggOpusReader::new(BufReader::new(source)).map_err(|e| e.to_string())?;
     let granule_offset = initial_granule_offset(&mut reader, cancel, first_page_packets)?;
     let head = reader.head().clone();
+    let length = final_granule
+        .checked_sub(granule_offset)
+        .and_then(|end| end.checked_sub(i64::from(head.pre_skip)))
+        .and_then(|frames| u64::try_from(frames).ok())
+        .filter(|frames| *frames > 0);
     let channels = usize::from(head.channel_count);
     if !(1..=2).contains(&channels) {
         return Err("Only mono or stereo Opus is supported".into());
@@ -253,7 +269,7 @@ pub(crate) fn decode_stream_until(
             return Err("Non-finite audio sample".into());
         }
         if !trimmed.is_empty() {
-            if complete(channels as u16, RATE as u32, trimmed)? {
+            if complete(channels as u16, RATE as u32, trimmed, length)? {
                 return cancel.check();
             }
             sample_count = sample_count
@@ -272,10 +288,10 @@ pub(crate) fn decode_stream_until(
     Ok(())
 }
 
-pub(crate) fn metadata(
+fn tag_reader(
     path: &Path,
     cancel: &Cancellation,
-) -> Result<crate::track_metadata::TrackMetadata, String> {
+) -> Result<OggOpusReader<BufReader<CancellableReader>>, String> {
     cancel.check()?;
     let file = crate::media_input::open_regular(path).map_err(|e| e.to_string())?;
     let source = CancellableReader {
@@ -284,6 +300,52 @@ pub(crate) fn metadata(
     };
     let reader = OggOpusReader::new(BufReader::new(source)).map_err(|e| e.to_string())?;
     cancel.check()?;
+    Ok(reader)
+}
+
+/// Read category and container duration without decoding PCM. A damaged timing table can
+/// still leave a readable tag, so timing errors do not discard classification.
+pub(crate) fn sample_browser_info(
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<(Option<u64>, String, bool), String> {
+    let mut reader = tag_reader(path, cancel)?;
+    let (category, from_genre) = ["CATEGORY", "GROUPING", "GENRE"]
+        .into_iter()
+        .find_map(|key| {
+            let value = crate::track_metadata::text(reader.tags().get(key)?);
+            (!value.is_empty()).then_some((value, key == "GENRE"))
+        })
+        .unwrap_or_default();
+    let pre_skip = i64::from(reader.head().pre_skip);
+    let duration_ms = terminal_page(path, cancel)
+        .ok()
+        .and_then(|(end, _, first)| {
+            let start = initial_granule_offset(&mut reader, cancel, first).ok()?;
+            let frames = end.checked_sub(start)?.checked_sub(pre_skip)?;
+            (frames > 0).then_some(frames as u64 / 48)
+        });
+    cancel.check()?;
+    Ok((duration_ms, category, from_genre))
+}
+
+pub(crate) fn genre(path: &Path, cancel: &Cancellation) -> Result<Option<String>, String> {
+    Ok(tag_reader(path, cancel)?
+        .tags()
+        .get("GENRE")
+        .map(crate::track_metadata::text)
+        .filter(|v| !v.is_empty()))
+}
+
+pub(crate) fn metadata(
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<crate::track_metadata::TrackMetadata, String> {
+    let reader = tag_reader(path, cancel)?;
+    let mut moods = String::new();
+    for mood in reader.tags().get_all("MOOD") {
+        crate::track_metadata::append_moods(&mut moods, mood);
+    }
     let tag = |name| {
         reader
             .tags()
@@ -292,9 +354,21 @@ pub(crate) fn metadata(
             .unwrap_or_default()
     };
     Ok(crate::track_metadata::TrackMetadata {
+        moods,
         title: tag("TITLE"),
         artist: tag("ARTIST"),
         album: tag("ALBUM"),
+        genre: tag("GENRE"),
+        year: ["DATE", "YEAR"]
+            .iter()
+            .find_map(|name| crate::track_metadata::date_year(&tag(name)).map(str::to_owned))
+            .unwrap_or_default(),
+        comments: reader
+            .tags()
+            .get("COMMENT")
+            .or_else(|| reader.tags().get("DESCRIPTION"))
+            .map(crate::track_metadata::text)
+            .unwrap_or_default(),
         scanned: true,
         ..Default::default()
     })

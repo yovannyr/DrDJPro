@@ -27,6 +27,8 @@ impl RenderFormat {
 }
 #[derive(Clone, Copy)]
 struct Settings {
+    pad: Option<FrameLoop>,
+    pad_serial: u64,
     censor: bool,
     censor_serial: u64,
     sequence: u64,
@@ -36,6 +38,7 @@ struct Settings {
     paused: bool,
     region: Option<FrameLoop>,
     seek_serial: u64,
+    pad_seek_serial: u64,
     seek_ns: u64,
     seek_units: u64,
     trigger_serial: u64,
@@ -55,7 +58,41 @@ pub(crate) struct RenderStamp {
     pub phase_units: u64,
     pub output_frame: u64,
 }
+
+/// One shared A/B launch gate per engine. 0 is idle, 1 means the audio thread
+/// has opened the gate, and higher values encode a completed-frame deadline + 2.
+#[derive(Default)]
+pub(crate) struct BeatStart {
+    slots: [AtomicU64; 2],
+}
+
+struct Launch {
+    deck: usize,
+    gates: Arc<BeatStart>,
+    clock: Arc<crate::render_bus::RenderClock>,
+}
+
+impl Launch {
+    fn slot(&self) -> &AtomicU64 {
+        &self.gates.slots[self.deck]
+    }
+
+    fn cancel(slot: &AtomicU64) {
+        let armed = slot.load(Ordering::Acquire);
+        if armed > 1 {
+            // A cancellation cannot retroactively pause a deck that already launched.
+            let _ = slot.compare_exchange(armed, 0, Ordering::AcqRel, Ordering::Acquire);
+        }
+    }
+}
+
 pub(crate) struct RenderControl {
+    launch: std::sync::OnceLock<Launch>,
+    pub(crate) stems: Arc<crate::stem_control::Control>,
+    pad_start: AtomicUsize,
+    pad_end: AtomicUsize,
+    pad_token: AtomicUsize,
+    pad_serial: AtomicU64,
     censor: AtomicBool,
     censor_serial: AtomicU64,
     scratch: AtomicBool,
@@ -79,6 +116,7 @@ pub(crate) struct RenderControl {
     start: AtomicUsize,
     end: AtomicUsize,
     seek_serial: AtomicU64,
+    pad_seek_serial: AtomicU64,
     seek_ns: AtomicU64,
     applied_seek: AtomicU64,
     seek_units: AtomicU64,
@@ -93,6 +131,10 @@ pub(crate) struct RenderControl {
     stamp_phase: AtomicU64,
     stamp_frame: AtomicU64,
     stamp_command: AtomicU64,
+    previous_stamp_phase: AtomicU64,
+    previous_stamp_frame: AtomicU64,
+    previous_stamp_command: AtomicU64,
+    stamp_clock: std::sync::OnceLock<std::sync::Weak<crate::render_bus::RenderClock>>,
     // A paused deck can temporarily drive the same output chain for scratching.
     pub output_enabled: AtomicBool,
     pub stopped: AtomicBool,
@@ -120,6 +162,12 @@ impl RenderControl {
         assert!(format.source_rate > 0 && format.output_rate > 0);
         assert!(format.frames as u128 * u128::from(format.output_rate) <= u128::from(u64::MAX));
         Arc::new(Self {
+            launch: std::sync::OnceLock::new(),
+            stems: Arc::default(),
+            pad_start: AtomicUsize::new(0),
+            pad_end: AtomicUsize::new(0),
+            pad_token: AtomicUsize::new(0),
+            pad_serial: AtomicU64::new(0),
             censor: AtomicBool::new(false),
             censor_serial: AtomicU64::new(0),
             scratch: AtomicBool::new(false),
@@ -143,6 +191,7 @@ impl RenderControl {
             start: AtomicUsize::new(region.map_or(0, |r| r.start)),
             end: AtomicUsize::new(region.map_or(0, |r| r.end)),
             seek_serial: AtomicU64::new(1),
+            pad_seek_serial: AtomicU64::new(0),
             seek_ns: AtomicU64::new(seek.time.as_nanos() as u64),
             seek_units: AtomicU64::new(
                 (seek.frame as u128 * u128::from(format.output_rate)) as u64,
@@ -159,6 +208,10 @@ impl RenderControl {
             stamp_phase: AtomicU64::new(0),
             stamp_frame: AtomicU64::new(0),
             stamp_command: AtomicU64::new(0),
+            previous_stamp_phase: AtomicU64::new(0),
+            previous_stamp_frame: AtomicU64::new(0),
+            previous_stamp_command: AtomicU64::new(0),
+            stamp_clock: std::sync::OnceLock::new(),
             output_enabled: AtomicBool::new(playing),
             stopped: AtomicBool::new(false),
             last_sample: previous.map_or_else(
@@ -167,6 +220,66 @@ impl RenderControl {
             ),
         })
     }
+    pub(crate) fn attach_beat_start(
+        &self,
+        deck: usize,
+        gates: Arc<BeatStart>,
+        clock: Arc<crate::render_bus::RenderClock>,
+    ) {
+        gates.slots[deck].store(0, Ordering::Release);
+        Launch::cancel(&gates.slots[1 - deck]);
+        let _ = self.launch.set(Launch { deck, gates, clock });
+    }
+
+    pub(crate) fn arm_beat_start(&self, frame: u64) -> bool {
+        let Some(launch) = self.launch.get() else { return false };
+        let Some(deadline) = frame.checked_add(2) else { return false };
+        if self.output_enabled.load(Ordering::Acquire)
+            || launch.clock.completed.load(Ordering::Acquire) >= frame
+        {
+            return false;
+        }
+        launch.slot().compare_exchange(0, deadline, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    }
+
+    pub(crate) fn pending_beat_start(&self) -> bool {
+        self.launch.get().is_some_and(|l| l.slot().load(Ordering::Acquire) > 1)
+    }
+
+    pub(crate) fn cancel_beat_start(&self) {
+        if let Some(launch) = self.launch.get() {
+            Launch::cancel(launch.slot());
+        }
+    }
+
+    fn invalidate_beat_start(&self) {
+        if let Some(launch) = self.launch.get() {
+            for slot in &launch.gates.slots {
+                Launch::cancel(slot);
+            }
+        }
+    }
+
+    /// Called once per output frame, ahead of the EQ, meter and cue chain.
+    /// No source frames advance while armed. Never catch up a missed launch late.
+    pub(crate) fn enabled_for_frame(&self) -> bool {
+        if self.output_enabled.load(Ordering::Acquire) {
+            return true;
+        }
+        let Some(launch) = self.launch.get() else { return false };
+        let slot = launch.slot();
+        let armed = slot.load(Ordering::Acquire);
+        if armed < 2 {
+            return armed == 1;
+        }
+        let frame = launch.clock.completed.load(Ordering::Acquire);
+        if frame < armed - 2 {
+            return false;
+        }
+        let open = frame == armed - 2;
+        slot.compare_exchange(armed, u64::from(open), Ordering::AcqRel, Ordering::Acquire).is_ok() && open
+    }
+
     // Single control-plane writer (the engine is !Send/!Sync). All payload fields are atomic.
     pub fn publish(
         &self,
@@ -187,9 +300,53 @@ impl RenderControl {
     ) {
         self.publish_guarded(rate, playing, region, None, Some((neutral_rate, until)));
     }
+    /// Publish only a source-position change, retaining the rate and its sync expiry.
+    pub(crate) fn pad_seek(&self, seek: SeekFrame) {
+        self.invalidate_beat_start();
+        self.sequence.fetch_add(1, Ordering::SeqCst);
+        self.pad_end.store(0, Ordering::SeqCst);
+        self.trigger_at.store(0, Ordering::SeqCst);
+        self.seek_ns
+            .store(seek.time.as_nanos() as u64, Ordering::SeqCst);
+        self.seek_units.store(
+            seek.frame as u64 * u64::from(self.format.output_rate),
+            Ordering::SeqCst,
+        );
+        let serial = self.seek_serial.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        self.pad_seek_serial.store(serial, Ordering::SeqCst);
+        self.sequence.fetch_add(1, Ordering::SeqCst);
+    }
     pub fn cancel_trigger(&self) {
+        self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.trigger_at.store(0, Ordering::SeqCst);
+        self.sequence.fetch_add(1, Ordering::SeqCst);
+    }
+    /// Currently held roll/slice on the control thread, or zero after cancellation or EOF.
+    pub(crate) fn active_pad_token(&self) -> usize {
+        if self.pad_end.load(Ordering::SeqCst) == 0
+            || self.stopped.load(Ordering::Acquire)
+            || self.current_units() >= self.format.frames as u128 * u128::from(self.format.output_rate)
+        {
+            return 0;
+        }
+        self.pad_token.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn held_pad(&self, token: usize, region: Option<FrameLoop>) {
+        if region.is_none() && self.pad_token.load(Ordering::SeqCst) != token {
+            return;
+        }
+        self.sequence.fetch_add(1, Ordering::SeqCst);
+        self.pad_token.store(token, Ordering::SeqCst);
+        // A release and a new press can both land between two audio frames.
+        if region.is_some() {
+            self.pad_serial.fetch_add(1, Ordering::SeqCst);
+        }
+        self.pad_start
+            .store(region.map_or(0, |r| r.start), Ordering::SeqCst);
+        self.pad_end
+            .store(region.map_or(0, |r| r.end), Ordering::SeqCst);
         self.sequence.fetch_add(1, Ordering::SeqCst);
     }
     /// Control-plane query. A consumed trigger is acknowledged once per execution;
@@ -201,6 +358,7 @@ impl RenderControl {
     }
     /// Single control-plane writer; signed source-time motion, no audio-thread allocation.
     pub fn scratch_touch(&self, held: bool) {
+        self.invalidate_beat_start();
         let target = if !held && self.scratching() && !self.external.load(Ordering::SeqCst) {
             self.scratch_target.load(Ordering::SeqCst)
         } else {
@@ -208,6 +366,7 @@ impl RenderControl {
         };
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.scratch.store(held, Ordering::SeqCst);
+        self.pad_end.store(0, Ordering::SeqCst);
         self.external.store(false, Ordering::SeqCst);
         if held {
             self.external_generation.fetch_add(1, Ordering::SeqCst);
@@ -253,6 +412,7 @@ impl RenderControl {
         self.scratch_target
             .store(target.clamp(0., end as f64) as u64, Ordering::SeqCst);
         self.external.store(true, Ordering::SeqCst);
+        self.pad_end.store(0, Ordering::SeqCst);
         self.external_command_ns
             .store(self.external_now(), Ordering::SeqCst);
         self.external_step.store(
@@ -262,7 +422,6 @@ impl RenderControl {
         self.scratch_serial.fetch_add(1, Ordering::SeqCst);
         self.sequence.fetch_add(1, Ordering::SeqCst);
     }
-    #[cfg(any(feature = "dvs-xwax", test))]
     pub fn external_active(&self) -> bool {
         self.scratching() && self.external.load(Ordering::SeqCst)
     }
@@ -323,6 +482,7 @@ impl RenderControl {
         }
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.censor.store(held, Ordering::SeqCst);
+        self.pad_end.store(0, Ordering::SeqCst);
         if held {
             self.censor_serial.fetch_add(1, Ordering::SeqCst);
         }
@@ -351,8 +511,10 @@ impl RenderControl {
         }
     }
     fn schedule_jump(&self, at_frame: usize, target_frame: usize, section: bool) -> u64 {
+        self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.section_jump.store(section, Ordering::SeqCst);
+        self.pad_end.store(0, Ordering::SeqCst);
         self.trigger_at.store(
             at_frame as u64 * u64::from(self.format.output_rate),
             Ordering::SeqCst,
@@ -376,6 +538,7 @@ impl RenderControl {
         seek: Option<SeekFrame>,
         expiry: Option<(u32, u64)>,
     ) {
+        self.invalidate_beat_start();
         let target = seek
             .map(|s| {
                 (
@@ -396,6 +559,9 @@ impl RenderControl {
         self.scratch.store(false, Ordering::SeqCst);
         self.external.store(false, Ordering::SeqCst);
         self.censor.store(false, Ordering::SeqCst);
+        if !playing || region.is_some() || seek.is_some() {
+            self.pad_end.store(0, Ordering::SeqCst);
+        }
         self.trigger_at.store(0, Ordering::SeqCst);
         self.rate.store(rate, Ordering::SeqCst);
         self.neutral_rate
@@ -403,6 +569,14 @@ impl RenderControl {
         self.sync_until
             .store(expiry.map_or(0, |e| e.1), Ordering::SeqCst);
         self.paused.store(!playing, Ordering::SeqCst);
+        if let Some(launch) = self.launch.get() {
+            // Transfer a completed launch back to the ordinary transport flags
+            // on its next control command. The audio thread never writes them.
+            if launch.slot().load(Ordering::Acquire) == 1 {
+                self.output_enabled.store(playing, Ordering::Release);
+                launch.slot().store(0, Ordering::Release);
+            }
+        }
         self.start
             .store(region.map_or(0, |r| r.start), Ordering::SeqCst);
         self.end
@@ -420,19 +594,26 @@ impl RenderControl {
             return None;
         }
         let end = self.end.load(Ordering::SeqCst);
+        let pad_end = self.pad_end.load(Ordering::SeqCst);
         let settings = Settings {
+            pad_serial: self.pad_serial.load(Ordering::SeqCst),
+            pad: (pad_end != 0).then(|| FrameLoop {
+                start: self.pad_start.load(Ordering::SeqCst),
+                end: pad_end,
+            }),
             censor: self.censor.load(Ordering::SeqCst),
             censor_serial: self.censor_serial.load(Ordering::SeqCst),
             sequence: first,
             rate: self.rate.load(Ordering::SeqCst),
             neutral_rate: self.neutral_rate.load(Ordering::SeqCst),
             sync_until: self.sync_until.load(Ordering::SeqCst),
-            paused: self.paused.load(Ordering::SeqCst),
+            paused: self.is_paused(),
             region: (end != 0).then(|| FrameLoop {
                 start: self.start.load(Ordering::SeqCst),
                 end,
             }),
             seek_serial: self.seek_serial.load(Ordering::SeqCst),
+            pad_seek_serial: self.pad_seek_serial.load(Ordering::SeqCst),
             seek_ns: self.seek_ns.load(Ordering::SeqCst),
             seek_units: self.seek_units.load(Ordering::SeqCst),
             trigger_serial: self.trigger_serial.load(Ordering::SeqCst),
@@ -456,14 +637,36 @@ impl RenderControl {
         if first == 0 || first & 1 != 0 || self.stopped.load(Ordering::Acquire) {
             return None;
         }
-        let stamp = RenderStamp {
+        let latest = RenderStamp {
             phase_units: self.stamp_phase.load(Ordering::SeqCst),
             output_frame: self.stamp_frame.load(Ordering::SeqCst),
         };
-        let command = self.stamp_command.load(Ordering::SeqCst);
-        (self.stamp_sequence.load(Ordering::SeqCst) == first
-            && self.sequence.load(Ordering::SeqCst) == command)
-            .then_some(stamp)
+        let latest_command = self.stamp_command.load(Ordering::SeqCst);
+        let previous = RenderStamp {
+            phase_units: self.previous_stamp_phase.load(Ordering::SeqCst),
+            output_frame: self.previous_stamp_frame.load(Ordering::SeqCst),
+        };
+        let previous_command = self.previous_stamp_command.load(Ordering::SeqCst);
+        if self.stamp_sequence.load(Ordering::SeqCst) != first
+            || self.sequence.load(Ordering::SeqCst) != latest_command
+        {
+            return None;
+        }
+        let completed = self
+            .stamp_clock
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .map_or(latest.output_frame, |clock| {
+                clock.completed.load(Ordering::Acquire)
+            });
+        if latest.output_frame <= completed {
+            Some(latest)
+        } else {
+            (previous.output_frame != 0
+                && previous.output_frame <= completed
+                && previous_command == latest_command)
+                .then_some(previous)
+        }
     }
     /// An explicit seek to the end pauses output, but its final frame still needs a render stamp.
     pub(crate) fn pending_terminal_seek(&self) -> bool {
@@ -499,6 +702,7 @@ impl RenderControl {
     }
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
+            && !self.launch.get().is_some_and(|l| l.slot().load(Ordering::Acquire) == 1)
     }
     pub fn frame(&self) -> usize {
         (self.current_units() / u128::from(self.format.output_rate)) as usize
@@ -598,6 +802,10 @@ struct Handoff {
     seek_serial: u64,
 }
 pub(crate) struct DeckRenderer {
+    stem_reader: crate::stem_control::Reader,
+    pad_phase: u128,
+    pad_fade: u32,
+    pad_seek_fading: bool,
     section_fade: Option<SectionFade>,
     censor_serial: u64,
     // Audible reverse head is private to the render thread. `phase` stays authoritative.
@@ -643,8 +851,12 @@ impl DeckRenderer {
         assert_eq!(control.format.output_rate, rate);
         assert_eq!(control.format.frames, samples.frames());
         Self {
+            stem_reader: crate::stem_control::Reader::new(rate),
             censor_serial: 0,
             reverse_phase: 0,
+            pad_phase: settings.pad.map_or(0, |r| r.start as u128 * u128::from(rate)),
+            pad_fade: if settings.pad.is_some() { (rate / 200).max(2) } else { 0 },
+            pad_seek_fading: false,
             reverse_exhausted: false,
             scratch_serial: 0,
             scratch_remaining: 0,
@@ -696,6 +908,7 @@ impl DeckRenderer {
         self
     }
     pub fn with_clock(mut self, clock: Arc<crate::render_bus::RenderClock>) -> Self {
+        let _ = self.control.stamp_clock.set(Arc::downgrade(&clock));
         self.clock = Some(clock);
         self
     }
@@ -706,6 +919,23 @@ impl DeckRenderer {
         // The bus increments completed only after this full frame returns from its inner mixer.
         let frame = clock.completed.load(Ordering::Acquire).wrapping_add(1);
         self.control.stamp_sequence.fetch_add(1, Ordering::SeqCst);
+        let previous_frame = self.control.stamp_frame.load(Ordering::SeqCst);
+        if previous_frame != 0
+            && previous_frame < frame
+            && previous_frame <= clock.completed.load(Ordering::Acquire)
+        {
+            self.control.previous_stamp_phase.store(
+                self.control.stamp_phase.load(Ordering::SeqCst),
+                Ordering::SeqCst,
+            );
+            self.control
+                .previous_stamp_frame
+                .store(previous_frame, Ordering::SeqCst);
+            self.control.previous_stamp_command.store(
+                self.control.stamp_command.load(Ordering::SeqCst),
+                Ordering::SeqCst,
+            );
+        }
         self.control
             .stamp_phase
             .store(self.phase as u64, Ordering::SeqCst);
@@ -727,15 +957,37 @@ impl DeckRenderer {
             .store(self.applied_seek, Ordering::Release);
     }
     fn prepare_frame(&mut self) {
+        let prior_pad = self.settings.pad;
+        let prior_pad_serial = self.settings.pad_serial;
         let prior_seek = self.applied_seek;
+        let prior_paused = self.settings.paused;
         let prior_phase = self.phase;
         let prior_censor = self.settings.censor;
         let prior_external = self.settings.external;
         let prior_external_generation = self.settings.external_generation;
-        if let Some(settings) = self.control.read(Some(self.settings.sequence)) {
+        // A scheduled launch opens the output gate without a UI command.
+        let opening = self.settings.paused && !self.control.is_paused();
+        let previous = (!opening).then_some(self.settings.sequence);
+        if let Some(settings) = self.control.read(previous) {
             self.settings = settings;
         }
         let settings = self.settings;
+        if settings.pad != prior_pad || (settings.pad.is_some() && settings.pad_serial != prior_pad_serial) {
+            self.pad_phase = settings
+                .pad
+                .map_or(0, |r| r.start as u128 * u128::from(self.output_rate));
+            self.pad_fade = self.external_fade_frames;
+            self.pad_seek_fading = false;
+            self.micro.reset();
+        }
+        // Only a direct pad seek owns this ramp. A newer seek may have overtaken
+        // the command before the audio thread observed its target.
+        if self.pad_seek_fading && (settings.seek_serial != prior_seek || settings.paused
+            || settings.scratch || settings.censor || settings.external || settings.region.is_some())
+        {
+            self.pad_fade = 0;
+            self.pad_seek_fading = false;
+        }
         if settings.paused
             || settings.scratch
             || settings.external
@@ -825,6 +1077,14 @@ impl DeckRenderer {
             if !settings.external || !settings.scratch {
                 self.phase = u128::from(settings.seek_units);
             }
+            if settings.seek_serial == settings.pad_seek_serial
+                && !prior_paused && !settings.paused && !settings.scratch
+                && !settings.external && !settings.censor && settings.pad.is_none()
+                && settings.region.is_none() && self.phase < self.end_units
+            {
+                self.pad_fade = self.external_fade_frames;
+                self.pad_seek_fading = true;
+            }
             self.applied_seek = settings.seek_serial;
         }
         if !settings.paused
@@ -833,6 +1093,10 @@ impl DeckRenderer {
             && self.applied_trigger != settings.trigger_serial
             && self.phase >= u128::from(settings.trigger_at)
         {
+            if self.pad_seek_fading {
+                self.pad_fade = 0;
+                self.pad_seek_fading = false;
+            }
             self.section_fade = settings.section_jump.then_some(SectionFade {
                 phase: self.phase,
                 elapsed: 0,
@@ -886,7 +1150,10 @@ impl Iterator for DeckRenderer {
         let end = self.end_units;
         let scratch = self.settings.scratch;
         let censor = self.settings.censor && !scratch;
-        let audible_phase = if censor {
+        let pad = self.settings.pad.filter(|_| !scratch && !censor);
+        let audible_phase = if pad.is_some() {
+            self.pad_phase
+        } else if censor {
             self.reverse_phase
         } else {
             self.phase
@@ -905,11 +1172,20 @@ impl Iterator for DeckRenderer {
             self.settings.paused
         };
         let finished = (scratch || self.settings.region.is_none()) && self.phase >= end;
+        if self.channel == 0 && (self.stem_reader.blend > 0. || self.control.stems.active()) {
+            let stem_position = audible_phase as f64 * f64::from(crate::stem_control::RATE)
+                / (f64::from(self.output_rate) * f64::from(self.samples.sample_rate()));
+            self.stem_reader.begin(
+                &self.control.stems,
+                stem_position,
+                !paused && !finished && !(censor && self.reverse_exhausted),
+            );
+        }
         if self.channel == 0 && !paused && !finished && !scratch && !censor {
             if let Some(clip) = &self.keylock {
-                let region = self.settings.region;
+                let region = pad.or(self.settings.region);
                 self.keylock_frame = self.micro.frame(
-                    self.phase as f64 / f64::from(self.output_rate),
+                    audible_phase as f64 / f64::from(self.output_rate),
                     f64::from(self.keylock_rate) / f64::from(self.output_rate),
                     applied_rate != self.keylock_rate,
                     self.samples.channels(),
@@ -952,13 +1228,21 @@ impl Iterator for DeckRenderer {
                         audible_phase as u64,
                         self.output_rate,
                         self.control.format.frames,
-                        if scratch { None } else { self.settings.region },
+                        if scratch {
+                            None
+                        } else {
+                            pad.or(self.settings.region)
+                        },
                     );
                 }
                 self.pcm_read.sample(&self.samples, channel)
             })
         };
         let mut value = value;
+        if self.stem_reader.blend > 0. && self.channel < 2 {
+            value += self.stem_reader.blend
+                * (self.stem_reader.frame[usize::from(self.channel)] - value);
+        }
         if let Some(fade) = self.section_fade {
             let inputs = self.samples.channels();
             let channel = if inputs == 1 && self.channel == 1 {
@@ -980,12 +1264,28 @@ impl Iterator for DeckRenderer {
                         .sample_at((i + 1).min(self.control.format.frames - 1), channel);
                     a + (b - a) * (pos - i as f64) as f32
                 };
+                let old = if self.stem_reader.blend > 0. {
+                    self.stem_reader.outgoing(
+                        &self.control.stems,
+                        pos * f64::from(crate::stem_control::RATE)
+                            / f64::from(self.samples.sample_rate()),
+                        usize::from(self.channel),
+                        old,
+                    )
+                } else {
+                    old
+                };
                 value = fade.blend(old, value);
             }
         }
-        if self.settings.external && self.external_fade > 0 && !paused && !finished {
+        let fade_remaining = if self.settings.external {
+            self.external_fade
+        } else {
+            self.pad_fade
+        };
+        if fade_remaining > 0 && !paused && !finished {
             if let Some(offset) = self.external_offsets.get_mut(usize::from(self.channel)) {
-                if self.external_fade == self.external_fade_frames {
+                if fade_remaining == self.external_fade_frames {
                     let previous = self
                         .control
                         .last_sample
@@ -994,8 +1294,7 @@ impl Iterator for DeckRenderer {
                         .unwrap_or(0.);
                     *offset = previous - value;
                 }
-                let weight =
-                    (self.external_fade - 1) as f32 / (self.external_fade_frames - 1) as f32;
+                let weight = (fade_remaining - 1) as f32 / (self.external_fade_frames - 1) as f32;
                 value += *offset * weight;
             }
         }
@@ -1034,6 +1333,18 @@ impl Iterator for DeckRenderer {
             }
             self.channel = 0;
             self.external_fade = self.external_fade.saturating_sub(1);
+            self.pad_fade = self.pad_fade.saturating_sub(1);
+            self.pad_seek_fading &= self.pad_fade != 0;
+            if let Some(region) = pad.filter(|_| !paused && !finished) {
+                self.pad_phase += u128::from(applied_rate);
+                let end = region.end as u128 * u128::from(self.output_rate);
+                if self.pad_phase >= end {
+                    let start = region.start as u128 * u128::from(self.output_rate);
+                    self.pad_phase = start + (self.pad_phase - start) % (end - start);
+                    self.pad_fade = self.external_fade_frames;
+                    self.micro.reset();
+                }
+            }
             if scratch && self.settings.external {
                 self.external_frames = self.external_frames.saturating_add(1);
                 self.external_clock_remaining = self.external_clock_remaining.saturating_sub(1);
@@ -1546,6 +1857,30 @@ mod tests {
         let renderer = DeckRenderer::new(pcm, control.clone(), 2, 4800);
         (control, renderer)
     }
+    #[test]
+    fn held_pad_wraps_independently_and_releases_to_the_rendered_transport() {
+        let (control, mut renderer) = censor_renderer(4800, 4800, None, 4000);
+        renderer.by_ref().take(2).for_each(drop);
+        let started = control.frame();
+        control.held_pad(
+            1,
+            Some(FrameLoop {
+                start: 20,
+                end: 100,
+            }),
+        );
+        renderer.by_ref().take(2 * 91).for_each(drop);
+        assert_eq!(renderer.pad_phase, 31 * 4800);
+        assert_eq!(control.frame(), started + 91);
+        control.held_pad(2, None);
+        renderer.by_ref().take(2).for_each(drop);
+        assert!(renderer.settings.pad.is_some());
+        control.held_pad(1, None);
+        renderer.by_ref().take(2).for_each(drop);
+        assert!(renderer.settings.pad.is_none());
+        assert_eq!(control.frame(), started + 93);
+    }
+
     #[test]
     fn censor_exact_reverse_forward_timeline_and_frame_coherent_release() {
         for step in [2400, 3000, 3750] {

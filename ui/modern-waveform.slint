@@ -1,8 +1,10 @@
 import { SectionJumpMarker } from "section-jump.slint";
+import { WaveformTooltip } from "waveform-tooltip.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { BeatLine, HotCueRow } from "theme.slint";
 
 export component ModernOverviewStrip inherits Rectangle {
+    in property <int> deck-index;
     in property <float> section-mark: -1;
     in property <string> deck-label;
     in property <bool> enabled: false;
@@ -74,15 +76,20 @@ export component ModernOverviewStrip inherits Rectangle {
     }
 
     SectionJumpMarker { width: parent.width; height: parent.height; target: root.section-mark; deck-label: root.deck-label; }
-    TouchArea {
+    pointer := TouchArea {
         enabled: root.enabled;
         accessible-role: slider;
         accessible-label: root.deck-label + @tr(" overview waveform");
         clicked => { if self.width > 0px { root.seek(clamp(self.mouse-x / self.width, 0, 1)); } }
     }
+    if pointer.has-hover && root.enabled && root.peaks.length > 0 : WaveformTooltip {
+        width: parent.width; height: parent.height;
+        deck-index: root.deck-index; bins: root.peaks; cursor-x: pointer.mouse-x;
+    }
 }
 
 export component ModernDetailWaveform inherits Rectangle {
+    in property <int> deck-index;
     in property <float> section-mark: -1;
     in property <string> deck-label;
     in property <string> accessible-deck-label: root.deck-label;
@@ -135,8 +142,19 @@ export component ModernDetailWaveform inherits Rectangle {
 
     for beat[i] in beats : Rectangle {
         x: clamp(beat.position, 0, 100) / 100 * max(0px, parent.width - self.width);
-        width: beat.warp-marker || beat.downbeat ? 2px : 1px; height: parent.height;
-        background: beat.first ? #ff4444 : (beat.warp-marker ? #ffae58 : (beat.downbeat ? #ffffff99 : #ffffff40));
+        y: parent.height - self.height;
+        width: beat.strength > 0 || beat.warp-marker || beat.downbeat ? 2px : 1px;
+        height: beat.strength > 0 ? 3px + 10px * beat.strength / 100 : parent.height;
+        background: beat.strength > 0 ? (beat.beat-in-bar == 1 ? #bbfff6 : #45d9ca) : beat.first ? #ff4444 : (beat.warp-marker ? #ffae58 : (beat.downbeat ? #ffffff99 : #ffffff40));
+        accessible-role: image; accessible-label: root.accessible-deck-label + (beat.strength > 0 ? @tr(" detected beat") : @tr(" beat line"));
+        accessible-description: beat.strength > 0 ? @tr("Relative strength {}%", beat.strength)
+            + (beat.beat-in-bar > 0 ? " · " + @tr("Bar {} · Beat {}", beat.bar, beat.beat-in-bar) : "") : "";
+        accessible-value: beat.position;
+        if beat.beat-in-bar > 0 && root.height >= 38px && root.beats.length * 22px <= root.width : Text {
+            x: 3px; y: parent.height - self.height;
+            text: "" + beat.bar + "." + beat.beat-in-bar;
+            font-size: 10px; color: #bffff6;
+        }
     }
 
     for line in beats : Text {
@@ -193,7 +211,7 @@ export component ModernDetailWaveform inherits Rectangle {
             return reject;
         }
     }
-    TouchArea {
+    pointer := TouchArea {
         pointer-event(event) => {
             if root.enabled && root.keyboard-zoom && event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 zoom-keys.focus();
@@ -209,6 +227,11 @@ export component ModernDetailWaveform inherits Rectangle {
         accessible-value-maximum: root.detail-end;
         accessible-action-set-value(v) => { if self.enabled && v.is-float() { root.seek(clamp(v.to-float(), root.detail-start, root.detail-end)); } }
         clicked => { if self.width > 0px { root.seek(root.detail-start + clamp(self.mouse-x / self.width, 0, 1) * (root.detail-end - root.detail-start)); } }
+    }
+    if pointer.has-hover && root.enabled && root.detail.length > 0 : WaveformTooltip {
+        width: parent.width; height: parent.height;
+        deck-index: root.deck-index; bins: root.detail; cursor-x: pointer.mouse-x;
+        range-start: root.detail-start; range-end: root.detail-end;
     }
 }
 

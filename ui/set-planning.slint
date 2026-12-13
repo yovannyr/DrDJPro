@@ -1,14 +1,109 @@
-import { MessageText } from "message-text.slint";
-import { CheckBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
+import { KeyRelationLabel, KeyRelationView } from "key-relation.slint";
+import { LocalizedDetail, MessageText } from "message-text.slint";
+import { CheckBox, ComboBox, LineEdit, ListView, ScrollView, SpinBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 import { LibraryButton } from "controls.slint";
 
+export struct PlaylistTransitionView {
+    message: LocalizedDetail, score: int,
+    mix-message: LocalizedDetail, mix-score: int, duration-seconds: int, incoming-seconds: int,
+    tempo-blocked: bool, same-genre: bool,
+}
+export struct PlaylistGenreOption { name: string, key: string, selected: bool }
+export struct PlaylistRecommendation { source:int, target:int, title: string, evidence: LocalizedDetail, breakdown: LocalizedDetail, score: int, key-match: bool, bpm-match: bool, energy-match: bool, genre-match: bool, plays: int }
+
+component MatchBadge inherits Rectangle {
+    in property <string> label;
+    background: DjTheme.panel-bg; border-color: DjTheme.play-green; border-width: 1px; border-radius: 4px;
+    width: caption.preferred-width + 12px; height: 22px;
+    caption := Text { text: root.label; color: DjTheme.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 export global PlanningDialog {
+    in property <bool> auto-active;
+    in property <bool> auto-ready;
+    in property <string> auto-status;
+    in-out property <bool> auto-tempo;
+    in-out property <int> auto-seconds: 30;
+    callback auto-action(int,int);
+    in-out property <bool> auto-same-genre;
+    in-out property <int> auto-flow: 2;
+    callback save-auto-settings();
+    callback plan-automix();
+    callback edit-mix-row(int, int);
+    pure callback mix-drag(int, [string]) -> data-transfer;
+    pure callback mix-drop-source(data-transfer, int, [string]) -> int;
+    in-out property <bool> whole-library;
+    in-out property <bool> refresh-on-open;
+    in property <bool> editing-playlist;
+    in-out property <string> playlist-name;
+    in-out property <string> playlist-description;
+    in-out property <int> selected-min-bpm: 110;
+    in-out property <int> selected-max-bpm: 130;
+    in-out property <int> selected-limit: 50;
+    in-out property <int> selected-mode;
+    in-out property <int> selected-bpm-step: 2;
+    in-out property <int> selected-energy-pattern;
+    callback new-playlist();
+    in property <[PlaylistRecommendation]> recommendations;
+    in property <int> feedback-total;
+    in property <int> feedback-accepted;
+    in property <bool> feedback-busy;
+    callback vote-recommendation(int,int,bool);
+    in property <string> recommendation-status;
+    in property <string> recommendation-anchor;
+    in-out property <bool> recommendations-open;
+    in-out property <int> recommendation-source;
+    in-out property <int> recommendation-days: 1;
+    in property <[PlaylistGenreOption]> genre-options;
+    in-out property <bool> filters-visible;
+    in-out property <bool> match-keys;
+    in-out property <int> max-minutes;
+    in-out property <int> recent-days;
+    callback list-genres();
+    callback select-genre(int, bool);
+    in-out property <int> min-stars: 0;
     in property <string> anchor-label;
     in property <[string]> rows;
     in property <string> status;
     callback set-anchor();
+    in property <string> pair-result;
+    in property <KeyRelationView> pair-key-relation;
+    in property <bool> pair-finished;
+    callback compare-pair();
+    in property <[string]> playlist-rows;
+    in property <[bool]> playlist-missing;
+    in property <[LocalizedDetail]> playlist-details;
+    in property <[PlaylistTransitionView]> playlist-transitions;
+    in property <LocalizedDetail> saved-description;
+    in property <LocalizedDetail> playlist-analysis;
+    in property <[float]> energy-levels;
+    in property <string> playlist-status;
+    callback preview-playlist(int, int, int);
+    callback preview-bpm-progression(int, int, int, int);
+    callback preview-energy-flow(int, int, int, int);
+    callback preview-harmonic(int, int, int);
+    callback preview-genres(int, int, int);
+    callback preview-moods(int, int, int);
+    in property <string> genre-coverage;
+    in property <bool> harmonic-limited;
+    in property <bool> energy-limited;
+    in property <bool> step-limited;
+    callback load-playlist-track(int, bool);
+    callback invalidate-playlist();
+    in property <[string]> saved-playlists;
+    in property <bool> playlist-storage-busy;
+    in property <bool> playlist-can-save;
+    in property <bool> playlist-opened;
+    in property <string> playlist-storage-status;
+    callback save-playlist(string,string);
+    callback open-saved-playlist(int);
+    callback export-saved-playlist(bool);
+    callback regenerate-playlist();
+    in property <string> delete-name;
+    callback request-playlist-delete();
+    callback resolve-playlist-delete(bool);
     callback open-hook-marks();
     callback open-package();
     callback open-project();
@@ -33,14 +128,43 @@ export global PlanningDialog {
 
 export component PlanningPanel inherits Rectangle {
     background: DjTheme.app-bg;
-    private property <bool> bridges;
+    private property <int> section;
+    changed section => { PlanningDialog.recommendations-open = self.section == 3; }
+    private property <bool> bridges: root.section == 1;
+    private property <bool> show-analysis;
+    private property <bool> show-mix;
+    private property <bool> edit-mix: root.playlist && root.show-mix && !PlanningDialog.auto-active;
+    private property <bool> playlist: root.section == 2;
+    private property <bool> whole-library <=> PlanningDialog.whole-library;
+    changed whole-library => { PlanningDialog.invalidate-playlist(); if PlanningDialog.filters-visible {PlanningDialog.list-genres();} }
+    private property <int> min-tempo <=> PlanningDialog.selected-min-bpm;
+    private property <int> max-tempo <=> PlanningDialog.selected-max-bpm;
+    private property <int> playlist-limit <=> PlanningDialog.selected-limit;
+    private property <int> playlist-mode <=> PlanningDialog.selected-mode;
+    private property <int> bpm-step <=> PlanningDialog.selected-bpm-step;
+    private property <int> energy-pattern <=> PlanningDialog.selected-energy-pattern;
     private property <int> variant-limit: 2;
     private property <string> variant-seed: "1";
     private property <bool> require-bpm: true;
     private property <string> max-bpm: "8";
     private property <bool> require-key: true;
     private property <int> max-semitones: 2;
-    private property <[string]> result-rows: root.bridges ? PlanningDialog.bridge-rows : PlanningDialog.rows;
+    private property <[string]> result-rows: root.playlist ? PlanningDialog.playlist-rows : root.bridges ? PlanningDialog.bridge-rows : PlanningDialog.rows;
+    private property <int> minimum-stars <=> PlanningDialog.min-stars;
+    changed minimum-stars => { PlanningDialog.invalidate-playlist(); }
+    changed min-tempo => { PlanningDialog.invalidate-playlist(); }
+    private property <bool> match-keys <=> PlanningDialog.match-keys;
+    private property <int> max-minutes <=> PlanningDialog.max-minutes;
+    private property <int> recent-days <=> PlanningDialog.recent-days;
+    changed match-keys => { PlanningDialog.invalidate-playlist(); }
+    changed max-minutes => { PlanningDialog.invalidate-playlist(); }
+    changed recent-days => { PlanningDialog.invalidate-playlist(); }
+    changed max-tempo => { PlanningDialog.invalidate-playlist(); }
+    changed playlist-limit => { PlanningDialog.invalidate-playlist(); }
+    changed playlist-mode => { PlanningDialog.invalidate-playlist(); }
+    changed bpm-step => { PlanningDialog.invalidate-playlist(); }
+    changed energy-pattern => { PlanningDialog.invalidate-playlist(); }
+    changed playlist => { if !root.playlist { PlanningDialog.invalidate-playlist(); } }
     changed bridges => { if !root.bridges { PlanningDialog.stop-bridge(); } }
     changed require-bpm => { PlanningDialog.invalidate-bridges(); }
     changed max-bpm => { PlanningDialog.invalidate-bridges(); }
@@ -50,8 +174,10 @@ export component PlanningPanel inherits Rectangle {
         padding: 14px; spacing: 9px;
         HorizontalLayout {
             spacing: 5px;
-            LibraryButton { text: @tr("Key variants"); active: !root.bridges; clicked => { root.bridges = false; } }
-            LibraryButton { text: @tr("Bridge tracks"); active: root.bridges; clicked => { root.bridges = true; } }
+            LibraryButton { text: @tr("Key variants"); active: root.section == 0; clicked => { root.section = 0; } }
+            LibraryButton { text: @tr("Bridge tracks"); active: root.bridges; clicked => { root.section = 1; } }
+            LibraryButton { text: @tr("Smart playlist"); active: root.playlist; clicked => { root.section = 2; } }
+            LibraryButton { text: @tr("Recommendations"); active: root.section == 3; clicked => { root.section = 3; } }
             Rectangle { horizontal-stretch: 1; }
             LibraryButton { text: @tr("Close"); accessible-label: @tr("Close set planning"); clicked => { PlanningDialog.dismiss(); } }
         }
@@ -62,9 +188,153 @@ export component PlanningPanel inherits Rectangle {
             LibraryButton { text: @tr("Passages"); clicked => { PlanningDialog.open-passages(); } }
             LibraryButton { text: @tr("Timeline"); clicked => { PlanningDialog.open-project(); } }
             LibraryButton { text: @tr("MIDI scene editor"); clicked => { PlanningDialog.open-midi-scene(); } }
+            if root.playlist && !PlanningDialog.auto-active : LibraryButton {
+                text: @tr("Mix plan"); active: root.show-mix;
+                clicked => { root.show-mix = !root.show-mix; }
+            }
             Rectangle { horizontal-stretch: 1; }
         }
-        HorizontalLayout {
+        if root.playlist : HorizontalLayout {
+            spacing: 5px;
+            ComboBox { model: [@tr("Mix preparation"), @tr("BPM progression"), @tr("Energy flow"), @tr("Harmonic mixing"), @tr("Genre groups"), @tr("Mood groups")]; current-index <=> root.playlist-mode; accessible-label: @tr("Playlist type"); }
+            LibraryButton { text: @tr("Playlist filters"); active: PlanningDialog.filters-visible; clicked => {
+                PlanningDialog.filters-visible = !PlanningDialog.filters-visible;
+                if PlanningDialog.filters-visible { PlanningDialog.list-genres(); }
+            } }
+            CheckBox {text:@tr("Entire library"); checked <=> root.whole-library; enabled:!PlanningDialog.playlist-opened && !PlanningDialog.editing-playlist && !PlanningDialog.playlist-storage-busy;}
+            if root.playlist-mode == 3 : Text { text: @tr("Known keys · same, adjacent or relative"); color: DjTheme.text-secondary; vertical-alignment: center; wrap: word-wrap; }
+            if root.playlist-mode == 2 : ComboBox { model: [@tr("Buildup"), @tr("Cooldown"), @tr("Plateau"), @tr("Wave")]; current-index <=> root.energy-pattern; accessible-label: @tr("Energy pattern"); }
+            if root.playlist-mode == 2 : Text { text: root.energy-pattern == 2 ? @tr("Known energy · one-level band") : @tr("Known energy · up to two levels per transition"); color: DjTheme.text-secondary; vertical-alignment: center; wrap: word-wrap; }
+            if root.playlist-mode == 1 : Text { text: @tr("Maximum BPM step"); color: DjTheme.text-primary; vertical-alignment: center; }
+            if root.playlist-mode == 1 : SpinBox { minimum: 1; maximum: 200; value <=> root.bpm-step; width: 75px; accessible-label: @tr("Maximum BPM step"); }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.playlist : HorizontalLayout {
+            spacing: 5px;
+            Text { text: @tr("BPM"); color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: PlanningDialog.playlist-opened || PlanningDialog.editing-playlist ? 40 : 80; maximum: PlanningDialog.playlist-opened || PlanningDialog.editing-playlist ? 240 : 180; value <=> root.min-tempo; accessible-label: @tr("Minimum playlist BPM"); width: 75px; }
+            Text { text: "–"; color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: PlanningDialog.playlist-opened || PlanningDialog.editing-playlist ? 40 : 80; maximum: PlanningDialog.playlist-opened || PlanningDialog.editing-playlist ? 240 : 180; value <=> root.max-tempo; accessible-label: @tr("Maximum playlist BPM"); width: 75px; }
+            Text { text: @tr("Tracks"); color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 1; maximum: 200; value <=> root.playlist-limit; accessible-label: @tr("Maximum playlist tracks"); width: 75px; }
+            Text { text: @tr("Minimum stars"); color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 0; maximum: 5; value <=> PlanningDialog.min-stars; accessible-label: @tr("Minimum stars"); width: 65px; }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: PlanningDialog.playlist-opened || PlanningDialog.editing-playlist ? @tr("Preview changes") : root.whole-library ? @tr("Preview library") : @tr("Preview active crate"); enabled: !PlanningDialog.playlist-storage-busy; clicked => {
+                if root.playlist-mode == 1 { PlanningDialog.preview-bpm-progression(root.min-tempo, root.max-tempo, root.playlist-limit, root.bpm-step); }
+                else if root.playlist-mode == 2 { PlanningDialog.preview-energy-flow(root.min-tempo, root.max-tempo, root.playlist-limit, root.energy-pattern); }
+                else if root.playlist-mode == 3 { PlanningDialog.preview-harmonic(root.min-tempo, root.max-tempo, root.playlist-limit); }
+                else if root.playlist-mode == 4 { PlanningDialog.preview-genres(root.min-tempo, root.max-tempo, root.playlist-limit); }
+                else if root.playlist-mode == 5 { PlanningDialog.preview-moods(root.min-tempo, root.max-tempo, root.playlist-limit); }
+                else { PlanningDialog.preview-playlist(root.min-tempo, root.max-tempo, root.playlist-limit); }
+            } }
+        }
+        if root.playlist : HorizontalLayout {
+            spacing: 5px;
+            name := LineEdit { text <=> PlanningDialog.playlist-name; placeholder-text: @tr("Playlist name"); accessible-label: @tr("Playlist name"); horizontal-stretch: 1; }
+            description := LineEdit { text <=> PlanningDialog.playlist-description; placeholder-text: @tr("Playlist description"); accessible-label:@tr("Playlist description"); horizontal-stretch:1; }
+            Button { text: PlanningDialog.editing-playlist ? @tr("Apply preview") : PlanningDialog.playlist-opened ? @tr("Save playlist details") : @tr("Save playlist");
+                enabled: !PlanningDialog.playlist-storage-busy && (PlanningDialog.playlist-can-save || PlanningDialog.playlist-opened) && name.text != "";
+                clicked => { PlanningDialog.save-playlist(name.text,description.text); } }
+            if PlanningDialog.playlist-opened || PlanningDialog.editing-playlist : Button { text:@tr("New playlist"); enabled:!PlanningDialog.playlist-storage-busy; clicked=>{PlanningDialog.new-playlist();} }
+            Button { text: @tr("Delete playlist"); enabled: PlanningDialog.playlist-opened && !PlanningDialog.playlist-storage-busy;
+                clicked => { PlanningDialog.request-playlist-delete(); } }
+        }
+        if root.playlist : HorizontalLayout {
+            spacing: 5px;
+            saved := ComboBox { model: PlanningDialog.saved-playlists; accessible-label: @tr("Saved playlists"); horizontal-stretch: 1; }
+            CheckBox {
+                text: @tr("Regenerate on open"); checked <=> PlanningDialog.refresh-on-open;
+                enabled: !PlanningDialog.playlist-storage-busy && !PlanningDialog.auto-active;
+                accessible-description: @tr("Saving this option replaces the order from the saved criteria on each open.");
+            }
+            Button { text: @tr("Open saved playlist"); enabled: !PlanningDialog.playlist-storage-busy && PlanningDialog.saved-playlists.length > 0;
+                clicked => { PlanningDialog.open-saved-playlist(saved.current-index); } }
+            Button { text: @tr("Regenerate playlist"); enabled: PlanningDialog.playlist-opened && !PlanningDialog.playlist-storage-busy;
+                clicked => { PlanningDialog.regenerate-playlist(); } }
+        }
+        if root.playlist && PlanningDialog.filters-visible : VerticalLayout {
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 5px;
+                CheckBox { text: @tr("Match keys"); checked <=> root.match-keys; }
+                Text { text: @tr("Maximum minutes"); color: DjTheme.text-primary; vertical-alignment: center; }
+                SpinBox { minimum: 0; maximum: 1440; value <=> root.max-minutes; width: 76px; accessible-label: @tr("Maximum minutes"); }
+                Text { text: @tr("Exclude last played (days)"); color: DjTheme.text-primary; vertical-alignment: center; }
+                SpinBox { minimum: 0; maximum: 365; value <=> root.recent-days; width: 70px; accessible-label: @tr("Exclude last played (days)"); }
+            }
+            Text { text: @tr("Zero disables a limit. Select genres to include."); color: DjTheme.text-secondary; }
+            ListView { height: 72px;
+                for genre[index] in PlanningDialog.genre-options : CheckBox {
+                    text: genre.name; checked: genre.selected;
+                    toggled => { PlanningDialog.select-genre(index,self.checked); }
+                }
+            }
+        }
+        if root.playlist && PlanningDialog.playlist-rows.length > 0 : HorizontalLayout {
+            spacing: 6px;
+            LibraryButton { text:@tr("Playlist analysis");active:root.show-analysis;clicked=>{root.show-analysis=!root.show-analysis;} }
+            if PlanningDialog.playlist-opened : Button { text: @tr("Export M3U"); enabled: !PlanningDialog.playlist-storage-busy;
+                clicked => { PlanningDialog.export-saved-playlist(false); } }
+            if PlanningDialog.playlist-opened : Button { text: @tr("Export PLS"); enabled: !PlanningDialog.playlist-storage-busy;
+                clicked => { PlanningDialog.export-saved-playlist(true); } }
+            if PlanningDialog.refresh-on-open : Text {
+                text: @tr("Saving this option replaces the order from the saved criteria on each open.");
+                color: DjTheme.warning; horizontal-stretch: 1; wrap: word-wrap;
+            }
+        }
+        if root.edit-mix : HorizontalLayout {
+            spacing: 6px;
+            ComboBox {
+                model: [@tr("Buildup"), @tr("Cooldown"), @tr("Plateau"), @tr("Wave")];
+                current-index <=> PlanningDialog.auto-flow; accessible-label: @tr("Energy pattern");
+                enabled: !PlanningDialog.playlist-storage-busy;
+            }
+            CheckBox { text: @tr("Same genre only"); checked <=> PlanningDialog.auto-same-genre; enabled: !PlanningDialog.playlist-storage-busy; }
+            Button { text: @tr("Plan Automix"); enabled: !PlanningDialog.playlist-storage-busy && PlanningDialog.playlist-rows.length >= 2;
+                clicked => { PlanningDialog.plan-automix(); } }
+            Button { text: @tr("Save Automix settings"); enabled: !PlanningDialog.playlist-storage-busy;
+                clicked => { PlanningDialog.save-auto-settings(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.playlist && (root.edit-mix || PlanningDialog.playlist-opened || PlanningDialog.auto-active) : HorizontalLayout {
+            spacing: 5px;
+            Text { text: @tr("Crossfade") + " (s)"; color: DjTheme.text-primary; vertical-alignment: center; }
+            SpinBox { minimum: 15; maximum: 60; value <=> PlanningDialog.auto-seconds; enabled: !PlanningDialog.auto-active && !PlanningDialog.playlist-storage-busy; accessible-label: @tr("Fade length in seconds"); }
+            CheckBox { text: @tr("Auto BPM"); checked <=> PlanningDialog.auto-tempo; enabled: !PlanningDialog.auto-active && !PlanningDialog.playlist-storage-busy; }
+            Button { text: PlanningDialog.auto-active ? @tr("Take over") : @tr("Automix");
+                enabled: PlanningDialog.auto-active || (PlanningDialog.playlist-opened && !PlanningDialog.playlist-storage-busy);
+                clicked => { PlanningDialog.auto-action(PlanningDialog.auto-active ? 3 : 1,0); } }
+            Button { text: @tr("Fade now"); enabled: PlanningDialog.auto-ready; clicked => { PlanningDialog.auto-action(2,0); } }
+            Text { text: PlanningDialog.auto-status; color: DjTheme.text-secondary; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        if root.playlist && PlanningDialog.playlist-rows.length > 0 && root.show-analysis : ScrollView {
+            height: 74px;
+            viewport-width: self.visible-width;
+            viewport-height: analysis-caption.preferred-height;
+            analysis-caption := Text {
+                text: MessageText.detail(PlanningDialog.playlist-analysis);
+                color: DjTheme.text-secondary; wrap: word-wrap;
+                width: parent.width; height: self.preferred-height;
+                accessible-role: text; accessible-label: self.text;
+            }
+        }
+        if root.playlist && PlanningDialog.playlist-storage-status != "" : Text {
+            text: MessageText.display(PlanningDialog.playlist-storage-status); color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if root.playlist && PlanningDialog.step-limited : Text {
+            text: @tr("Tempo gaps limit the number of tracks at this BPM step."); color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if root.playlist && PlanningDialog.energy-limited : Text {
+            text: @tr("Available energy levels limit this sequence."); color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if root.playlist && PlanningDialog.genre-coverage != "" : Text {
+            text: MessageText.display(PlanningDialog.genre-coverage); color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if root.playlist && PlanningDialog.harmonic-limited : Text {
+            text: @tr("The route ends here to avoid an incompatible key change."); color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if root.section < 2 : HorizontalLayout {
             spacing: 7px;
             Text { text: root.bridges ? @tr("Start A") : @tr("Anchor track"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Text {
@@ -87,7 +357,7 @@ export component PlanningPanel inherits Rectangle {
             }
             Button { text: @tr("Use selected track"); accessible-label: @tr("Use selected library track as destination"); clicked => { PlanningDialog.set-destination(); } }
         }
-        if !root.bridges : HorizontalLayout {
+        if root.section == 0 : HorizontalLayout {
             spacing: 7px;
             Text { text: @tr("Max semitones"); color: DjTheme.text-primary; vertical-alignment: center; }
             limit := SpinBox {
@@ -105,6 +375,12 @@ export component PlanningPanel inherits Rectangle {
                 clicked => { PlanningDialog.search-variants(limit.value, seed.text); }
             }
         }
+        if root.bridges && PlanningDialog.pair-finished : KeyRelationLabel { prefix: "A → C"; relation: PlanningDialog.pair-key-relation; accessible-label: @tr("Planned key compatibility"); }
+        if root.bridges : HorizontalLayout {
+            spacing: 6px;
+            Button { text: @tr("Compare A and C"); clicked => { PlanningDialog.compare-pair(); } }
+            Text { text: PlanningDialog.pair-result; color: DjTheme.text-primary; wrap: word-wrap; horizontal-stretch: 1; accessible-role: text; accessible-label: self.text; }
+        }
         if root.bridges : HorizontalLayout {
             spacing: 5px;
             CheckBox { text: @tr("Max BPM Δ"); checked <=> root.require-bpm; accessible-label: @tr("Require maximum BPM difference on both transitions"); }
@@ -114,15 +390,120 @@ export component PlanningPanel inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             Button { text: @tr("Find bridges"); clicked => { PlanningDialog.search-bridges(root.require-bpm, root.max-bpm, root.require-key, root.max-semitones); } }
         }
-        results := ListView {
-            vertical-stretch: 1; accessible-label: root.bridges ? @tr("Bridge candidates and both transition assessments") : @tr("Transposition variants");
+        if root.section == 3 : HorizontalLayout {
+            spacing: 6px;
+            ComboBox { model:[@tr("Playing deck"),@tr("Deck A"),@tr("Deck B")]; current-index <=> PlanningDialog.recommendation-source; accessible-label:@tr("Recommendation source"); }
+            Text { text: PlanningDialog.recommendation-anchor; overflow: elide; horizontal-stretch: 1; color: DjTheme.text-primary; vertical-alignment: center; }
+            Text { text: @tr("Exclude last played (days)"); color: DjTheme.text-secondary; vertical-alignment:center; }
+            SpinBox { minimum: 1; maximum: 365; value <=> PlanningDialog.recommendation-days; width:70px; accessible-label:@tr("Exclude last played (days)"); }
+        }
+        if root.section == 3 : ListView {
+            vertical-stretch:1; accessible-label:@tr("Recommendations");
+            for hit in PlanningDialog.recommendations : VerticalLayout {
+                padding:4px; spacing:2px;
+                HorizontalLayout {
+                    spacing: 5px;
+                    score-button := LibraryButton {
+                        property <bool> expanded;
+                        text: (self.expanded ? "▾ " : "▸ ") + hit.score + "/100";
+                        active: self.expanded; clicked => { self.expanded = !self.expanded; }
+                    }
+                    Text { text: hit.title + " · " + @tr("Play count") + " " + hit.plays; color:DjTheme.text-primary; wrap:word-wrap; horizontal-stretch: 1; }
+                }
+                if score-button.expanded : Text { text: MessageText.detail(hit.breakdown); color: DjTheme.text-primary; wrap: word-wrap; }
+                if hit.evidence.en != "" : Text {text: MessageText.detail(hit.evidence); color:DjTheme.text-secondary; wrap:word-wrap;}
+                HorizontalLayout {
+                    spacing:4px;
+                    if hit.key-match : MatchBadge {label:@tr("Harmonic match");}
+                    if hit.bpm-match : MatchBadge {label:@tr("Similar BPM") + " (±5)";}
+                    if hit.energy-match : MatchBadge {label:@tr("Similar energy");}
+                    if hit.genre-match : MatchBadge {label:@tr("Same genre");}
+                    Rectangle {horizontal-stretch:1;}
+                    LibraryButton {text:@tr("Accept");enabled:!PlanningDialog.feedback-busy;clicked=>{PlanningDialog.vote-recommendation(hit.source,hit.target,true);} }
+                    LibraryButton {text:@tr("Reject");enabled:!PlanningDialog.feedback-busy;clicked=>{PlanningDialog.vote-recommendation(hit.source,hit.target,false);} }
+                }
+            }
+        }
+        if root.section == 3 && PlanningDialog.feedback-total > 0 : Text {
+            text:@tr("Accepted recommendations") + " " + PlanningDialog.feedback-accepted + "/" + PlanningDialog.feedback-total +
+                " (" + round(100 * PlanningDialog.feedback-accepted / max(1,PlanningDialog.feedback-total)) + "%)";
+            color:DjTheme.text-secondary;
+        }
+        if root.section != 3 : ListView {
+            vertical-stretch: 1; accessible-label: root.playlist ? @tr("Smart playlist preview") : root.bridges ? @tr("Bridge candidates and both transition assessments") : @tr("Transposition variants");
             for row[i] in root.result-rows : Rectangle {
+                property <bool> show-deck-load: root.playlist && PlanningDialog.playlist-opened;
+                property <bool> can-load-track: self.show-deck-load && !PlanningDialog.playlist-storage-busy
+                    && PlanningDialog.delete-name == "" && i < PlanningDialog.playlist-missing.length && !PlanningDialog.playlist-missing[i];
                 background: root.bridges && i == PlanningDialog.bridge-index ? DjTheme.selection-bg : (mod(i, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
-                height: max(35px, content.preferred-height + 12px);
+                height: max(root.edit-mix && self.show-deck-load ? 78px : 35px, content.preferred-height + 12px + (transition.visible ? transition.preferred-height + 4px : 0px));
                 content := Text {
-                    x: 7px; y: 6px; width: max(0px, parent.width - 14px);
-                    text: row; color: DjTheme.text-primary; wrap: word-wrap;
-                    accessible-role: text; accessible-label: row;
+                    x: root.edit-mix ? 35px : 7px; y: 6px; width: max(0px, parent.width - (root.edit-mix ? 220px : parent.show-deck-load ? (PlanningDialog.auto-active ? 250px : 160px) : 14px));
+                    text: row + (root.playlist && i < PlanningDialog.playlist-missing.length && PlanningDialog.playlist-missing[i] ? " · " + @tr("Missing") : "")
+                        + (root.playlist && i < PlanningDialog.playlist-details.length ? "\n" + MessageText.detail(PlanningDialog.playlist-details[i]) : "");
+                    color: DjTheme.text-primary; wrap: word-wrap;
+                    accessible-role: text; accessible-label: row; accessible-description:self.text;
+                }
+                transition := Text {
+                    visible: root.playlist && i < PlanningDialog.playlist-transitions.length;
+                    property <bool> mixing: root.edit-mix || PlanningDialog.auto-active;
+                    property <int> score: !self.visible ? -1 : self.mixing ? PlanningDialog.playlist-transitions[i].mix-score : PlanningDialog.playlist-transitions[i].score;
+                    property <int> seconds: self.visible ? PlanningDialog.playlist-transitions[i].duration-seconds : -1;
+                    property <int> incoming: self.visible ? PlanningDialog.playlist-transitions[i].incoming-seconds : -1;
+                    property <int> at-second: max(0, self.seconds - PlanningDialog.auto-seconds);
+                    property <bool> short: (self.seconds >= 0 && self.seconds <= PlanningDialog.auto-seconds * (i == 0 ? 1 : 2))
+                        || (self.incoming >= 0 && self.incoming <= PlanningDialog.auto-seconds);
+                    property <bool> genre-blocked: self.visible && PlanningDialog.auto-same-genre && !PlanningDialog.playlist-transitions[i].same-genre;
+                    property <bool> blocked: self.mixing && self.visible && (self.short || self.genre-blocked || PlanningDialog.playlist-transitions[i].tempo-blocked);
+                    x: content.x; y: content.y + content.preferred-height + 3px; width: content.width;
+                    text: !self.visible ? "" : !self.mixing ? MessageText.detail(PlanningDialog.playlist-transitions[i].message)
+                        : (i + 1) + " → " + (i + 2) + " · " + (self.score < 0 ? @tr("Unknown") : self.score + "%")
+                            + " · " + @tr("Fade at 1×") + " " + (self.seconds < 0 ? @tr("Unknown")
+                                : floor(self.at-second / 60) + ":" + (mod(self.at-second,60) < 10 ? "0" : "") + mod(self.at-second,60))
+                            + (self.short ? " · " + @tr("Too short for this fade") : "")
+                            + (self.genre-blocked ? " · " + @tr("Genre mismatch or missing") : "")
+                            + "\n" + MessageText.detail(PlanningDialog.playlist-transitions[i].mix-message);
+                    color: self.blocked ? #ff8989 : self.score < 0 ? DjTheme.text-secondary : self.score >= 70 ? #68d59c : self.score >= 40 ? DjTheme.warning : #ff8989;
+                    wrap: word-wrap; accessible-role: text; accessible-label: self.text;
+                }
+                if root.edit-mix && !PlanningDialog.playlist-storage-busy : DropArea {
+                    can-drop(event) => {
+                        return PlanningDialog.mix-drop-source(event.data,i,PlanningDialog.playlist-rows) >= 0 ? DragAction.move : DragAction.none;
+                    }
+                    dropped(event) => {
+                        let from = PlanningDialog.mix-drop-source(event.data,i,PlanningDialog.playlist-rows);
+                        if from < 0 { return DragAction.none; }
+                        PlanningDialog.edit-mix-row(from,i);
+                        return DragAction.move;
+                    }
+                    if self.has-drag : Rectangle { border-width: 2px; border-color: DjTheme.focus-border; }
+                }
+                if root.edit-mix : DragArea {
+                    x: 2px; width: 30px; allow-move: true; enabled: !PlanningDialog.playlist-storage-busy;
+                    data: PlanningDialog.mix-drag(i, PlanningDialog.playlist-rows);
+                    Text { text: "⠿"; color: DjTheme.text-secondary; font-size: 19px; vertical-alignment: center; horizontal-alignment: center; }
+                }
+                if root.edit-mix : HorizontalLayout {
+                    x: parent.width - self.width - 6px; width: 170px; height: 28px;
+                    y: parent.show-deck-load ? 5px : (parent.height - self.height) / 2; spacing: 4px;
+                    Button { text: "↑"; accessible-label: @tr("Move up") + " · " + row;
+                        enabled: !PlanningDialog.playlist-storage-busy && i > 0;
+                        clicked => { PlanningDialog.edit-mix-row(i, i - 1); } }
+                    Button { text: "↓"; accessible-label: @tr("Move down") + " · " + row;
+                        enabled: !PlanningDialog.playlist-storage-busy && i + 1 < PlanningDialog.playlist-rows.length;
+                        clicked => { PlanningDialog.edit-mix-row(i, i + 1); } }
+                    Button { text: @tr("Remove"); accessible-label: @tr("Remove") + " · " + row;
+                        enabled: !PlanningDialog.playlist-storage-busy && PlanningDialog.playlist-rows.length > 1;
+                        clicked => { PlanningDialog.edit-mix-row(i, -1); } }
+                }
+                if root.playlist && PlanningDialog.playlist-opened : HorizontalLayout {
+                    x: parent.width - self.width - 7px; width: PlanningDialog.auto-active ? 231px : 141px; y: root.edit-mix ? parent.height - 35px : (parent.height - 28px) / 2; height: 28px; spacing: 5px;
+                    property <bool> can-load: parent.can-load-track;
+                    if PlanningDialog.auto-active : Button { text: @tr("Play next"); enabled: PlanningDialog.auto-ready && parent.can-load; clicked => { PlanningDialog.auto-action(4,i); } }
+                    Button { text: @tr("Load A"); accessible-label: @tr("Load A") + " · " + row;
+                        enabled: parent.can-load; clicked => { PlanningDialog.load-playlist-track(i, false); } }
+                    Button { text: @tr("Load B"); accessible-label: @tr("Load B") + " · " + row;
+                        enabled: parent.can-load; clicked => { PlanningDialog.load-playlist-track(i, true); } }
                 }
                 if root.bridges : FocusScope {
                     accessible-role: button; accessible-label: row;
@@ -147,8 +528,27 @@ export component PlanningPanel inherits Rectangle {
             if !PlanningDialog.bridge-route : Text { text: @tr("PFL needs separate headphones"); color: DjTheme.text-secondary; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
         }
+        if root.playlist && PlanningDialog.energy-levels.length > 0 : HorizontalLayout {
+            height: 24px; spacing: 6px;
+            Text { text: @tr("Energy by track"); color: DjTheme.text-secondary; vertical-alignment: center; }
+            HorizontalLayout {
+                horizontal-stretch: 1; spacing: 1px;
+                accessible-role: groupbox; accessible-label: @tr("Energy by track");
+                for level[i] in PlanningDialog.energy-levels : Rectangle {
+                    horizontal-stretch: 1;
+                    accessible-role: text; accessible-label: @tr("Track ") + (i + 1);
+                    accessible-description: level < 0 ? @tr("Unknown") : "" + round(1 + level * 9) + "/10";
+                    Rectangle {
+                        width: parent.width;
+                        height: level < 0 ? 1px : 3px + level * 21px;
+                        y: parent.height - self.height;
+                        background: level < 0 ? DjTheme.text-disabled : DjTheme.play-green;
+                    }
+                }
+            }
+        }
         Text {
-            text: root.bridges ? MessageText.display(PlanningDialog.bridge-status) : MessageText.display(PlanningDialog.status); color: DjTheme.text-secondary; wrap: word-wrap;
+            text: root.section == 3 ? MessageText.display(PlanningDialog.recommendation-status) : root.playlist ? (PlanningDialog.saved-description.en != "" ? MessageText.detail(PlanningDialog.saved-description) : MessageText.display(PlanningDialog.playlist-status)) : root.bridges ? MessageText.display(PlanningDialog.bridge-status) : MessageText.display(PlanningDialog.status); color: DjTheme.text-secondary; wrap: word-wrap;
             accessible-role: text; accessible-label: @tr("Set planning status"); accessible-description: self.text;
         }
     }

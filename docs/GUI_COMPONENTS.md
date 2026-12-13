@@ -15,7 +15,7 @@ The Modern A/B track headers and platters display embedded PNG/JPEG cover images
 The shared Library table has a persistent, movable/hideable Cover column; its
 thumbnail fits the unchanged 22px row with `image-fit: contain`, preserving the
 whole image and aspect ratio. Header Cover is not sortable. Files without usable
-artwork retain the empty/background fallback; unsupported C/D slots stay empty.
+artwork retain the empty/background fallback; C/D mixer strips show loaded track information and waveforms. C/D cover artwork remains unavailable.
 
 Artwork probing and decoding run on a separate bounded worker, outside track
 preparation and realtime callbacks. A shared RAM-only thumbnail cache serves

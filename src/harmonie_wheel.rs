@@ -29,11 +29,120 @@ pub struct CamelotKey {
     pub mode: KeyMode,
 }
 
+/// Four compatibility classes specified by FR-009.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HarmonicRating {
+    Perfect,
+    Good,
+    Fair,
+    Poor,
+}
+
+/// Directed mixing strategy, independent of the four analysis grades.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MixTransition {
+    /// Same, adjacent on one ring, or relative major/minor.
+    Perfect,
+    /// Raise the tonic by one semitone.
+    EnergyBoost,
+    /// Lower the tonic by one semitone.
+    EnergyDrop,
+    /// All other transitions require a deliberate change of harmony.
+    Dramatic,
+}
+
+impl MixTransition {
+    /// Sorting tier for easy, medium and hard transitions, respectively.
+    pub fn difficulty(self) -> u8 {
+        match self {
+            Self::Perfect => 0,
+            Self::EnergyBoost | Self::EnergyDrop => 1,
+            Self::Dramatic => 2,
+        }
+    }
+}
+
+/// Directed pitch interval and undirected distance on the Camelot wheel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyRelation {
+    /// FR-009 relationship class.
+    pub rating: HarmonicRating,
+    /// Number of steps along the shorter route around the 12-position wheel.
+    pub wheel_distance: u8,
+    /// Chromatic interval upwards from the first tonic to the second, modulo 12.
+    pub semitones_up: u8,
+}
+
+impl KeyRelation {
+    /// A Camelot neighbour or relative key stays easy even at a large pitch interval.
+    pub fn mix_transition(self) -> MixTransition {
+        if self.rating == HarmonicRating::Perfect {
+            return MixTransition::Perfect;
+        }
+        match self.semitones_up % 12 {
+            1 => MixTransition::EnergyBoost,
+            11 => MixTransition::EnergyDrop,
+            _ => MixTransition::Dramatic,
+        }
+    }
+
+    /// Chromatic interval downwards between the same tonics, modulo 12.
+    pub fn semitones_down(self) -> u8 {
+        (12 - self.semitones_up % 12) % 12
+    }
+}
+
 impl CamelotKey {
+    /// Index among the 12 minor and 12 major wheel positions.
+    pub fn wheel_index(self) -> Option<usize> {
+        (1..=12).contains(&self.number).then(|| {
+            usize::from(self.number - 1) + if self.mode == KeyMode::Major { 12 } else { 0 }
+        })
+    }
+
+    /// Same key, adjacent position in the same mode, or relative major/minor.
+    pub fn harmonic_mix_with(self, next: Self) -> bool {
+        self.relationship_to(next)
+            .is_some_and(|r| r.rating == HarmonicRating::Perfect)
+    }
+
+    /// Chromatic pitch class, with C = 0. 8B is C major; 8A is A minor.
+    pub fn tonic(self) -> Option<u8> {
+        (1..=12).contains(&self.number).then(|| {
+            let minor_offset = if self.mode == KeyMode::Minor { 3 } else { 0 };
+            ((i16::from(self.number) - 8) * 7 - minor_offset).rem_euclid(12) as u8
+        })
+    }
+
+    /// FR-009: wheel steps require the same mode; the chromatic tritone is Fair.
+    /// This follows the formal requirement where Story 3 instead describes a Poor tritone.
+    pub fn relationship_to(self, other: Self) -> Option<KeyRelation> {
+        let semitones_up = (other.tonic()? + 12 - self.tonic()?) % 12;
+        let delta = self.number.abs_diff(other.number);
+        let wheel_distance = delta.min(12 - delta);
+        let same_mode = self.mode == other.mode;
+        let rating = match (wheel_distance, same_mode) {
+            (0, _) | (1, true) => HarmonicRating::Perfect,
+            (2, true) => HarmonicRating::Good,
+            (3, true) => HarmonicRating::Fair,
+            _ if semitones_up == 6 => HarmonicRating::Fair,
+            _ => HarmonicRating::Poor,
+        };
+        Some(KeyRelation {
+            rating,
+            wheel_distance,
+            semitones_up,
+        })
+    }
+
     /// Parse a Camelot key string.
     pub fn parse(key: &str) -> Option<Self> {
         let (number, suffix) = key.split_at_checked(key.len().checked_sub(1)?)?;
-        if number.is_empty() || number.len() > 2 || number.starts_with('0') {
+        if number.is_empty()
+            || number.len() > 2
+            || number.starts_with('0')
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let num = number.parse::<u8>().ok()?;
@@ -49,6 +158,104 @@ impl CamelotKey {
         Some(Self { number: num, mode })
     }
 
+    /// Interpret a DJ-entered key in Camelot, Open Key or traditional notation.
+    /// Stored catalog values continue to use the strict Camelot parser.
+    pub fn parse_user_input(input: &str) -> Option<Self> {
+        let input = input.trim();
+        if input.len() > 64 {
+            return None;
+        }
+        if let Some(key) = Self::parse(&input.to_ascii_uppercase()) {
+            return Some(key);
+        }
+        let normalized = input
+            .to_ascii_lowercase()
+            .replace('♯', "#")
+            .replace('♭', "b");
+        if normalized.starts_with(|c: char| c.is_ascii_digit()) {
+            let (number, suffix) = normalized.split_at_checked(normalized.len().checked_sub(1)?)?;
+            let mode = match suffix {
+                "m" => KeyMode::Minor,
+                "d" => KeyMode::Major,
+                _ => return None,
+            };
+            if number.starts_with('0') || !number.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let number: u8 = number.parse().ok()?;
+            return (1..=12).contains(&number).then(|| Self {
+                number: (number + 6) % 12 + 1,
+                mode,
+            });
+        }
+
+        let suffixes = [
+            ("major", KeyMode::Major),
+            ("minor", KeyMode::Minor),
+            ("maj", KeyMode::Major),
+            ("min", KeyMode::Minor),
+            ("dur", KeyMode::Major),
+            ("moll", KeyMode::Minor),
+            (
+                "m",
+                if input.ends_with('M') {
+                    KeyMode::Major
+                } else {
+                    KeyMode::Minor
+                },
+            ),
+        ];
+        let (notes, mode) = suffixes
+            .iter()
+            .find_map(|(suffix, mode)| {
+                normalized
+                    .strip_suffix(*suffix)
+                    .map(|note| (note.trim_end().trim_end_matches('-').trim_end(), *mode))
+            })
+            .unwrap_or((&normalized, KeyMode::Major));
+        let pitch = |name: &str| -> Option<u8> {
+            let mut chars = name.trim().chars();
+            let natural: i8 = match chars.next()? {
+                'c' => 0,
+                'd' => 2,
+                'e' => 4,
+                'f' => 5,
+                'g' => 7,
+                'a' => 9,
+                'b' => 11,
+                _ => return None,
+            };
+            let alteration = match chars.as_str() {
+                "" => 0,
+                "#" => 1,
+                "b" => -1,
+                _ => return None,
+            };
+            Some((natural + alteration).rem_euclid(12) as u8)
+        };
+        let mut aliases = notes.split('/');
+        let tonic = pitch(aliases.next()?)?;
+        if !aliases.all(|alias| pitch(alias) == Some(tonic)) {
+            return None;
+        }
+        (1..=12)
+            .map(|number| Self { number, mode })
+            .find(|key| key.tonic() == Some(tonic))
+    }
+
+    /// Convert to Open Key notation, where C major is 1d and A minor is 1m.
+    pub fn to_open_key(self) -> Option<String> {
+        if !(1..=12).contains(&self.number) {
+            return None;
+        }
+        let number = (self.number + 4) % 12 + 1;
+        let mode = match self.mode {
+            KeyMode::Major => 'd',
+            KeyMode::Minor => 'm',
+        };
+        Some(format!("{number}{mode}"))
+    }
+
     /// Convert to standard notation (e.g., "C Major", "A Minor").
     pub fn to_standard(&self) -> String {
         let note = self.to_note();
@@ -57,6 +264,15 @@ impl CamelotKey {
             KeyMode::Minor => "Minor",
         };
         format!("{} {}", note, mode_str)
+    }
+
+    /// Single spelling per pitch class for the enhanced wheel and analyzer.
+    /// The input parser still accepts either enharmonic spelling.
+    pub fn display_tonic(self) -> &'static str {
+        const NOTES: [&str; 12] = [
+            "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+        ];
+        self.tonic().map_or("?", |pitch| NOTES[usize::from(pitch)])
     }
 
     /// Get the note name for this key.
@@ -453,6 +669,7 @@ mod tests {
 
     #[test]
     fn parse_camelot_key() {
+        assert_eq!(CamelotKey::parse("+1A"), None);
         assert_eq!(
             CamelotKey::parse("8A"),
             Some(CamelotKey {

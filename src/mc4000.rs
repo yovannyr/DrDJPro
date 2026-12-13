@@ -14,6 +14,8 @@ pub enum Command {
     HeadphoneCue(usize),
     SplitCue(bool),
     Sampler(usize, bool),
+    SamplerVelocity(usize, u8),
+    DeckPadVelocity(usize, usize, u8),
     SamplerLevel(u8),
     Monitor(usize, u8),
     Fader(usize, u8),
@@ -115,7 +117,10 @@ pub fn decode(bytes: &[u8]) -> Option<Command> {
         (0x90, 0..=1, 27, 1..=127) => Some(Command::HeadphoneCue(channel as usize)),
         (0xb0, 0..=1, 28, value) => Some(Command::Fader(channel as usize, value)),
         (0xb0, 15, 8, value) => Some(Command::Crossfader(value)),
-        (0x90, 15, note @ 33..=36, 1..=127) => Some(Command::Sampler(usize::from(note - 33), true)),
+        (0x90, 15, note @ 33..=36, velocity @ 1..=126) => {
+            Some(Command::SamplerVelocity(usize::from(note - 33), velocity))
+        }
+        (0x90, 15, note @ 33..=36, 127) => Some(Command::Sampler(usize::from(note - 33), true)),
         (0x90, 15, note @ 40..=43, 1..=127) => {
             Some(Command::Sampler(usize::from(note - 40), false))
         }
@@ -159,6 +164,11 @@ pub fn decode(bytes: &[u8]) -> Option<Command> {
         (0x90, 4..=5, note @ (50..=53 | 56..=57 | 63), 1..=127) => {
             Some(Command::Loop((channel - 4) as usize, note))
         }
+        (0x90, 4..=5, note @ 20..=23, velocity @ 1..=126) => Some(Command::DeckPadVelocity(
+            (channel - 4) as usize,
+            usize::from(note - 20),
+            velocity,
+        )),
         (status @ (0x90 | 0x80), 4..=5, note @ (20..=23 | 28..=31), value) => {
             let delete = note >= 28;
             Some(Command::HotCue(
@@ -421,7 +431,7 @@ pub struct Input {
     trace: Option<InputTrace>,
 }
 impl Input {
-    pub fn connect() -> Result<Option<Self>, String> {
+    pub fn connect(wake: crate::midi_wake::Wake) -> Result<Option<Self>, String> {
         let mut midi = midir::MidiInput::new("DrDJ MC4000").map_err(|e| e.to_string())?;
         midi.ignore(midir::Ignore::All);
         let ports = midi.ports();
@@ -515,6 +525,7 @@ impl Input {
                                 }
                             }
                         }
+                        wake.signal();
                     }
                 },
                 (),
@@ -885,6 +896,16 @@ pub fn apply(ui: &crate::AppWindow, command: Command) {
     match command {
         Command::Sampler(slot, play) => {
             ui.invoke_sampler_action(slot as i32, if play { 0 } else { 1 }, true)
+        }
+        Command::SamplerVelocity(slot, velocity) => {
+            ui.set_midi_pad_velocity(i32::from(velocity));
+            ui.invoke_sampler_action(slot as i32, 0, true);
+            ui.set_midi_pad_velocity(127);
+        }
+        Command::DeckPadVelocity(deck, slot, velocity) => {
+            ui.set_midi_pad_velocity(i32::from(velocity));
+            ui.invoke_controller_hot_cue(deck as i32, slot as i32, true, false);
+            ui.set_midi_pad_velocity(127);
         }
         Command::SamplerLevel(value) => {
             ui.set_sampler_gain(f32::from(value) * 100. / 127.);
@@ -1958,7 +1979,7 @@ mod tests {
     #[test]
     #[ignore = "requires attached MC4000"]
     fn attached_mc4000_input_opens_and_closes() {
-        let input = Input::connect().unwrap();
+        let input = Input::connect(Default::default()).unwrap();
         assert!(input.is_some(), "MC4000 input missing");
         drop(input);
     }

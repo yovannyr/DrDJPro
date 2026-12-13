@@ -53,6 +53,7 @@ pub mod live_streaming {
 }
 /// Contracts from the update implementation.
 pub mod update {
+    pub use crate::update::download::stage;
     pub use crate::update::{
         Config, Release, ReleaseChannel, UpdateCheckResult, UpdateChecker, UpdateNotification,
         UpdateTimer, APP_VERSION, DEFAULT_CHECK_INTERVAL, GITHUB_REPO, MIN_CHECK_GAP,

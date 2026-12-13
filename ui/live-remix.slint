@@ -1,0 +1,218 @@
+import {ComboBox,CheckBox,LineEdit,SpinBox,ListView} from "std-widgets.slint";
+import {DjButton} from "dj-button.slint";
+import {DjTheme} from "theme.slint";
+import {MessageText} from "message-text.slint";
+export struct RemixRow { id:int,label:string,chosen:bool,tint:color }
+export global RemixDialog {
+    in property <[RemixRow]> rows;
+    in property <[float]> boundaries;
+    in property <float> progress: -1;
+    in property <image> waveform;
+    in property <float> cursor:-1;
+    in property <int> playing;
+    in property <string> track;
+    in property <string> status;
+    in property <[string]> patterns;
+    in property <[string]> presets;
+    in property <bool> recording; in property <bool> busy;
+    in property <int> take-events; in property <string> take-length;
+    in-out property <int> deck; in-out property <int> mode; in-out property <int> interval;
+    in-out property <string> marker; in-out property <string> name; in-out property <string> description;
+    in-out property <int> pattern-index; in-out property <int> preset-index;
+    in-out property <int> pitch; in-out property <int> delay; in-out property <int> reverb;
+    in-out property <int> filter; in-out property <bool> reverse;
+    in-out property <bool> repeat;
+    in-out property <bool> looped;
+    in-out property <bool> bypass;
+    in-out property <int> gain: 100;
+    in-out property <int> wet: 100;
+    in-out property <int> tint;
+    in-out property <string> slice-label;
+    callback open-editor(); callback use-deck(int); callback action(int); callback select(int);
+    callback trigger(int);callback point(float);
+    pure callback drag(int)->data-transfer;pure callback accepts(data-transfer,int)->bool;
+    callback move(data-transfer,int)->bool;callback dismiss();
+}
+component ArrangementTimeline inherits Rectangle {
+    height: 18px;
+    background: DjTheme.panel-bg;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: @tr("Arrangement timeline");
+    for row[i] in RemixDialog.rows : Rectangle {
+        x: RemixDialog.boundaries[i] * root.width;
+        width: max(1px, (RemixDialog.boundaries[i + 1] - RemixDialog.boundaries[i]) * root.width - 1px);
+        height: root.height;
+        background: row.tint;
+        opacity: row.chosen || row.id == RemixDialog.playing ? 1 : 0.58;
+        if row.chosen : Rectangle { y: root.height - 3px; height: 3px; background: #ffffff; }
+    }
+    if RemixDialog.progress >= 0 : Rectangle {
+        width: 3px;
+        x: clamp(RemixDialog.progress, 0, 1) * (root.width - self.width);
+        background: #ffffff;
+        border-color: #111820;
+        border-width: 1px;
+    }
+}
+
+component EffectValue inherits VerticalLayout {
+    in property <string> caption;
+    in property <int> minimum;
+    in property <int> maximum: 100;
+    in-out property <int> amount;
+    horizontal-stretch: 1;
+    spacing: 2px;
+    Text {
+        text: root.caption;
+        color: DjTheme.text-primary;
+        font-size: 11px;
+        overflow: elide;
+        horizontal-alignment: center;
+    }
+    SpinBox {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        value <=> root.amount;
+        accessible-label: root.caption;
+        enabled: !RemixDialog.busy;
+    }
+}
+
+component SliceInspector inherits VerticalLayout {
+    width: 326px;
+    spacing: 5px;
+    private property <bool> show-effects: true;
+    private property <bool> editable: !RemixDialog.busy && !RemixDialog.recording;
+    HorizontalLayout {
+        spacing: 4px;
+        DjButton { text: @tr("Slice settings"); horizontal-stretch: 1; primary: !root.show-effects;
+            clicked => { root.show-effects = false; } }
+        DjButton { text: @tr("Effects"); horizontal-stretch: 1; primary: root.show-effects;
+            clicked => { root.show-effects = true; } }
+    }
+    if !root.show-effects : VerticalLayout {
+        spacing: 5px;
+        LineEdit { text <=> RemixDialog.slice-label; enabled: root.editable;
+            placeholder-text: @tr("Slice label"); accessible-label: @tr("Slice label"); }
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: @tr("Slice color"); color: DjTheme.text-primary; vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Default"), @tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Blue"), @tr("Purple"), @tr("Pink")];
+                current-index <=> RemixDialog.tint; enabled: root.editable;
+                accessible-label: @tr("Slice color");
+            }
+        }
+        CheckBox { text: @tr("Loop trigger"); checked <=> RemixDialog.looped; enabled: root.editable; }
+        DjButton { text: @tr("Apply"); enabled: root.editable; clicked => { RemixDialog.action(20); } }
+    }
+    if root.show-effects : VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            CheckBox { text: @tr("Reverse"); checked <=> RemixDialog.reverse; enabled: !RemixDialog.busy; }
+            CheckBox { text: @tr("Bypass effects"); checked <=> RemixDialog.bypass; enabled: !RemixDialog.busy; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            EffectValue { caption: @tr("Pitch (semitones)"); minimum: -12; maximum: 12; amount <=> RemixDialog.pitch; }
+            EffectValue { caption: @tr("Delay (%)"); amount <=> RemixDialog.delay; }
+            EffectValue { caption: @tr("Reverb (%)"); amount <=> RemixDialog.reverb; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            EffectValue { caption: @tr("Filter (%)"); amount <=> RemixDialog.filter; }
+            EffectValue { caption: @tr("Wet (%)"); amount <=> RemixDialog.wet; }
+            EffectValue { caption: @tr("Gain (%)"); maximum: 200; amount <=> RemixDialog.gain; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            DjButton { text: @tr("Reset effects"); enabled: !RemixDialog.busy; clicked => { RemixDialog.action(19); } }
+            DjButton { text: @tr("Apply effects to selection"); enabled: !RemixDialog.busy; primary: true; clicked => { RemixDialog.action(8); } }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+export component RemixPanel inherits Rectangle {
+    background:DjTheme.app-bg;accessible-role:groupbox;accessible-label:@tr("Live remix");
+    private property <bool> editable: !RemixDialog.recording && !RemixDialog.busy;
+    VerticalLayout {padding:8px;spacing:4px;
+        HorizontalLayout {spacing:4px;
+            Text {text:@tr("Live remix") + " · " + RemixDialog.track;color:DjTheme.text-primary;horizontal-stretch:1;overflow:elide;}
+            for title[i] in [@tr("Deck A"),@tr("Deck B")]:DjButton{text:title;primary:RemixDialog.deck==i;enabled:!RemixDialog.recording && !RemixDialog.busy;clicked=>{RemixDialog.use-deck(i);}}
+            DjButton{text:@tr("Close");clicked=>{RemixDialog.dismiss();}}
+        }
+        plot:=Rectangle {height:root.height < 670px ? 42px : 72px;background:DjTheme.panel-bg;
+            Image{source:RemixDialog.waveform;width:parent.width;height:parent.height;image-fit:fill;}
+            if RemixDialog.cursor>=0 : Rectangle{x:RemixDialog.cursor*(plot.width - 2px);width:2px;height:plot.height;background:#ffffff;}
+            TouchArea{enabled:RemixDialog.mode==3 && !RemixDialog.busy && !RemixDialog.recording;
+                clicked=>{RemixDialog.point(self.mouse-x/self.width);}}
+        }
+        ArrangementTimeline {}
+        HorizontalLayout {spacing:4px;
+            ComboBox{model:[@tr("Beats"),@tr("Bars"),@tr("Phrases"),@tr("Custom")];current-index<=>RemixDialog.mode;enabled:root.editable;accessible-label:@tr("Slice mode");}
+            if RemixDialog.mode!=3: ComboBox{model:RemixDialog.mode==2 ? [@tr("Fallback 16 bars"),@tr("Fallback 32 bars")] : ["4","8","16"]; current-index<=>RemixDialog.interval;enabled:root.editable;accessible-label:@tr("Slice interval");}
+            if RemixDialog.mode==3: LineEdit{text<=>RemixDialog.marker;enabled:root.editable;placeholder-text:@tr("Source frame");accessible-label:@tr("Source frame");}
+            DjButton{text:RemixDialog.mode==3 ? @tr("Add cut") : RemixDialog.mode==2 ? @tr("Slice phrases") : @tr("Slice on grid");enabled:!RemixDialog.recording && !RemixDialog.busy;clicked=>{RemixDialog.action(0);}}
+            CheckBox { text: @tr("Repeat arrangement"); checked <=> RemixDialog.repeat; enabled: root.editable; }
+            DjButton{text:@tr("Play arrangement");enabled:root.editable;clicked=>{RemixDialog.action(1);}}
+            DjButton{text:@tr("Stop");clicked=>{RemixDialog.action(2);}}
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            DjButton { text: @tr("Select all"); enabled: !RemixDialog.busy; clicked => { RemixDialog.action(21); } }
+            DjButton { text: @tr("Clear selection"); enabled: !RemixDialog.busy; clicked => { RemixDialog.action(22); } }
+            DjButton { text: "↑"; accessible-label: @tr("Move up"); enabled: root.editable; clicked => { RemixDialog.action(6); } }
+            DjButton { text: "↓"; accessible-label: @tr("Move down"); enabled: root.editable; clicked => { RemixDialog.action(7); } }
+            DjButton { text: @tr("Clone"); enabled: root.editable; clicked => { RemixDialog.action(3); } }
+            DjButton { text: @tr("Merge"); enabled: root.editable; clicked => { RemixDialog.action(4); } }
+            DjButton { text: @tr("Delete"); enabled: root.editable; clicked => { RemixDialog.action(5); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {spacing:6px;vertical-stretch:1;
+            ListView{horizontal-stretch:1;
+                for row in RemixDialog.rows : Rectangle {height:30px;background:row.chosen?DjTheme.selection-bg:DjTheme.panel-bg;
+                    HorizontalLayout{padding:1px;spacing:3px;
+                        Rectangle { width: 5px; background: row.tint; }
+                        DjButton{text:(row.id==RemixDialog.playing?"▶ ":"")+row.label;checkable:true;checked:row.chosen;horizontal-stretch:1;
+                            clicked=>{RemixDialog.select(row.id);}}
+                        dragbox:=Rectangle{width:26px;
+                            Text{text:"↕";color:DjTheme.text-secondary;horizontal-alignment:center;vertical-alignment:center;}
+                            DragArea{allow-move:true;data:RemixDialog.drag(row.id);}
+                        }
+                        DjButton{text:@tr("Trigger");clicked=>{RemixDialog.trigger(row.id);}}
+                    }
+                    DropArea{can-drop(event)=>{return RemixDialog.accepts(event.data,row.id)?DragAction.move:DragAction.none;}
+                        dropped(event)=>{return RemixDialog.move(event.data,row.id)?DragAction.move:DragAction.none;}
+                        if self.has-drag:Rectangle{height:2px;background:DjTheme.focus-border;}
+                    }
+                }
+            }
+            SliceInspector {}
+        }
+        HorizontalLayout{spacing:4px;
+            DjButton{text:RemixDialog.recording?@tr("Finish take"):@tr("Record triggers");primary:RemixDialog.recording;enabled:!RemixDialog.busy;clicked=>{RemixDialog.action(9);}}
+            DjButton{text:@tr("Play take");enabled:root.editable && RemixDialog.take-events>0;clicked=>{RemixDialog.action(10);}}
+            Text{text:@tr("{} actions",RemixDialog.take-events)+" · "+RemixDialog.take-length;color:DjTheme.text-secondary;vertical-alignment:center;}
+        }
+        HorizontalLayout{spacing:4px;
+            LineEdit{text<=>RemixDialog.name;enabled:root.editable;placeholder-text:@tr("Pattern or preset name");accessible-label:@tr("Pattern or preset name");}
+            LineEdit{text<=>RemixDialog.description;enabled:root.editable;placeholder-text:@tr("Preset description");accessible-label:@tr("Preset description");}
+        }
+        HorizontalLayout{spacing:4px;
+            DjButton{text:@tr("Save pattern");enabled:root.editable;clicked=>{RemixDialog.action(11);}}
+            ComboBox{model:RemixDialog.patterns;current-index<=>RemixDialog.pattern-index;enabled:root.editable;accessible-label:@tr("Saved patterns");}
+            DjButton{text:@tr("Load pattern");enabled:root.editable && RemixDialog.patterns.length > 0;clicked=>{RemixDialog.action(12);}}
+            DjButton{text:@tr("Export JSON");enabled:root.editable;clicked=>{RemixDialog.action(15);}}
+        }
+        HorizontalLayout{spacing:4px;
+            DjButton{text:@tr("Save preset");enabled:root.editable;clicked=>{RemixDialog.action(13);}}
+            ComboBox{model:RemixDialog.presets;current-index<=>RemixDialog.preset-index;enabled:root.editable;accessible-label:@tr("Saved presets");}
+            DjButton{text:@tr("Load preset");enabled:root.editable && RemixDialog.presets.length > 0;clicked=>{RemixDialog.action(14);}}
+            DjButton{text:@tr("Import JSON");enabled:root.editable;clicked=>{RemixDialog.action(16);}}
+        }
+        Text{text:MessageText.display(RemixDialog.status);color:DjTheme.text-secondary;wrap:word-wrap;}
+    }
+}

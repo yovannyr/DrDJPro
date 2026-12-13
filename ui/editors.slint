@@ -1,3 +1,4 @@
+import { MixerScale } from "mixer-scale.slint";
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
 import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
@@ -27,15 +28,15 @@ export component EqStrip inherits Rectangle {
             }
             VerticalLayout {
                 Text { text: @tr("LOW ") + round(root.low * 10) / 10 + @tr(" dB"); color: DjTheme.text-secondary; font-size: 10px; }
-                Slider { minimum: -24; maximum: 12; value <=> root.low; accessible-label: @tr("Deck ") + root.deck + @tr(" low EQ dB"); changed => { root.changed(); } }
+                Slider { minimum: 0; maximum: 1; value: MixerScale.position(root.low); accessible-label: @tr("Deck ") + root.deck + @tr(" low EQ dB"); changed => { root.low=MixerScale.bass-mid-high(self.value); root.changed(); } }
             }
             VerticalLayout {
                 Text { text: @tr("MID ") + round(root.mid * 10) / 10 + @tr(" dB"); color: DjTheme.text-secondary; font-size: 10px; }
-                Slider { minimum: -24; maximum: 12; value <=> root.mid; accessible-label: @tr("Deck ") + root.deck + @tr(" mid EQ dB"); changed => { root.changed(); } }
+                Slider { minimum: 0; maximum: 1; value: MixerScale.position(root.mid); accessible-label: @tr("Deck ") + root.deck + @tr(" mid EQ dB"); changed => { root.mid=MixerScale.bass-mid-high(self.value); root.changed(); } }
             }
             VerticalLayout {
                 Text { text: @tr("HIGH ") + round(root.high * 10) / 10 + @tr(" dB"); color: DjTheme.text-secondary; font-size: 10px; }
-                Slider { minimum: -24; maximum: 12; value <=> root.high; accessible-label: @tr("Deck ") + root.deck + @tr(" high EQ dB"); changed => { root.changed(); } }
+                Slider { minimum: 0; maximum: 1; value: MixerScale.position(root.high); accessible-label: @tr("Deck ") + root.deck + @tr(" high EQ dB"); changed => { root.high=MixerScale.bass-mid-high(self.value); root.changed(); } }
             }
             VerticalLayout {
                 Text { text: root.filter == 0 ? @tr("FILTER OFF") : (root.filter < 0 ? @tr("LP ") : @tr("HP ")) + round(abs(root.filter)*100) + "%"; color: DjTheme.text-secondary; font-size: 10px; }

@@ -1,0 +1,35 @@
+export struct WaveformReading {
+    time: string,
+    rms: int,
+    peak: int,
+}
+
+export global WaveformHover {
+    pure callback read(int, float) -> WaveformReading;
+}
+
+// Only instantiated while hovering. A new model or scrolling viewport also
+// refreshes the reading when the pointer itself is stationary.
+export component WaveformTooltip inherits Rectangle {
+    in property <int> deck-index;
+    in property <[float]> bins;
+    in property <length> cursor-x;
+    in property <float> range-start: 0;
+    in property <float> range-end: 100;
+    x: 0; y: 0;
+    private property <float> fraction: clamp(cursor-x / max(1px, self.width), 0, 1);
+    private property <WaveformReading> reading: WaveformHover.read(deck-index,
+        bins.length == 0 ? -1 : (range-start + fraction * (range-end - range-start)) / 100);
+    visible: reading.time != "";
+    Rectangle {
+        x: clamp(root.cursor-x + 8px, 0px, max(0px, parent.width - self.width));
+        y: max(0px, parent.height - self.height - 2px);
+        width: min(parent.width, 212px); height: min(parent.height, 19px);
+        background: #101319f0; border-radius: 3px;
+        Text {
+            text: root.reading.time + " · RMS " + root.reading.rms + "% · " + @tr("Peak") + " " + root.reading.peak + "%";
+            color: white; font-size: 11px; vertical-alignment: center;
+            horizontal-alignment: center; overflow: elide;
+        }
+    }
+}

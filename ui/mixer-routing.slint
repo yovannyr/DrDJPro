@@ -1,0 +1,25 @@
+import { CheckBox, ComboBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+
+export component MixerRouting inherits HorizontalLayout {
+    in property <string> deck;
+    in-out property <int> assignment;
+    in-out property <bool> muted;
+    in-out property <bool> solo;
+    in property <bool> audible;
+    callback edited();
+    callback reset-channel();
+    callback save();
+    spacing: 4px;
+    Text { text: root.deck; color: root.audible ? #7ae3a3 : DjTheme.text-secondary; accessible-description: root.audible ? @tr("Channel active") : @tr("Channel inactive"); vertical-alignment: center; }
+    ComboBox {
+        accessible-label: root.deck + " " + @tr("Crossfader assignment");
+        model: [@tr("Left"), @tr("Center"), @tr("Right")];
+        current-index <=> root.assignment; selected(_) => { root.edited(); }
+    }
+    CheckBox { text: @tr("Mute"); accessible-label: root.deck+" "+self.text; checked <=> root.muted; toggled => {root.edited();} }
+    Button {text:@tr("Save gain");accessible-label:root.deck+" "+@tr("Save gain");clicked=>{root.save();}}
+    Button { text:@tr("Reset"); accessible-label:root.deck+" "+@tr("Reset channel");clicked=>{root.reset-channel();} }
+    CheckBox { text: @tr("Solo"); accessible-label: root.deck+" "+self.text; checked <=> root.solo; toggled => {root.edited();} }
+}

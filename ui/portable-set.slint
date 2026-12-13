@@ -74,6 +74,7 @@ export component PackagePanel inherits Rectangle {
             Button {text:@tr("Cancel operation");enabled:PackageDialog.busy;clicked=>{PackageDialog.action(13);}}
         }
         if PackageDialog.imported:Button {text:@tr("Apply this entry’s cue slots to the library track");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(14);}}
+        if PackageDialog.imported:Button {text:@tr("Import this entry’s beatgrid");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(18);}}
         Text {text:MessageText.display(PackageDialog.status); color:DjTheme.text-primary; wrap:word-wrap;}
     }
 }

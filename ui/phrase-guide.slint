@@ -1,0 +1,106 @@
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText, LocalizedDetail } from "message-text.slint";
+import {ComboBox,CheckBox,SpinBox,ListView} from "std-widgets.slint";
+export struct PhraseRegion {start:float,end:float,label:string,bar:int}
+export struct PhraseBar {location:float,number:int}
+export global PhraseGuide {
+    in property <bool> ready;
+    in property <bool> can-apply;
+    in property <bool> pending;
+    in property <bool> following;
+    in property <bool> energy-gap;
+    in property <string> left-summary;
+    in property <string> right-summary;
+    in property <string> action-status;
+    in property <string> route;
+    in property <LocalizedDetail> metrics;
+    in property <[LocalizedDetail]> suggestions;
+    in-out property <int> direction;
+    in-out property <int> mode:3;
+    in-out property <bool> key-enabled:true;
+    in-out property <bool> phrase-enabled:true;
+    in-out property <bool> energy-enabled:true;
+    in-out property <int> global-tolerance:50;
+    in-out property <int> key-tolerance:50;
+    in-out property <int> phrase-tolerance:50;
+    in-out property <int> energy-tolerance:30;
+    callback apply-best();
+    callback stop-following();
+    callback cancel-pending();
+    callback open-guide(); callback dismiss();
+    in property <image> left-image; in property <image> right-image;
+    in property <[PhraseRegion]> left-regions; in property <[PhraseRegion]> right-regions;
+    in property <[PhraseBar]> left-bars; in property <[PhraseBar]> right-bars;
+    in property <float> left-playhead; in property <float> right-playhead;
+    in property <LocalizedDetail> left-live; in property <LocalizedDetail> right-live;
+    in property <string> left-status; in property <string> right-status;
+}
+component PhraseDeckView inherits VerticalLayout {
+    in property <string> deck;
+    in property <string> summary;
+    in property <image> waveform;
+    in property <[PhraseRegion]> regions;
+    in property <[PhraseBar]> bars;
+    in property <float> playhead;
+    in property <LocalizedDetail> live;
+    in property <string> status;
+    Text {text:root.deck + " · " + (root.status == "" ? MessageText.detail(root.live) : MessageText.display(root.status));color:DjTheme.text-primary;wrap:word-wrap;}
+    canvas := Rectangle {
+        height:100px; background:DjTheme.panel-dark; clip:true;
+        Image {source:root.waveform;image-fit:fill;}
+        for region in root.regions : Text {
+            x:region.start * canvas.width + 2px; width:max(0px,(region.end - region.start)*canvas.width - 4px); y:2px;
+            visible:self.width>36px; text:MessageText.display(region.label)+" · "+region.bar;
+            overflow:elide;color:#ffffff;font-size:11px;
+        }
+        for mark in root.bars : Text { x:mark.location*canvas.width + 2px;y:80px;text:""+mark.number;color:#ffffff;font-size:10px;}
+        if root.summary != "" : Rectangle { x:root.playhead*(canvas.width - 2px);width:2px;background:#ffffff;}
+        if root.summary != "" : Text { x:4px; y:16px; text:root.summary; color:#ffffff; font-size:11px; }
+    }
+}
+export component PhraseGuidePanel inherits Rectangle {
+    background:DjTheme.app-bg;
+    VerticalLayout {
+        padding:10px;spacing:7px;
+        HorizontalLayout {
+            Text {text:@tr("Phrase guide");color:DjTheme.text-primary;font-weight:700;horizontal-stretch:1;}
+            Text {text:"╱╲ " + @tr("Energy by bar");color:#ffd04d;vertical-alignment:center;}
+            Button {text:@tr("Close");clicked=>{PhraseGuide.dismiss();}}
+        }
+        PhraseDeckView {deck:@tr("Deck A");summary:PhraseGuide.left-summary;waveform:PhraseGuide.left-image;regions:PhraseGuide.left-regions;bars:PhraseGuide.left-bars;playhead:PhraseGuide.left-playhead;live:PhraseGuide.left-live;status:PhraseGuide.left-status;}
+        PhraseDeckView {deck:@tr("Deck B");summary:PhraseGuide.right-summary;waveform:PhraseGuide.right-image;regions:PhraseGuide.right-regions;bars:PhraseGuide.right-bars;playhead:PhraseGuide.right-playhead;live:PhraseGuide.right-live;status:PhraseGuide.right-status;}
+        HorizontalLayout {
+            spacing:5px;
+            ComboBox {model:["A → B","B → A"];enabled:PhraseGuide.ready && !PhraseGuide.pending;current-index <=> PhraseGuide.direction;accessible-label:@tr("Sync direction");}
+            ComboBox {model:[@tr("Beat sync"),@tr("Bar sync"),@tr("Phrase sync"),@tr("Smart sync")];enabled:PhraseGuide.ready;current-index <=> PhraseGuide.mode;accessible-label:@tr("Sync mode");}
+            CheckBox {text:@tr("Key");enabled:PhraseGuide.ready;checked <=> PhraseGuide.key-enabled;}
+            CheckBox {text:@tr("Phrase");enabled:PhraseGuide.ready;checked <=> PhraseGuide.phrase-enabled;}
+            CheckBox {text:@tr("Energy");enabled:PhraseGuide.ready;checked <=> PhraseGuide.energy-enabled;}
+        }
+        HorizontalLayout {
+            spacing:4px;
+            Text {text:@tr("Tolerance (%)");color:DjTheme.text-secondary;vertical-alignment:center;}
+            Text {text:@tr("Global");color:DjTheme.text-primary;vertical-alignment:center;}
+            SpinBox {width:65px;minimum:0;maximum:100;enabled:PhraseGuide.ready;value <=> PhraseGuide.global-tolerance;accessible-label:@tr("Global tolerance");}
+            Text {text:@tr("Key");color:DjTheme.text-primary;vertical-alignment:center;}
+            SpinBox {width:65px;minimum:0;maximum:100;enabled:PhraseGuide.ready;value <=> PhraseGuide.key-tolerance;accessible-label:@tr("Key tolerance");}
+            Text {text:@tr("Phrase");color:DjTheme.text-primary;vertical-alignment:center;}
+            SpinBox {width:65px;minimum:0;maximum:100;enabled:PhraseGuide.ready;value <=> PhraseGuide.phrase-tolerance;accessible-label:@tr("Phrase tolerance");}
+            Text {text:@tr("Energy");color:DjTheme.text-primary;vertical-alignment:center;}
+            SpinBox {width:65px;minimum:0;maximum:100;enabled:PhraseGuide.ready;value <=> PhraseGuide.energy-tolerance;accessible-label:@tr("Energy tolerance");}
+        }
+        Text {text:MessageText.detail(PhraseGuide.metrics);color:DjTheme.text-secondary;wrap:word-wrap;}
+        if PhraseGuide.energy-gap : Text {text:@tr("Large energy gaps filtered out");color:#ffd04d;wrap:word-wrap;}
+        ListView {vertical-stretch:1;min-height:44px;
+            for suggestion in PhraseGuide.suggestions : Text {text:MessageText.detail(suggestion);color:DjTheme.text-primary;wrap:word-wrap;}
+        }
+        HorizontalLayout {
+            spacing:5px;
+            if !PhraseGuide.following : Button {text:@tr("Apply best sync")+" · "+MessageText.display(PhraseGuide.route);enabled:PhraseGuide.can-apply;clicked=>{PhraseGuide.apply-best();}}
+            if PhraseGuide.following : Button {text:@tr("Stop sync");clicked=>{PhraseGuide.stop-following();}}
+            if PhraseGuide.pending : Button {text:@tr("Cancel");clicked=>{PhraseGuide.cancel-pending();}}
+            Text {text:MessageText.display(PhraseGuide.action-status);color:DjTheme.text-secondary;wrap:word-wrap;horizontal-stretch:1;}
+        }
+    }
+}

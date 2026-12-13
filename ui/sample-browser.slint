@@ -1,18 +1,31 @@
 import { MessageText } from "message-text.slint";
-import { ListView } from "std-widgets.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
-import { DjTheme } from "theme.slint";
+import { DjTheme, SampleBrowserRow } from "theme.slint";
 import { LibraryButton } from "controls.slint";
 
 export component SampleBrowserPanel inherits Rectangle {
     in property <int> slot;
-    in property <[string]> files;
+    in property <[SampleBrowserRow]> files;
     in property <int> selected-index: -1;
     in property <string> status;
     in property <bool> headphones;
     in property <bool> choosing-folder;
     in property <bool> can-assign;
     in property <int> cached-bytes;
+    in-out property <string> query;
+    in-out property <string> category;
+    in-out property <string> override-category;
+    in property <bool> catalog-ready;
+    in property <int> collection;
+    in property <string> selected-path;
+    private property <bool> has-selection: root.selected-index >= 0 && root.selected-index < root.files.length;
+    private property <bool> can-edit: root.catalog-ready && !root.choosing-folder && root.has-selection;
+    private property <bool> favorite: root.has-selection ? root.files[root.selected-index].favorite : false;
+    callback show-collection(int);
+    callback toggle-favorite();
+    callback save-category(string);
+    callback filter-files(string);
     callback choose-folder();
     callback select-file(int);
     callback assign();
@@ -38,15 +51,63 @@ export component SampleBrowserPanel inherits Rectangle {
             text: @tr("Choose a separate headphone output to preview. You can still assign a sample.");
             color: DjTheme.text-secondary; wrap: word-wrap;
         }
+        HorizontalLayout {
+            spacing: 5px;
+            LibraryButton { text: @tr("Folder"); active: root.collection == 0; enabled: !root.choosing-folder; clicked => { root.show-collection(0); } }
+            LibraryButton { text: @tr("Favorites"); active: root.collection == 1; enabled: !root.choosing-folder && root.catalog-ready; clicked => { root.show-collection(1); } }
+            LibraryButton { text: @tr("Recently used"); active: root.collection == 2; enabled: !root.choosing-folder && root.catalog-ready; clicked => { root.show-collection(2); } }
+            LibraryButton { text: @tr("Assigned pads"); active: root.collection == 3; enabled: !root.choosing-folder; clicked => { root.show-collection(3); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+        LineEdit {
+            text <=> root.query; placeholder-text: @tr("Search sample names");
+            accessible-label: @tr("Search sample names"); enabled: !root.choosing-folder;
+            init => { self.focus(); }
+            edited => { root.filter-files(self.text); }
+        }
+        LineEdit {
+            text <=> root.category; placeholder-text: @tr("Filter by category or genre");
+            accessible-label: @tr("Filter by category or genre"); enabled: !root.choosing-folder;
+            edited => { root.category = self.text; root.filter-files(root.query); }
+        }
+        }
+        if (root.query != "" || root.category != "") && root.files.length == 0 : Text {
+            text: @tr("No matching samples"); color: DjTheme.text-secondary;
+        }
         list := ListView {
             vertical-stretch: 1;
             for file[index] in root.files : LibraryButton {
                 width: list.visible-width; min-width: 0px; clip: true;
-                text: file; accessible-label: @tr("Select sample ") + file;
+                text: (file.favorite ? "★  " : "") + file.name + "   ·   " + (file.pending ? @tr("Reading tags…") :
+                    (file.duration == "" ? @tr("Duration unknown") : file.duration)
+                    + (file.file-size == "" ? "" : "   ·   " + file.file-size)
+                    + "   ·   " + (file.category == "" ? @tr("Category unknown") :
+                      (file.from-genre ? @tr("Genre") : @tr("Category")) + " · " + file.category));
+                accessible-label: @tr("Select sample ") + file.name; accessible-description: self.text;
                 active: index == root.selected-index; accessible-checkable: true; accessible-checked: self.active;
                 enabled: !root.choosing-folder;
                 clicked => { root.select-file(index); }
             }
+        }
+        Text {
+            text: root.has-selection ? root.selected-path : "";
+            color: DjTheme.text-secondary; font-size: 11px; overflow: elide;
+            accessible-role: text; accessible-label: self.text;
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            Button {
+                text: root.favorite ? @tr("Remove favorite") : @tr("Add favorite");
+                enabled: root.can-edit; clicked => { root.toggle-favorite(); }
+            }
+            LineEdit {
+                text <=> root.override-category; placeholder-text: @tr("Custom category");
+                accessible-label: @tr("Custom category"); enabled: root.can-edit;
+                accepted => { root.save-category(self.text); }
+            }
+            Button { text: @tr("Save category"); enabled: root.can-edit; clicked => { root.save-category(root.override-category); } }
+            Button { text: @tr("Automatic"); enabled: root.can-edit; clicked => { root.save-category(""); } }
         }
         HorizontalLayout {
             spacing: 5px;

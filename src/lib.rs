@@ -1,6 +1,47 @@
 //! Shared production UI contract for the desktop executable and integration tests.
 //! Startup, controllers and audio composition remain in the executable.
 slint::include_modules!();
+
+impl KeyRelationView {
+    /// Construct the class and directed intervals shared by the live decks and set planning.
+    pub fn between_keys(
+        a: Option<crate::analysis::keys::CamelotKey>,
+        b: Option<crate::analysis::keys::CamelotKey>,
+    ) -> crate::KeyRelationView {
+        use crate::analysis::keys::{HarmonicRating, KeyMode, MixTransition};
+        let Some((source, target)) = a.zip(b) else {
+            return Default::default();
+        };
+        let Some(relation) = source.relationship_to(target) else {
+            return Default::default();
+        };
+        crate::KeyRelationView {
+            strategy: match relation.mix_transition() {
+                MixTransition::Perfect => crate::MixStrategy::Perfect,
+                MixTransition::EnergyBoost => crate::MixStrategy::Boost,
+                MixTransition::EnergyDrop => crate::MixStrategy::Drop,
+                MixTransition::Dramatic => crate::MixStrategy::Dramatic,
+            },
+            rating: match relation.rating {
+                HarmonicRating::Perfect => crate::KeyRating::Perfect,
+                HarmonicRating::Good => crate::KeyRating::Good,
+                HarmonicRating::Fair => crate::KeyRating::Fair,
+                HarmonicRating::Poor => crate::KeyRating::Poor,
+            },
+            up: i32::from(relation.semitones_up),
+            down: i32::from(relation.semitones_down()),
+            relative: source.number == target.number && source.mode != target.mode,
+            mode_change: if source.mode == target.mode {
+                0
+            } else if target.mode == KeyMode::Major {
+                1
+            } else {
+                -1
+            },
+        }
+    }
+}
+
 mod ai_oauth;
 pub mod ai_registry;
 pub mod ai_router;
@@ -47,8 +88,8 @@ pub mod analysis {
     /// Camelot keys, compatibility and user corrections shared by analysis clients.
     pub mod keys {
         pub use crate::harmonie_wheel::{
-            CamelotKey, HarmonieWheel, KeyAnalysis, KeyCompatibility, KeyCompatibilityResult,
-            KeyMode,
+            CamelotKey, HarmonicRating, HarmonieWheel, KeyAnalysis, KeyCompatibility,
+            KeyCompatibilityResult, KeyMode, KeyRelation, MixTransition,
         };
     }
     /// Per-track confidence, analysis history and manual override ownership.
@@ -91,6 +132,7 @@ pub mod audio_contracts {
 mod test_alloc;
 
 mod automix;
+pub use automix::{compare_catalog_pair, PairComparison, PairFeatures};
 
 mod automix_override;
 

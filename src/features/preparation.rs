@@ -18,10 +18,11 @@ pub mod playlist_manager {
 /// Contracts from the smart_playlist implementation.
 pub mod smart_playlist {
     pub use crate::smart_playlist::{
-        BpmMode, DeletedPlaylist, EnergyFlowPattern, EnergyLevel, KeyCompatibility, KeyMode,
-        MockTrack, PlaylistAnalysis, PlaylistCriteria, PlaylistType, PlaylistViewMode,
-        SmartPlaylist, SmartPlaylistEngine, TrackScore, TransitionPrediction,
-        TransitionQualitySummary,
+        genre_quotas, mood_labels, mood_signature, BpmMode, BpmProfile, DeletedPlaylist,
+        EnergyFlowPattern, EnergyLevel, EnergyProfile, KeyCompatibility, KeyMode, MockTrack,
+        PlaylistAnalysis, PlaylistCandidate, PlaylistCriteria, PlaylistType, PlaylistViewMode,
+        RequestedEnergyFlow, SmartPlaylist, SmartPlaylistEngine, TrackScore, TransitionPrediction,
+        TransitionQualitySummary, TransitionTrack,
     };
 }
 /// Contracts from the beat_grid_engine implementation.

@@ -1,0 +1,83 @@
+import { DjButton as Button } from "dj-button.slint";
+import { ComboBox, CheckBox } from "std-widgets.slint";
+import { BeatMonitor } from "beat-monitor.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+import { TrackTap } from "track-tap.slint";
+
+export global TempoSync {
+    callback open-monitor(); callback dismiss(); callback toggle(); callback tap(int);
+    callback choose-master(int);
+    in-out property <int> master: 2;
+    in property <int> resolved-master: -1;
+    in-out property <int> sync-mode;
+    in-out property <bool> snap-play;
+    in-out property <bool> snap-loops;
+    in-out property <bool> snap-jumps;
+    in property <bool> quantize;
+    in property <bool> preparing;
+    in property <int> queued: -1;
+    in property <bool> engaged;
+    in property <bool> can-toggle;
+    in property <bool> has-phase;
+    in property <float> phase;
+    in property <string> phase-value;
+    in property <string> delta;
+    in property <string> left-beat;
+    in property <string> right-beat;
+    in property <string> status;
+    in property <string> unavailable;
+}
+
+export component TempoSyncPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    VerticalLayout {
+        padding: 14px; spacing: 8px;
+        HorizontalLayout {
+            Text { text: @tr("Deck synchronization"); color: DjTheme.text-primary; horizontal-stretch: 1; }
+            Button { text: @tr("Close"); clicked => { TempoSync.dismiss(); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: @tr("Tempo master"); color: DjTheme.text-primary; vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Deck A"), @tr("Deck B"), @tr("Auto")];
+                current-index <=> TempoSync.master;
+                accessible-label: @tr("Tempo master"); enabled: !TempoSync.preparing;
+                selected(_) => { TempoSync.choose-master(self.current-index); }
+            }
+            Text { text: TempoSync.resolved-master < 0 ? "—" : TempoSync.resolved-master == 0 ? "MASTER A" : "MASTER B";
+                color: #f7bd61; vertical-alignment: center; }
+            Button { text: TempoSync.engaged ? @tr("Stop sync") : @tr("Sync follower");
+                enabled: TempoSync.can-toggle; clicked => { TempoSync.toggle(); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: @tr("Sync mode"); color: DjTheme.text-primary; vertical-alignment: center; }
+            ComboBox { model: [@tr("BPM and phase"), @tr("BPM only")]; current-index <=> TempoSync.sync-mode;
+                enabled: !TempoSync.engaged; accessible-label: @tr("Sync mode"); }
+        }
+        Text { text: @tr("Bar / beat") + "    A  " + TempoSync.left-beat + "     B  " + TempoSync.right-beat; color: DjTheme.text-primary; }
+        HorizontalLayout { spacing: 6px;
+            Text { text: @tr("Track tap tempo"); color: DjTheme.text-secondary; vertical-alignment: center; }
+            Button { text: @tr("Deck A"); clicked => { TrackTap.open-track(0); } }
+            Button { text: @tr("Deck B"); clicked => { TrackTap.open-track(1); } }
+        }
+        Text { text: @tr("Follower − master (BPM)") + "    " + TempoSync.delta; color: DjTheme.text-primary; }
+        Text { text: @tr("Beat phase error") + "    " + BeatMonitor.phase-text + "     ·     " + @tr("Drift") + "   " + BeatMonitor.drift-text + " ms/min"; color: DjTheme.text-primary; }
+        Rectangle {
+            height: 14px; background: DjTheme.panel-dark;
+            Rectangle { x: (parent.width - self.width) / 2; width: 1px; background: DjTheme.text-secondary; }
+            if BeatMonitor.has-phase : Rectangle { x: (0.5 + BeatMonitor.phase) * (parent.width - self.width);
+                width: 4px; background: BeatMonitor.aligned ? #5ce4ac : #f7bd61; }
+        }
+        Text { text: @tr("Global Quantize"); color: DjTheme.text-primary; }
+        HorizontalLayout {
+            spacing: 8px;
+            CheckBox { text: @tr("Play on next beat"); checked <=> TempoSync.snap-play; enabled: TempoSync.quantize; }
+            CheckBox { text: @tr("Snap manual loops"); checked <=> TempoSync.snap-loops; enabled: TempoSync.quantize; }
+            CheckBox { text: @tr("Snap beat jumps"); checked <=> TempoSync.snap-jumps; enabled: TempoSync.quantize; }
+        }
+        Text { text: MessageText.display(TempoSync.status == "" ? TempoSync.unavailable : TempoSync.status); color: DjTheme.text-secondary; wrap: word-wrap; }
+    }
+}

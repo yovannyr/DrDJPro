@@ -1,0 +1,334 @@
+import { ComboBox, CheckBox, LineEdit, SpinBox, ScrollView } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+
+import { BroadcastHistoryPanel } from "broadcast-history.slint";
+
+export struct BroadcastLayer {
+    left-pct: int, top-pct: int, scale: int, alpha: int, shown: bool,
+}
+export struct BroadcastLine {
+    author: string, message: string, tint: color,
+}
+
+export global BroadcastDialog {
+    in-out property <int> platform;
+    in-out property <int> preset: 1;
+    in-out property <string> server;
+    in-out property <string> title;
+    in-out property <string> description;
+    in-out property <string> category;
+    in-out property <string> tags;
+    in-out property <string> social;
+    in-out property <string> logo;
+    in-out property <[BroadcastLayer]> layers;
+    in-out property <int> selected-layer;
+    in-out property <int> alpha-pct: 100;
+    in-out property <bool> shown: true;
+    in-out property <bool> previewing;
+    in property <image> logo-image;
+    in property <string> loaded-logo;
+    in property <string> now-playing;
+    in property <string> last-line;
+    in property <string> viewer-text;
+    in property <string> audience;
+    in property <string> phase;
+    in property <string> health;
+    in property <int> quality: -1;
+    callback select-layer(int);
+    callback adjust(int,int,int,int,int,bool);
+    callback commit-layers();
+    callback choose-logo(bool);
+    pure callback links(string) -> [string];
+    callback open-link(string);
+    callback include-links();
+    in-out property <int> left-pct: 4;
+    in-out property <int> top-pct: 78;
+    in-out property <int> font-pct: 4;
+    in property <bool> busy;
+    in property <bool> active;
+    in property <bool> sending;
+    in property <bool> paused;
+    in property <bool> rehearsal;
+    in property <bool> linked;
+    in property <string> status;
+    in property <string> metrics;
+    in property <[BroadcastLine]> messages;
+    in property <[float]> rates;
+    callback open-editor();
+    callback dismiss();
+    callback action(int,string,string,string,string);
+}
+component Caption inherits Text {
+    color: DjTheme.text-primary;
+    vertical-alignment: center;
+    overflow: elide;
+}
+// An overlay has one origin in frame coordinates, regardless of the selected output preset.
+component PreviewLayer inherits Rectangle {
+    in property <BroadcastLayer> layer;
+    in property <int> index;
+    in property <string> caption;
+    in property <bool> editable;
+    in property <length> frame-w;
+    in property <length> frame-h;
+    private property <bool> has-logo: root.index == 1 && BroadcastDialog.logo != ""
+        && BroadcastDialog.loaded-logo == BroadcastDialog.logo;
+    private property <float> aspect: max(1, BroadcastDialog.logo-image.width) / max(1, BroadcastDialog.logo-image.height);
+    private property <bool> selected: BroadcastDialog.selected-layer == root.index;
+    visible: root.layer.shown;
+    width: root.has-logo ? min(root.frame-w * root.layer.scale * 3 / 100, root.frame-h * 0.5 * root.aspect)
+                         : min(root.frame-w, max(16px, label.preferred-width + 4px));
+    height: root.has-logo ? self.width / root.aspect : max(12px, root.frame-h * root.layer.scale / 100 + 4px);
+    x: max(0px, min(root.frame-w - self.width, root.frame-w * root.layer.left-pct / 100));
+    y: max(0px, min(root.frame-h - self.height, root.frame-h * root.layer.top-pct / 100));
+    Rectangle {
+        opacity: root.layer.alpha / 100;
+        background: root.has-logo ? transparent : #00000090;
+        Image { visible: root.has-logo; source: BroadcastDialog.logo-image; image-fit: contain; }
+        label := Text {
+            visible: !root.has-logo;
+            text: root.caption;
+            color: #ffffff;
+            font-size: max(5px, root.frame-h * root.layer.scale / 100);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        border-width: root.selected && root.editable ? 1px : 0px;
+        border-color: #62d6e7;
+    }
+    drag := TouchArea {
+        enabled: root.editable;
+        mouse-cursor: move;
+        property <bool> dragged;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                self.dragged = false;
+                BroadcastDialog.select-layer(root.index);
+            }
+            if event.kind == PointerEventKind.up && self.dragged {
+                self.dragged = false;
+                BroadcastDialog.commit-layers();
+            }
+        }
+        moved => {
+            if self.pressed {
+                self.dragged = true;
+                BroadcastDialog.adjust(root.index,
+                    round(100 * clamp(root.x + self.mouse-x - self.pressed-x, 0px, max(0px, root.frame-w - root.width)) / max(1px, root.frame-w)),
+                    round(100 * clamp(root.y + self.mouse-y - self.pressed-y, 0px, max(0px, root.frame-h - root.height)) / max(1px, root.frame-h)),
+                    root.layer.scale, root.layer.alpha, root.layer.shown);
+            }
+        }
+    }
+}
+
+component OverlayEditor inherits Rectangle {
+    private property <bool> editable: !BroadcastDialog.busy && !BroadcastDialog.active;
+    private property <[string]> links: BroadcastDialog.links(BroadcastDialog.social);
+    function apply-layer() {
+        BroadcastDialog.adjust(BroadcastDialog.selected-layer, BroadcastDialog.left-pct,
+            BroadcastDialog.top-pct, BroadcastDialog.font-pct, BroadcastDialog.alpha-pct,
+            BroadcastDialog.shown);
+        BroadcastDialog.commit-layers();
+    }
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                horizontal-stretch: 1;
+                stage := Rectangle {
+                    width: min(parent.width, parent.height * 16 / 9);
+                    height: self.width * 9 / 16;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    clip: true;
+                    background: #172535;
+                    for p[i] in BroadcastDialog.layers : PreviewLayer {
+                        layer: p; index: i;
+                        frame-w: stage.width; frame-h: stage.height;
+                        editable: root.editable;
+                        caption: i == 0 ? (BroadcastDialog.now-playing == "" ? @tr("Track title") : BroadcastDialog.now-playing)
+                            : i == 1 ? @tr("Logo")
+                            : i == 2 ? (BroadcastDialog.social == "" ? @tr("Social links") : BroadcastDialog.social)
+                            : i == 3 ? @tr("Viewers") + " " + BroadcastDialog.viewer-text
+                            : BroadcastDialog.last-line == "" ? @tr("Chat") : BroadcastDialog.last-line;
+                    }
+                }
+            }
+            VerticalLayout {
+                width: 218px; spacing: 5px;
+                ComboBox {
+                    model: [@tr("Track title"), @tr("Logo"), @tr("Social links"), @tr("Viewers"), @tr("Chat")];
+                    current-index <=> BroadcastDialog.selected-layer;
+                    accessible-label: @tr("Overlays");
+                    selected(_) => { BroadcastDialog.select-layer(self.current-index); }
+                }
+                CheckBox { text: @tr("Visible"); checked <=> BroadcastDialog.shown; enabled: root.editable; toggled => {root.apply-layer();} }
+                HorizontalLayout {
+                    Caption { text: "X %"; }
+                    SpinBox { value <=> BroadcastDialog.left-pct; maximum: 95; enabled: root.editable; accessible-label: "X %"; edited => {root.apply-layer();} }
+                }
+                HorizontalLayout {
+                    Caption { text: "Y %"; }
+                    SpinBox { value <=> BroadcastDialog.top-pct; maximum: 95; enabled: root.editable; accessible-label: "Y %"; edited => {root.apply-layer();} }
+                }
+                HorizontalLayout {
+                    Caption { text: @tr("Size"); }
+                    SpinBox { value <=> BroadcastDialog.font-pct; minimum: 1; maximum: 12; enabled: root.editable; accessible-label: @tr("Size"); edited => {root.apply-layer();} }
+                }
+                HorizontalLayout {
+                    Caption { text: @tr("Opacity") + " %"; }
+                    SpinBox { value <=> BroadcastDialog.alpha-pct; maximum: 100; enabled: root.editable; accessible-label: @tr("Opacity"); edited => {root.apply-layer();} }
+                }
+                Text {
+                    text: @tr("Drag to position. Empty layers show sample labels here.");
+                    color: DjTheme.text-secondary; wrap: word-wrap; font-size: 12px;
+                }
+            }
+        }
+        HorizontalLayout {
+            LineEdit { text <=> BroadcastDialog.logo; enabled: root.editable;
+                placeholder-text: @tr("PNG logo path"); accessible-label: @tr("PNG logo path");
+                accepted => { if self.text != "" { BroadcastDialog.choose-logo(false); } }
+            }
+            DjButton { text: @tr("Choose logo"); enabled: root.editable; clicked => { BroadcastDialog.choose-logo(true); } }
+            DjButton { text: @tr("Clear"); enabled: root.editable && BroadcastDialog.logo != ""; clicked => { BroadcastDialog.logo = ""; } }
+        }
+        HorizontalLayout {
+            LineEdit { text <=> BroadcastDialog.social; enabled: root.editable;
+                placeholder-text: @tr("Overlay text") + " · https://…"; accessible-label: @tr("Social links"); }
+            DjButton { text: @tr("Add links to description"); enabled: root.links.length > 0 && BroadcastDialog.platform == 1 && root.editable; clicked => { BroadcastDialog.include-links(); } }
+            DjButton { text: @tr("Save"); enabled: root.editable; clicked => { BroadcastDialog.action(1,"","","",""); } }
+        }
+        HorizontalLayout {
+            height: 30px;
+            for link in root.links : DjButton { text: link; clicked => { BroadcastDialog.open-link(link); } }
+            if root.links.length == 0 : Caption { text: @tr("Web links appear as text in the video."); }
+        }
+    }
+}
+
+component BroadcastSetup inherits Rectangle {
+    private property <bool> editable: !BroadcastDialog.busy && !BroadcastDialog.active;
+    private property <bool> confirm;
+    private property <string> newest: BroadcastDialog.last-line;
+    changed visible => { root.confirm = false; }
+    changed newest => { chat-scroll.viewport-y = min(0px, chat-scroll.height - entries.preferred-height - 6px); }
+    VerticalLayout {
+        spacing: 5px;
+        HorizontalLayout {
+            ComboBox { model: ["Twitch", "YouTube Live", "Facebook Live", "Custom RTMP(S)"];
+                current-index <=> BroadcastDialog.platform; enabled: root.editable;
+                accessible-label: @tr("Platform");
+                selected(_) => { root.confirm = false; key.text = ""; token.text = ""; client.text = ""; channel.text = ""; }
+            }
+            ComboBox { model: ["480p30 · 1.5 Mbps", "720p30 · 3 Mbps", "1080p30 · 6 Mbps", "1080p60 · 9 Mbps"];
+                current-index <=> BroadcastDialog.preset; enabled: root.editable; accessible-label: @tr("Encoder preset"); selected(_) => { root.confirm = false; } }
+            if BroadcastDialog.platform == 3 : LineEdit {
+                placeholder-text: "rtmps://host/app"; text <=> BroadcastDialog.server; enabled: root.editable;
+                accessible-label: @tr("Ingest server"); edited(_) => {root.confirm = false; key.text = "";}
+            }
+            key := LineEdit { placeholder-text: @tr("Stream key"); accessible-label: @tr("Stream key");
+                input-type: password; enabled: root.editable; edited(_) => {root.confirm = false;} }
+        }
+        HorizontalLayout {
+            token := LineEdit { placeholder-text: @tr("Optional OAuth token"); input-type: password;
+                enabled: root.editable && BroadcastDialog.platform < 2; accessible-label: @tr("Optional OAuth token"); }
+            client := LineEdit { placeholder-text: "Twitch Client ID"; enabled: root.editable && BroadcastDialog.platform == 0; accessible-label: "Twitch Client ID"; }
+            channel := LineEdit { placeholder-text: @tr("Channel or video ID"); enabled: root.editable && BroadcastDialog.platform < 2; accessible-label: @tr("Channel or video ID"); }
+        }
+        HorizontalLayout {
+            LineEdit { text <=> BroadcastDialog.title; placeholder-text: @tr("Title"); accessible-label: @tr("Title"); }
+            LineEdit { text <=> BroadcastDialog.category; placeholder-text: @tr("Category"); accessible-label: @tr("Category"); }
+            LineEdit { text <=> BroadcastDialog.tags; placeholder-text: @tr("Tags"); accessible-label: @tr("Tags"); }
+        }
+        HorizontalLayout {
+            LineEdit { text <=> BroadcastDialog.description; placeholder-text: @tr("Description"); accessible-label: @tr("Description"); }
+            DjButton { text: @tr("Publish channel info"); enabled: BroadcastDialog.linked; clicked => { BroadcastDialog.action(8,"","","",""); } }
+        }
+        Caption {
+            text: @tr("Estimated upload") + "  " + (BroadcastDialog.preset == 0 ? "2" : BroadcastDialog.preset == 1 ? "4" : BroadcastDialog.preset == 2 ? "8" : "12")
+                + " Mbit/s   ·   AAC 160 kb/s   ·   48 kHz   ·   Stereo";
+        }
+        HorizontalLayout {
+            DjButton { text: @tr("Save"); enabled: root.editable; clicked => { BroadcastDialog.action(1,"","","",""); } }
+            DjButton { text: @tr("Check server"); enabled: root.editable; clicked => { BroadcastDialog.action(2,"","","",""); } }
+            DjButton { text: @tr("Local rehearsal"); enabled: root.editable; clicked => { root.confirm = false; BroadcastDialog.action(3,"","","",""); } }
+            DjButton { text: root.confirm ? @tr("Confirm live broadcast") : @tr("Go live");
+                enabled: root.editable && key.text != ""; primary: root.confirm;
+                clicked => {
+                    if root.confirm {
+                        BroadcastDialog.action(4,key.text,token.text,client.text,channel.text);
+                        key.text = ""; token.text = ""; root.confirm = false;
+                    } else { root.confirm = true; }
+                }
+            }
+        }
+        if root.confirm : Caption { text: @tr("This sends master audio and the overlay to the selected server.") + (BroadcastDialog.platform == 3 ? "  " + BroadcastDialog.server : ""); }
+        Rectangle {
+            height: 34px; background: #101923; clip: true;
+            for rate[i] in BroadcastDialog.rates : Rectangle {
+                x: i * parent.width / 48; width: max(1px, parent.width / 48 - 1px);
+                height: min(parent.height, max(1px, rate * parent.height)); y: parent.height - self.height;
+                background: rate < 0.5 ? #ee6666 : rate < 0.85 ? #eeab59 : #51baa1;
+            }
+        }
+        Caption { text: BroadcastDialog.audience; }
+        chat-scroll := ScrollView {
+            vertical-stretch: 1;
+            viewport-height: entries.preferred-height;
+            entries := VerticalLayout {
+                spacing: 3px;
+                width: max(1px, chat-scroll.width - 22px);
+                for line in BroadcastDialog.messages : HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: line.author; color: line.tint; width: min(230px, chat-scroll.width * 0.32); overflow: elide; }
+                    Text { text: line.message; color: DjTheme.text-primary; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+        }
+        HorizontalLayout {
+            chat := LineEdit { enabled: BroadcastDialog.linked; placeholder-text: @tr("Chat"); accessible-label: @tr("Chat"); }
+            DjButton { text: @tr("Send"); enabled: BroadcastDialog.linked && chat.text != "";
+                clicked => { BroadcastDialog.action(7,chat.text,"","",""); chat.text = ""; } }
+        }
+    }
+}
+
+export component BroadcastPanel inherits Rectangle {
+    background: DjTheme.panel-bg;
+    private property <int> tab;
+    changed tab => { BroadcastDialog.previewing = root.tab == 1; }
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 4px;
+            Caption { text: @tr("Live stream") + "  " + (BroadcastDialog.active ? BroadcastDialog.phase : ""); horizontal-stretch: 1; }
+            DjButton { text: @tr("Setup"); primary: root.tab == 0; clicked => { root.tab = 0; } }
+            DjButton { text: @tr("Overlays"); primary: root.tab == 1; clicked => { root.tab = 1; } }
+            DjButton { text: @tr("History"); primary: root.tab == 2; clicked => { root.tab = 2; } }
+            DjButton { text: BroadcastDialog.paused ? @tr("Resume") : @tr("Pause"); enabled: BroadcastDialog.active; clicked => { BroadcastDialog.action(5,"","","",""); } }
+            DjButton { text: @tr("Stop"); enabled: BroadcastDialog.active; clicked => { BroadcastDialog.action(6,"","","",""); } }
+            DjButton { text: @tr("Close"); clicked => { BroadcastDialog.dismiss(); } }
+        }
+        Caption { text: BroadcastDialog.status; height: 20px; }
+        HorizontalLayout {
+            height: 24px;
+            Caption { text: BroadcastDialog.metrics; horizontal-stretch: 1; }
+            Caption {
+                text: BroadcastDialog.quality < 0 ? "" : BroadcastDialog.quality + "%  " + BroadcastDialog.health;
+                color: BroadcastDialog.quality < 50 ? #ff7979 : BroadcastDialog.quality < 90 ? #ffc35a : #61d9af;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            BroadcastSetup { visible: root.tab == 0; }
+            if root.tab == 1 : OverlayEditor {}
+            if root.tab == 2 : BroadcastHistoryPanel {}
+        }
+    }
+}

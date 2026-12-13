@@ -22,10 +22,16 @@ pub(crate) struct PlanningTrack {
 }
 #[derive(Clone, Copy)]
 pub(crate) struct PlanningRef<'a> {
+    pub duration_exact: bool,
+    pub rating_percent: Option<u8>,
+    pub moods: &'a str,
+    pub genre: &'a str,
     pub id: i32,
     pub name: &'a str,
     pub path: &'a Path,
     pub bpm: Option<f64>,
+    pub duration_ms: Option<u64>,
+    pub energy: Option<u8>,
     pub key: Option<CamelotKey>,
     pub entry: Option<Duration>,
     pub exit: Option<Duration>,

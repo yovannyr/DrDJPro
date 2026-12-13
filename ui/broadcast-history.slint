@@ -1,0 +1,173 @@
+import { ScrollView } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+
+export struct BroadcastSessionRow {
+    row-index: int,
+    started: string,
+    ended: string,
+    platform: string,
+    title: string,
+    description: string,
+    elapsed: string,
+    volume: string,
+    drops: string,
+    peak: string,
+    average: string,
+    chat: string,
+    bitrate: string,
+    reconnect: string,
+    rehearsal: bool,
+    peak-fraction: float,
+    rate-fraction: float,
+}
+
+export global BroadcastHistory {
+    in property <[BroadcastSessionRow]> rows;
+    in property <[BroadcastSessionRow]> trend;
+    in property <string> position;
+    in property <int> previous: -1;
+    in property <int> next: -1;
+    in-out property <int> selected;
+    callback page(int);
+}
+
+component Label inherits Text {
+    font-size: 12px;
+    color: DjTheme.text-primary;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Metric inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    height: 18px;
+    HorizontalLayout {
+        spacing: 5px;
+        Label { text: root.caption; color: DjTheme.text-secondary; horizontal-stretch: 1; }
+        Label { text: root.value; horizontal-alignment: right; }
+    }
+}
+
+component Details inherits Rectangle {
+    in property <BroadcastSessionRow> session;
+    background: DjTheme.panel-dark;
+    border-radius: DjTheme.radius;
+    VerticalLayout {
+        padding: 8px; spacing: 2px;
+        Label {
+            text: (root.session.rehearsal ? @tr("Local rehearsal") : @tr("Live stream")) + " · " + root.session.platform;
+            color: root.session.rehearsal ? DjTheme.warning : DjTheme.play-green;
+            font-weight: 600; height: 20px;
+        }
+        Metric { caption: @tr("Started"); value: root.session.started; }
+        Metric { caption: @tr("Ended"); value: root.session.ended; }
+        Metric { caption: @tr("Duration"); value: root.session.elapsed; }
+        Metric { caption: @tr("Average bitrate"); value: root.session.bitrate; }
+        Metric { caption: @tr("Data sent"); value: root.session.volume; }
+        Metric { caption: @tr("Dropped frames"); value: root.session.drops; }
+        Metric { caption: @tr("Reconnects"); value: root.session.reconnect; }
+        Metric { caption: @tr("Peak viewers"); value: root.session.peak; }
+        Metric { caption: @tr("Average viewers"); value: root.session.average; }
+        Metric { caption: @tr("Chat"); value: root.session.chat; }
+        ScrollView {
+            vertical-stretch: 1;
+            Text {
+                text: root.session.title + (root.session.description == "" ? "" : "\n" + root.session.description);
+                accessible-label: @tr("Title") + " · " + @tr("Description");
+                color: DjTheme.text-primary; font-size: 12px;
+                width: parent.width; wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component Trends inherits Rectangle {
+    background: DjTheme.panel-dark;
+    border-radius: DjTheme.radius;
+    VerticalLayout {
+        padding: 5px; spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: @tr("Live sessions on this page · oldest first"); horizontal-stretch: 1; }
+            Label { text: @tr("Peak viewers"); color: DjTheme.deck-a; }
+            Label { text: @tr("Average bitrate"); color: DjTheme.play-green; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for row in BroadcastHistory.trend : Rectangle {
+                horizontal-stretch: 1;
+                background: row.row-index == BroadcastHistory.selected ? DjTheme.control-pressed : DjTheme.control-bg;
+                accessible-role: button;
+                accessible-label: row.started + " · " + row.peak + " · " + row.bitrate;
+                accessible-action-default => { BroadcastHistory.selected = row.row-index; }
+                Rectangle {
+                    x: parent.width * 0.30; width: parent.width * 0.18;
+                    height: max(0px, parent.height - 18px) * row.peak-fraction;
+                    y: parent.height - self.height - 18px;
+                    background: DjTheme.deck-a;
+                }
+                Rectangle {
+                    x: parent.width * 0.52; width: parent.width * 0.18;
+                    height: max(0px, parent.height - 18px) * row.rate-fraction;
+                    y: parent.height - self.height - 18px;
+                    background: DjTheme.play-green;
+                }
+                Label {
+                    height: 18px; y: parent.height - self.height; width: parent.width;
+                    font-size: 10px; horizontal-alignment: center;
+                    text: row.peak + " · " + row.bitrate;
+                }
+                TouchArea { clicked => { BroadcastHistory.selected = row.row-index; } }
+            }
+        }
+    }
+}
+
+export component BroadcastHistoryPanel inherits Rectangle {
+    accessible-role: groupbox; accessible-label: @tr("History");
+    if BroadcastHistory.rows.length == 0 : Label {
+        text: @tr("No broadcasts yet"); horizontal-alignment: center;
+    }
+    if BroadcastHistory.rows.length > 0 : Rectangle {
+        VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                height: 30px; spacing: 5px;
+                Label { text: @tr("History") + "   " + BroadcastHistory.position; horizontal-stretch: 1; }
+                DjButton {
+                    text: @tr("Previous"); enabled: BroadcastHistory.previous >= 0;
+                    clicked => { BroadcastHistory.page(BroadcastHistory.previous); }
+                }
+                DjButton {
+                    text: @tr("Next"); enabled: BroadcastHistory.next >= 0;
+                    clicked => { BroadcastHistory.page(BroadcastHistory.next); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 3; spacing: 4px;
+                    Label {
+                        text: @tr("Started") + " · " + @tr("Platform") + " · " + @tr("Duration") + " · " + @tr("Average bitrate");
+                        height: 18px; color: DjTheme.text-secondary;
+                    }
+                    for row in BroadcastHistory.rows : DjButton {
+                        height: 32px; horizontal-stretch: 1;
+                        text: row.started + " · " + (row.rehearsal ? @tr("Local rehearsal") : row.platform)
+                            + " · " + row.elapsed + " · " + row.bitrate;
+                        checked: BroadcastHistory.selected == row.row-index;
+                        clicked => { BroadcastHistory.selected = row.row-index; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Details {
+                    horizontal-stretch: 2; min-width: 260px;
+                    session: BroadcastHistory.rows[BroadcastHistory.selected];
+                }
+            }
+            if BroadcastHistory.trend.length > 0 : Trends { height: 92px; }
+        }
+    }
+}

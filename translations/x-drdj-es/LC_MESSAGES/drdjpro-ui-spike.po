@@ -585,8 +585,8 @@ msgstr " · PREPARANDO"
 msgid " • C/D read-only placeholders"
 msgstr " • Marcadores de solo lectura C/D"
 
-msgid "% · One-shot / retrigger · 4 voices"
-msgstr "% · Un disparo / reactivación · 4 voces"
+msgid "% · One-shot / retrigger · 8 voices"
+msgstr "% · Un disparo / reactivación · 8 voces"
 
 msgid "% → MASTER"
 msgstr "% → MASTER"
@@ -1089,6 +1089,15 @@ msgstr "Beat"
 msgid "Beat animation"
 msgstr "Animación de beat"
 
+msgid " detected beat"
+msgstr " pulso detectado"
+
+msgid "Detected beat"
+msgstr "Pulso detectado"
+
+msgid "Relative strength {}%"
+msgstr "Intensidad relativa {} %"
+
 msgid "Beatgrid"
 msgstr "Beatgrid"
 
@@ -1184,6 +1193,33 @@ msgstr "ACTUAL: "
 
 msgid "Cached Apple album artwork"
 msgstr "Portada de álbum de Apple en caché"
+
+msgid "Export M3U"
+msgstr "Exportar M3U"
+
+msgid "Export PLS"
+msgstr "Exportar PLS"
+
+msgid "Last analysis: {}"
+msgstr "Último análisis: {}"
+
+msgid "Estimated energy: {}/100"
+msgstr "Energía estimada: {}/100"
+
+msgid "Rhythm-based danceability: {}/100"
+msgstr "Bailabilidad rítmica: {}/100"
+
+msgid "Show pitch class distribution"
+msgstr "Mostrar distribución de clases de altura"
+
+msgid "{}% of peak"
+msgstr "{} % del máximo"
+
+msgid "Key notation"
+msgstr "Notación de tonalidad"
+
+msgid "Traditional notation"
+msgstr "Notación tradicional"
 
 msgid "Camelot"
 msgstr "Camelot"
@@ -1391,6 +1427,12 @@ msgstr "Cerrar planificación de sets"
 
 msgid "Close track columns"
 msgstr "Cerrar columnas de pista"
+
+msgid "Grid view"
+msgstr "Vista de cuadrícula"
+
+msgid "List view"
+msgstr "Vista de lista"
 
 msgid "Columns"
 msgstr "Columnas"
@@ -1974,8 +2016,8 @@ msgstr "Sigue el otro deck en reproducción; desactívalo para liberar"
 msgid "Four MC4000 pads: "
 msgstr "Cuatro pads MC4000: "
 
-msgid "Four-slot sampler"
-msgstr "Muestreador de cuatro ranuras"
+msgid "Eight-slot sampler"
+msgstr "Muestreador de ocho ranuras"
 
 msgid "Free"
 msgstr "Gratis"
@@ -3083,6 +3125,12 @@ msgstr "REINICIAR"
 
 msgid "RRGGBB"
 msgstr "RRGGBB"
+
+msgid "Re-analyze track"
+msgstr "Reanalizar pista"
+
+msgid "Re-analyze selected track"
+msgstr "Reanalizar la pista seleccionada"
 
 msgid "Re-analyze all"
 msgstr "Reanalizar todo"
@@ -4217,3 +4265,2238 @@ msgstr "Performance"
 
 msgid "C/D read-only placeholders"
 msgstr "C/D: marcadores de solo lectura"
+
+msgid "Perfect"
+msgstr "Perfecta"
+
+msgid "Good"
+msgstr "Buena"
+
+msgid "Fair"
+msgstr "Regular"
+
+msgid "Poor"
+msgstr "Mala"
+
+msgid "↑{} / ↓{} semitones"
+msgstr "↑{} / ↓{} semitonos"
+
+msgid "Deck key compatibility"
+msgstr "Compatibilidad tonal de los decks"
+
+msgid "Planned key compatibility"
+msgstr "Compatibilidad tonal de las pistas seleccionadas"
+
+msgid "Compare A and C"
+msgstr "Comparar A y C"
+
+msgid "Track duration unknown · Batch {}%"
+msgstr "Duración desconocida · Lote {}%"
+
+msgid "Track {}% · Batch {}%"
+msgstr "Pista {}% · Lote {}%"
+
+msgid "Energy by track"
+msgstr "Energía por pista"
+
+msgid "Unknown"
+msgstr "Desconocida"
+
+msgid "Playlist name"
+msgstr "Nombre de la lista"
+
+msgid "Delete playlist"
+msgstr "Eliminar lista"
+
+msgid "Delete the saved playlist “{}”?"
+msgstr "¿Eliminar la lista guardada «{}»?"
+
+msgid "Mix preparation"
+msgstr "Preparación de mezcla"
+
+msgid "BPM progression"
+msgstr "Progresión de BPM"
+
+msgid "Playlist type"
+msgstr "Tipo de lista"
+
+msgid "Maximum BPM step"
+msgstr "Paso máximo de BPM"
+
+msgid "Tempo gaps limit the number of tracks at this BPM step."
+msgstr "Los saltos de tempo limitan la cantidad de pistas con este paso de BPM."
+
+msgid "Energy flow"
+msgstr "Flujo de energía"
+
+msgid "Buildup"
+msgstr "Ascenso"
+
+msgid "Cooldown"
+msgstr "Descenso"
+
+msgid "Plateau"
+msgstr "Meseta"
+
+msgid "Wave"
+msgstr "Onda"
+
+msgid "Energy pattern"
+msgstr "Patrón de energía"
+
+msgid "Available energy levels limit this sequence."
+msgstr "Los niveles de energía disponibles limitan esta secuencia."
+
+msgid "Known energy · one-level band"
+msgstr "Energía conocida · banda de un nivel"
+
+msgid "Known energy · up to two levels per transition"
+msgstr "Energía conocida · hasta dos niveles por transición"
+
+msgid "Harmonic mixing"
+msgstr "Mezcla armónica"
+
+msgid "Known keys · same, adjacent or relative"
+msgstr "Tonalidades conocidas · iguales, adyacentes o relativas"
+
+msgid "The route ends here to avoid an incompatible key change."
+msgstr "La secuencia termina aquí para evitar un cambio de tonalidad incompatible."
+
+msgid "Genre groups"
+msgstr "Grupos por género"
+
+msgid "Moods"
+msgstr "Estados de ánimo"
+
+msgid "Separate multiple moods with semicolons"
+msgstr "Separa varios estados de ánimo con punto y coma"
+
+msgid "Mood groups"
+msgstr "Grupos por estado de ánimo"
+
+msgid "Minimum stars"
+msgstr "Estrellas mínimas"
+
+msgid "Playlist filters"
+msgstr "Filtros de la playlist"
+
+msgid "Match keys"
+msgstr "Combinar tonalidades"
+
+msgid "Maximum minutes"
+msgstr "Duración máxima (min)"
+
+msgid "Exclude last played (days)"
+msgstr "Excluir reproducciones recientes (días)"
+
+msgid "Zero disables a limit. Select genres to include."
+msgstr "Usa 0 para desactivar cada límite. Selecciona los géneros que quieras incluir."
+
+msgid "Recommendations"
+msgstr "Recomendaciones"
+
+msgid "Playing deck"
+msgstr "Deck en reproducción"
+
+msgid "Recommendation source"
+msgstr "Origen de las recomendaciones"
+
+msgid "Play count"
+msgstr "Reproducciones"
+
+msgid "Harmonic match"
+msgstr "Tonalidades compatibles"
+
+msgid "Similar BPM"
+msgstr "Tempo similar"
+
+msgid "Similar energy"
+msgstr "Energía similar"
+
+msgid "Same genre"
+msgstr "Mismo género"
+
+msgid "Preview changes"
+msgstr "Previsualizar cambios"
+
+msgid "Apply preview"
+msgstr "Aplicar vista previa"
+
+msgid "Playlist description"
+msgstr "Descripción de la playlist"
+
+msgid "Save name and description"
+msgstr "Guardar nombre y descripción"
+
+msgid "New playlist"
+msgstr "Nueva playlist"
+
+msgid "Entire library"
+msgstr "Toda la biblioteca"
+
+msgid "Preview library"
+msgstr "Previsualizar biblioteca"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Reject"
+msgstr "Rechazar"
+
+msgid "Accepted recommendations"
+msgstr "Recomendaciones aceptadas"
+
+msgid "Playlist analysis"
+msgstr "Análisis de la playlist"
+
+msgid "Regenerate playlist"
+msgstr "Regenerar lista"
+
+msgid "Save playlist"
+msgstr "Guardar lista"
+
+msgid "Saved playlists"
+msgstr "Listas guardadas"
+
+msgid "Open saved playlist"
+msgstr "Abrir lista guardada"
+
+msgid "Cues: {}"
+msgstr "Cues: {}"
+
+msgid "Grid locked"
+msgstr "Rejilla bloqueada"
+
+msgid "Grid unlocked"
+msgstr "Rejilla desbloqueada"
+
+msgid "Edit metadata"
+msgstr "Editar metadatos"
+
+msgid "Artist"
+msgstr "Artista"
+
+msgid "Album"
+msgstr "Álbum"
+
+msgid "Genre"
+msgstr "Género"
+
+msgid "Year"
+msgstr "Año"
+
+msgid "Comments"
+msgstr "Comentarios"
+
+msgid "Saving metadata…"
+msgstr "Guardando metadatos…"
+
+msgid "Analyze marked ({})"
+msgstr "Analizar marcadas ({})"
+
+msgid "Add marked ({})"
+msgstr "Añadir marcadas ({})"
+
+msgid "Remove marked"
+msgstr "Quitar marcadas"
+
+msgid "Mark"
+msgstr "Marcar"
+
+msgid "Mark track {} for crate"
+msgstr "Marcar pista {} para la caja"
+
+msgid "Clear marks"
+msgstr "Quitar marcas"
+
+msgid "Cues prepared: {}"
+msgstr "Cues preparados: {}"
+
+msgid "Mark {} for batch analysis"
+msgstr "Marcar {} para análisis por lotes"
+
+msgid "Choose genre"
+msgstr "Elegir género"
+
+msgid "Ready"
+msgstr "Preparada"
+
+msgid "Estimated key {} · Confidence unavailable"
+msgstr "Tonalidad estimada {} · Confianza desconocida"
+
+msgid "Estimated key {} · Profile confidence {}% (uncalibrated)"
+msgstr "Tonalidad estimada {} · Confianza del perfil {} % (sin calibrar)"
+
+msgid " · Verify by ear"
+msgstr " · Verificar de oído"
+
+msgid "Key analysis confidence"
+msgstr "Confianza del análisis de tonalidad"
+
+msgid "Tempo confidence unavailable"
+msgstr "Confianza del tempo desconocida"
+
+msgid "Tempo confidence {}% (uncalibrated)"
+msgstr "Confianza del tempo {} % (sin calibrar)"
+
+msgid " · Check with tap tempo or edit the beatgrid"
+msgstr " · Comprobar con tap tempo o editar la rejilla"
+
+msgid "Tempo analysis confidence"
+msgstr "Confianza del análisis de tempo"
+
+msgid "Analyzing {}"
+msgstr "Analizando {}"
+
+msgid "About {} left"
+msgstr "Quedan aprox. {}"
+
+msgid "Meter undetermined"
+msgstr "Compás sin determinar"
+
+msgid "Estimated meter {}"
+msgstr "Compás estimado {}"
+
+msgid "Camelot wheel"
+msgstr "Rueda Camelot"
+
+msgid "Choose a key"
+msgstr "Elegir tonalidad"
+
+msgid "{} major"
+msgstr "{} mayor"
+
+msgid "{} minor"
+msgstr "{} menor"
+
+msgid "Outer ring: major · Inner ring: minor"
+msgstr "Anillo exterior: mayor · Anillo interior: menor"
+
+msgid "Batch {}%"
+msgstr "Lote {}%"
+
+msgid "Mixing assistant"
+msgstr "Asistente de mezcla"
+
+msgid "Selected track"
+msgstr "Pista seleccionada"
+
+msgid "Expand search"
+msgstr "Ampliar búsqueda"
+
+msgid "{} of {} matches"
+msgstr "{} de {} coincidencias"
+
+msgid "Same key"
+msgstr "Misma tonalidad"
+
+msgid "Relative major"
+msgstr "Relativa mayor"
+
+msgid "Relative minor"
+msgstr "Relativa menor"
+
+msgid "Minor second"
+msgstr "Segunda menor"
+
+msgid "Major second"
+msgstr "Segunda mayor"
+
+msgid "Minor third"
+msgstr "Tercera menor"
+
+msgid "Major third"
+msgstr "Tercera mayor"
+
+msgid "Perfect fourth"
+msgstr "Cuarta justa"
+
+msgid "Tritone"
+msgstr "Tritono"
+
+msgid "Perfect fifth"
+msgstr "Quinta justa"
+
+msgid "Minor sixth"
+msgstr "Sexta menor"
+
+msgid "Major sixth"
+msgstr "Sexta mayor"
+
+msgid "Minor seventh"
+msgstr "Séptima menor"
+
+msgid "Major seventh"
+msgstr "Séptima mayor"
+
+msgid "Easy · Perfect match"
+msgstr "Fácil · Coincidencia perfecta"
+
+msgid "Medium · Energy boost"
+msgstr "Media · Subida de energía"
+
+msgid "Medium · Energy drop"
+msgstr "Media · Bajada de energía"
+
+msgid "Hard · Dramatic"
+msgstr "Difícil · Cambio dramático"
+
+msgid "Loop All"
+msgstr "Activar bucle en todos"
+
+msgid "Pad volume"
+msgstr "Volumen del pad"
+
+msgid "Search sample names"
+msgstr "Buscar nombres de muestras"
+
+msgid "No matching samples"
+msgstr "No hay muestras coincidentes"
+
+msgid "Move track up"
+msgstr "Subir pista"
+
+msgid "Move track down"
+msgstr "Bajar pista"
+
+msgid "Find duplicates"
+msgstr "Buscar duplicados"
+
+msgid "Compared with {}."
+msgstr "Comparado con {}."
+
+msgid "Files with exact copies: {} · Possible edits: {} · Unchecked: {}"
+msgstr "Archivos con copias exactas: {} · Posibles versiones: {} · Sin comprobar: {}"
+
+msgid "Reading tags…"
+msgstr "Leyendo etiquetas…"
+
+msgid "Duration unknown"
+msgstr "Duración desconocida"
+
+msgid "Category unknown"
+msgstr "Categoría desconocida"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Keys 1–8 trigger pads while the sampler is open."
+msgstr "Las teclas 1–8 activan los pads con el sampler abierto."
+
+msgid "Filter by category or genre"
+msgstr "Filtrar por categoría o género"
+
+msgid "Import file"
+msgstr "Importar archivo"
+
+msgid "Track color"
+msgstr "Color de pista"
+
+msgid "Track color presets"
+msgstr "Colores de pista predefinidos"
+
+msgid "Clear track color"
+msgstr "Quitar el color de la pista"
+
+msgid "Track color {}."
+msgstr "Color de pista {}."
+
+msgid "Rating"
+msgstr "Valoración"
+
+msgid "Unrated"
+msgstr "Sin valoración"
+
+msgid "Current: {}"
+msgstr "Actual: {}"
+
+msgid "Move to target"
+msgstr "Mover al destino"
+
+msgid "Move to top"
+msgstr "Mover al nivel superior"
+
+msgid "Folder icon"
+msgstr "Icono de carpeta"
+
+msgid "Apply folder icon"
+msgstr "Aplicar icono de carpeta"
+
+msgid "Expand {}"
+msgstr "Expandir {}"
+
+msgid "Collapse {}"
+msgstr "Contraer {}"
+
+msgid "Palette"
+msgstr "Paleta"
+
+msgid "Red"
+msgstr "Rojo"
+
+msgid "Orange"
+msgstr "Naranja"
+
+msgid "Yellow"
+msgstr "Amarillo"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Purple"
+msgstr "Violeta"
+
+msgid "Library filters"
+msgstr "Filtros de biblioteca"
+
+msgid "Filter field"
+msgstr "Campo de filtro"
+
+msgid "Filter value"
+msgstr "Valor de filtro"
+
+msgid "Comparison"
+msgstr "Comparación"
+
+msgid "Equals"
+msgstr "Es igual a"
+
+msgid "Contains"
+msgstr "Contiene"
+
+msgid "Between"
+msgstr "Entre"
+
+msgid "Add rule"
+msgstr "Añadir regla"
+
+msgid "Add AND rule"
+msgstr "Añadir regla Y"
+
+msgid "Add OR group"
+msgstr "Añadir grupo O"
+
+msgid "Rule expression"
+msgstr "Expresión de reglas"
+
+msgid "Use metadata rules"
+msgstr "Usar reglas de metadatos"
+
+msgid "AND joins conditions. OR starts another group. Rating uses 0–5 stars."
+msgstr "Y combina condiciones. O inicia otro grupo. La valoración va de 0 a 5 estrellas."
+
+msgid "All conditions must match. Rating uses 0–5 stars."
+msgstr "Deben cumplirse todas las condiciones. La valoración va de 0 a 5 estrellas."
+
+msgid "Filters"
+msgstr "Filtros"
+
+msgid "Session name"
+msgstr "Nombre de la sesión"
+
+msgid "Start session"
+msgstr "Iniciar sesión"
+
+msgid "Only this key"
+msgstr "Solo esta tonalidad"
+
+msgid "Well balanced"
+msgstr "Equilibrada"
+
+msgid "Uneven distribution"
+msgstr "Distribución desigual"
+
+msgid "Concentrated in few keys"
+msgstr "Concentrada en pocas tonalidades"
+
+msgid "Regenerate on open"
+msgstr "Regenerar al abrir"
+
+msgid "Save playlist details"
+msgstr "Guardar datos de la lista"
+
+msgid "Saving this option replaces the order from the saved criteria on each open."
+msgstr "Con esta opción se rehace el orden según los criterios guardados cada vez que se abre la lista."
+
+msgid "Include personal details"
+msgstr "Incluir datos personales"
+
+msgid "Restore JSON"
+msgstr "Restaurar JSON"
+
+msgid "Full JSON includes file paths and can be restored."
+msgstr "Las copias JSON completas incluyen rutas de archivos y se pueden restaurar."
+
+msgid "Music tags remain. Only full JSON backups can be restored."
+msgstr "Se conservan las etiquetas musicales. Solo se pueden restaurar copias JSON completas."
+
+msgid "Quality distribution"
+msgstr "Distribución de puntuaciones"
+
+msgid "Phrase aligned"
+msgstr "Frases alineadas"
+
+msgid "Phrase mismatch"
+msgstr "Frases desalineadas"
+
+msgid "Level difference"
+msgstr "Diferencia de nivel"
+
+msgid "Overload"
+msgstr "Saturación"
+
+msgid "No overload"
+msgstr "Sin saturación"
+
+msgid "Restored sessions keep linked recordings."
+msgstr "Las grabaciones vinculadas a sesiones restauradas se conservan."
+
+msgid "Energy by bar"
+msgstr "Energía por compás"
+
+msgid "Large energy gaps filtered out"
+msgstr "Se descartaron cambios de energía grandes."
+
+msgid "Bar {} · Beat {}"
+msgstr "Compás {} · Pulso {}"
+
+msgid "Select a detected beat on the waveform"
+msgstr "Selecciona un pulso detectado en la forma de onda"
+
+msgid "Previous detected beat"
+msgstr "Pulso detectado anterior"
+
+msgid "Next detected beat"
+msgstr "Siguiente pulso detectado"
+
+msgid "Muted by solo"
+msgstr "Silenciado por solo"
+
+msgid "Master muted"
+msgstr "Máster silenciado"
+
+msgid "Fader down"
+msgstr "Fader bajado"
+
+msgid "Crossfader closed"
+msgstr "Crossfader cerrado"
+
+msgid "Crossfader curve"
+msgstr "Curva del crossfader"
+
+msgid "Linear fade"
+msgstr "Lineal"
+
+msgid "Equal power"
+msgstr "Potencia constante"
+
+msgid "Smooth fade"
+msgstr "Suave"
+
+msgid "Bypass XF"
+msgstr "Omitir XF"
+
+msgid "Bypass crossfader"
+msgstr "Omitir crossfader"
+
+msgid "Mixer channel for deck"
+msgstr "Canal de mezcla para el deck"
+
+msgid "Sample unavailable"
+msgstr "Muestra no disponible"
+
+msgid "Triggers"
+msgstr "Activaciones"
+
+msgid "Start loops"
+msgstr "Iniciar bucles"
+
+msgid "Start all loaded loop pads together"
+msgstr "Iniciar juntos todos los pads cargados en bucle"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgid "Recently used"
+msgstr "Usados recientemente"
+
+msgid "Assigned pads"
+msgstr "Pads asignados"
+
+msgid "Remove favorite"
+msgstr "Quitar de favoritos"
+
+msgid "Add favorite"
+msgstr "Añadir a favoritos"
+
+msgid "Custom category"
+msgstr "Categoría personalizada"
+
+msgid "Save category"
+msgstr "Guardar categoría"
+
+msgid "Automatic"
+msgstr "Automática"
+
+msgid "Repeat arrangement"
+msgstr "Repetir arreglo"
+
+msgid "Arrangement timeline"
+msgstr "Línea de tiempo del arreglo"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Clear selection"
+msgstr "Quitar selección"
+
+msgid "Slice label"
+msgstr "Nombre del corte"
+
+msgid "Slice color"
+msgstr "Color del corte"
+
+msgid "Loop trigger"
+msgstr "Repetir al activar"
+
+msgid "Bypass effects"
+msgstr "Omitir efectos"
+
+msgid "Reset effects"
+msgstr "Restablecer efectos"
+
+msgid "Wet (%)"
+msgstr "Señal procesada (%)"
+
+msgid "Gain (%)"
+msgstr "Ganancia (%)"
+
+msgid "{} actions"
+msgstr "{} acciones"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Slice settings"
+msgstr "Ajustes del corte"
+
+msgid "Effects"
+msgstr "Efectos"
+
+msgid "Grid offset"
+msgstr "Desplazamiento de la rejilla"
+
+msgid "Decrease BPM by 0.01"
+msgstr "Reducir los BPM en 0,01"
+
+msgid "Increase BPM by 0.01"
+msgstr "Aumentar los BPM en 0,01"
+
+msgid "Reset grid offset"
+msgstr "Restablecer el desplazamiento de la rejilla"
+
+msgid "BPM and phase"
+msgstr "BPM y fase"
+
+msgid "BPM only"
+msgstr "Solo BPM"
+
+msgid "Drift"
+msgstr "Deriva"
+
+msgid "Play on next beat"
+msgstr "Iniciar en el siguiente pulso"
+
+msgid "Snap manual loops"
+msgstr "Ajustar bucles manuales"
+
+msgid "Snap beat jumps"
+msgstr "Ajustar saltos de pulso"
+
+msgid "No broadcasts yet"
+msgstr "Todavía no hay emisiones"
+
+msgid "Started"
+msgstr "Inicio"
+
+msgid "Ended"
+msgstr "Fin"
+
+msgid "Peak viewers"
+msgstr "Pico de espectadores"
+
+msgid "Average viewers"
+msgstr "Media de espectadores"
+
+msgid "Average bitrate"
+msgstr "Tasa de bits media"
+
+msgid "Dropped frames"
+msgstr "Fotogramas perdidos"
+
+msgid "Reconnects"
+msgstr "Reconexiones"
+
+msgid "Data sent"
+msgstr "Datos enviados"
+
+msgid "Live sessions on this page · oldest first"
+msgstr "Emisiones en directo de esta página · primero las más antiguas"
+
+msgid "Logo"
+msgstr "Logotipo"
+
+msgid "Overlays"
+msgstr "Superposiciones"
+
+msgid "Social links"
+msgstr "Enlaces sociales"
+
+msgid "Opacity"
+msgstr "Opacidad"
+
+msgid "Visible"
+msgstr "Visible"
+
+msgid "Drag to position. Empty layers show sample labels here."
+msgstr "Arrastra para colocar. Las capas vacías muestran textos de ejemplo."
+
+msgid "Choose logo"
+msgstr "Elegir logotipo"
+
+msgid "Add links to description"
+msgstr "Añadir enlaces a la descripción"
+
+msgid "Web links appear as text in the video."
+msgstr "Los enlaces aparecen como texto en el vídeo."
+
+msgid "Estimated upload"
+msgstr "Subida estimada"
+
+msgid "Save recording defaults"
+msgstr "Guardar ajustes"
+
+msgid "Remember source, format, quality, split and artist for this profile."
+msgstr "Guardar fuente, formato, calidad, división y artista en este perfil."
+
+msgid "Recording folder"
+msgstr "Carpeta de grabación"
+
+msgid "Default folder"
+msgstr "Carpeta predeterminada"
+
+msgid "Unavailable folders: {}"
+msgstr "Carpetas no disponibles: {}"
+
+msgid "Choose an available recording folder."
+msgstr "Elige una carpeta de grabación disponible."
+
+msgid "± Page"
+msgstr "± Página"
+
+msgid "Select this page or clear it if fully selected"
+msgstr "Seleccionar esta página o quitar la selección si ya está completa"
+
+msgid "BPM changes keep the downbeat. Resetting the key restores the detected value when available."
+msgstr "Al cambiar el BPM se conserva el primer tiempo. Al restablecer la tonalidad se usa la detectada, si está disponible."
+
+msgid "Moods / tags"
+msgstr "Ánimo / etiquetas"
+
+msgid "Separate tags with semicolons"
+msgstr "Separa las etiquetas con punto y coma"
+
+msgid "Sync selected categories after metadata edits"
+msgstr "Sincronizar las categorías seleccionadas al editar metadatos"
+
+msgid "Estimated time remaining"
+msgstr "Tiempo restante estimado"
+
+msgid "High correlation"
+msgstr "Alta correlación"
+
+msgid "No active signal"
+msgstr "Sin señal activa"
+
+msgid "High correlation shows how often an active passage resembles another stem. Separation accuracy requires reference audio."
+msgstr "La correlación alta indica con qué frecuencia un pasaje activo se parece a otra pista. Para medir la precisión de la separación se necesita audio de referencia."
+
+msgid "Learn reference speed (REL)"
+msgstr "Calibrar velocidad (REL)"
+
+msgid "For unrecognized timecode, including CV02.5 or MK2/MK3, start the record at 0% pitch before ARM. Keep it spinning forward for one second. REL measures speed and direction only."
+msgstr "Si no se reconoce el código de tiempo, por ejemplo CV02.5 o MK2/MK3, inicia el disco con pitch al 0 % antes de pulsar ARM. Déjalo girar hacia delante un segundo. REL solo mide velocidad y dirección."
+
+msgid "CDJ jog"
+msgstr "Jog de CDJ"
+
+msgid "Drag the rim to bend pitch or the center to scratch"
+msgstr "Arrastra el borde para ajustar el tempo momentáneamente o el centro para hacer scratch"
+
+msgid "Jog bend pitch range"
+msgstr "Rango de pitch del jog"
+
+msgid "Automatic detection"
+msgstr "Detección automática"
+
+msgid "Timecode mode"
+msgstr "Modo de código de tiempo"
+
+msgid "Relative"
+msgstr "Relativo"
+
+msgid "DVS pitch range"
+msgstr "Rango de pitch DVS"
+
+msgid "Automatic calibration"
+msgstr "Calibración automática"
+
+msgid "Gain dB"
+msgstr "Ganancia dB"
+
+msgid "Phase °"
+msgstr "Fase °"
+
+msgid "Signal quality"
+msgstr "Calidad de señal"
+
+msgid "Tracking confidence"
+msgstr "Fiabilidad de lectura"
+
+msgid "ARM applies these settings and remembers the edition. Pitch range applies to REL and CDJ jog. ABS follows the record."
+msgstr "ARM aplica los ajustes y guarda la edición. El rango de pitch se aplica a REL y al jog de CDJ. ABS sigue el disco."
+
+msgid "Timecode can resume within 500 ms while audio input stays live. After an input failure or manual takeover, press ARM again."
+msgstr "Si la entrada de audio sigue activa, el código de tiempo puede reanudarse en menos de 500 ms. Tras un fallo de entrada o una intervención manual, pulsa ARM de nuevo."
+
+msgid "Enable band"
+msgstr "Activar banda"
+
+msgid "Mono bass (Hz)"
+msgstr "Graves mono (Hz)"
+
+msgid "Reset meters"
+msgstr "Reiniciar medidores"
+
+msgid "Bass compression and punch"
+msgstr "Compresión de graves con pegada"
+
+msgid "Wide stereo and clear highs"
+msgstr "Estéreo amplio y agudos claros"
+
+msgid "Tight dynamics for broadcast"
+msgstr "Dinámica controlada para radio"
+
+msgid "Moderate compression and peak headroom"
+msgstr "Compresión moderada con margen para picos"
+
+msgid "Gentle dynamics"
+msgstr "Compresión suave"
+
+msgid "Focused bass for outdoor playback"
+msgstr "Graves centrados para exteriores"
+
+msgid "Mix plan"
+msgstr "Plan de mezcla"
+
+msgid "Same genre only"
+msgstr "Solo el mismo género"
+
+msgid "Plan Automix"
+msgstr "Planificar Automix"
+
+msgid "Save Automix settings"
+msgstr "Guardar ajustes de Automix"
+
+msgid "Fade at 1×"
+msgstr "Transición a 1×"
+
+msgid "Too short for this fade"
+msgstr "Demasiado corto para esta transición"
+
+msgid "Genre mismatch or missing"
+msgstr "Género distinto o desconocido"
+
+msgid "After EQ, before fader"
+msgstr "Después del EQ, antes del fader"
+
+msgid "Parallel major"
+msgstr "Mayor homónimo"
+
+msgid "Parallel minor"
+msgstr "Menor homónimo"
+
+msgid "DJ-confirmed key {} · {}%"
+msgstr "Tonalidad confirmada por el DJ · {} · {}%"
+
+msgid "Music services and links"
+msgstr "Servicios de música y enlaces"
+
+msgid "Imported links"
+msgstr "Enlaces importados"
+
+msgid "Disconnect {} and remove the saved sign-in?"
+msgstr "¿Desconectar {} y eliminar el inicio de sesión guardado?"
+
+msgid "Cancel sign-in"
+msgstr "Cancelar inicio de sesión"
+
+msgid "Select Spotify separately to search its catalog. Playback opens in the service."
+msgstr "Selecciona Spotify por separado para buscar en su catálogo. La reproducción se abre en el servicio."
+
+msgid "Playback opens in the music service. For mixing, find your own audio in the library."
+msgstr "La reproducción se abre en el servicio de música. Para mezclar, busca tu propia copia en la biblioteca."
+
+msgid "Search online"
+msgstr "Buscar en línea"
+
+msgid "My playlists"
+msgstr "Mis listas"
+
+msgid "Show tracks"
+msgstr "Mostrar pistas"
+
+msgid "Fetch more"
+msgstr "Cargar más"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "MIDI message"
+msgstr "Mensaje MIDI"
+
+msgid "MIDI note"
+msgstr "Nota MIDI"
+
+msgid "MIDI channel"
+msgstr "Canal MIDI"
+
+msgid "Control number"
+msgstr "Número de control"
+
+msgid "Add assignment"
+msgstr "Añadir asignación"
+
+msgid "Waiting for MIDI input (10 s)"
+msgstr "Esperando entrada MIDI (10 s)"
+
+msgid "Already assigned. Select the existing row to edit it."
+msgstr "Ya asignado. Selecciona la asignación existente para editarla."
+
+msgid "Enable LEDs"
+msgstr "Activar LED"
+
+msgid "Disable LEDs"
+msgstr "Desactivar LED"
+
+msgid "No clear pulse. Set BPM manually or use tap tempo."
+msgstr "No hay un pulso claro. Introduce los BPM o marca el tempo."
+
+msgid "{} detected beats"
+msgstr "{} pulsos detectados"
+
+msgid "Interval variation {}%"
+msgstr "Variación relativa de los intervalos {}%"
+
+msgid "Analysis cancelled"
+msgstr "Análisis cancelado"
+
+msgid "{} succeeded, {} failed"
+msgstr "{} correctos, {} fallidos"
+
+msgid "Track {} of {}"
+msgstr "Pista {} de {}"
+
+msgid "Manual BPM"
+msgstr "BPM manual"
+
+msgid "Save BPM"
+msgstr "Guardar BPM"
+
+msgid "Keeps the saved downbeat or uses the analyzed downbeat. If neither exists, the grid starts at zero."
+msgstr "Conserva el primer tiempo guardado o usa el detectado. Si no hay ninguno, la cuadrícula empieza en cero."
+
+msgid "Add up to 128 new tracks"
+msgstr "Añadir hasta 128 pistas nuevas"
+
+msgid "Settings incl. audio devices"
+msgstr "Ajustes y dispositivos de audio"
+
+msgid "Confirm removal on all devices (keep audio)"
+msgstr "Quitar de todos los dispositivos (conservar audio)"
+
+msgid "Remove from synced library"
+msgstr "Quitar de la biblioteca sincronizada"
+
+msgid "Library view"
+msgstr "Vista de biblioteca"
+
+msgid "Automix"
+msgstr "Mezcla automática"
+
+msgid "Fade length in seconds"
+msgstr "Duración de la transición en segundos"
+
+msgid "Auto BPM"
+msgstr "BPM automático"
+
+msgid "Take over"
+msgstr "Tomar control"
+
+msgid "Fade now"
+msgstr "Mezclar ahora"
+
+msgid "Play next"
+msgstr "Siguiente pista"
+
+msgid "Music links"
+msgstr "Enlaces musicales"
+
+msgid "All services"
+msgstr "Todos los servicios"
+
+msgid "Import playlist"
+msgstr "Importar lista"
+
+msgid "Open in browser"
+msgstr "Abrir en el navegador"
+
+msgid "Min BPM"
+msgstr "BPM mín."
+
+msgid "Max BPM"
+msgstr "BPM máx."
+
+msgid "Import M3U, M3U8 or Spotify YourLibrary.json. Links stay in this session. Open them in the browser or search your local library."
+msgstr "Importa M3U, M3U8 o YourLibrary.json de Spotify. Los enlaces duran esta sesión. Ábrelos en el navegador o busca las pistas en tu biblioteca."
+
+msgid "Live stream"
+msgstr "Emisión en directo"
+
+msgid "Platform"
+msgstr "Plataforma"
+
+msgid "Encoder preset"
+msgstr "Perfil del codificador"
+
+msgid "Ingest server"
+msgstr "Servidor de emisión"
+
+msgid "Stream key"
+msgstr "Clave de emisión"
+
+msgid "Optional OAuth token"
+msgstr "Token OAuth opcional"
+
+msgid "Channel or video ID"
+msgstr "Canal o ID de vídeo"
+
+msgid "Tags"
+msgstr "Etiquetas"
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "Overlay text"
+msgstr "Texto superpuesto"
+
+msgid "PNG logo path"
+msgstr "Ruta del logotipo PNG"
+
+msgid "Track title"
+msgstr "Título de la pista"
+
+msgid "Viewers"
+msgstr "Espectadores"
+
+msgid "Font %"
+msgstr "Letra %"
+
+msgid "Check server"
+msgstr "Comprobar servidor"
+
+msgid "Local rehearsal"
+msgstr "Ensayo local"
+
+msgid "Confirm live broadcast"
+msgstr "Confirmar emisión"
+
+msgid "Go live"
+msgstr "Emitir"
+
+msgid "This sends master audio and the overlay to the selected server."
+msgstr "El audio maestro y las superposiciones se enviarán al servidor seleccionado."
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Publish channel info"
+msgstr "Publicar datos del canal"
+
+msgid "Library (incl. file paths)"
+msgstr "Biblioteca (incluye rutas)"
+
+msgid "Hot cues"
+msgstr "Hot cues"
+
+msgid "Beat grids"
+msgstr "Rejillas de ritmo"
+
+msgid "Playlists"
+msgstr "Listas"
+
+msgid "Quantize"
+msgstr "Cuantización"
+
+msgid "Pending uploads"
+msgstr "Envíos pendientes"
+
+msgid "Checking local changes"
+msgstr "Leyendo cambios locales"
+
+msgid "Sending and receiving"
+msgstr "Enviando y recibiendo"
+
+msgid "Syncing mixer"
+msgstr "Sincronizando mezclador"
+
+msgid "Offline"
+msgstr "Sin conexión"
+
+msgid "Sync error"
+msgstr "Error de sincronización"
+
+msgid "Pending changes"
+msgstr "Cambios pendientes"
+
+msgid "Not synced"
+msgstr "Sin sincronizar"
+
+msgid "Synchronized"
+msgstr "Sincronizado"
+
+msgid "Retry in"
+msgstr "Reintento en"
+
+msgid "Pending downloads"
+msgstr "Por aplicar"
+
+msgid "Next change"
+msgstr "Siguiente cambio"
+
+msgid "Apply change"
+msgstr "Aplicar cambio"
+
+msgid "Sync interval"
+msgstr "Intervalo de sincronización"
+
+msgid "Import this entry’s beatgrid"
+msgstr "Importar la cuadrícula rítmica de esta entrada"
+
+msgid "Publish selected crate"
+msgstr "Publicar la colección seleccionada"
+
+msgid "List cloud sets"
+msgstr "Mostrar sets en la nube"
+
+msgid "Cloud sets"
+msgstr "Sets en la nube"
+
+msgid "Move up in playlist"
+msgstr "Subir en la lista"
+
+msgid "Move down in playlist"
+msgstr "Bajar en la lista"
+
+msgid "All findings"
+msgstr "Todos los resultados"
+
+msgid "Exact copies"
+msgstr "Copias exactas"
+
+msgid "Possible edits"
+msgstr "Posibles versiones"
+
+msgid "Unchecked files"
+msgstr "Archivos sin comprobar"
+
+msgid "Filter findings"
+msgstr "Filtrar resultados"
+
+msgid "DJ-confirmed key {}"
+msgstr "Tonalidad confirmada por el DJ {}"
+
+msgid "Track {}%"
+msgstr "Pista {} %"
+
+msgid "Preparation"
+msgstr "Preparación"
+
+msgid "Title, artist and genre complete"
+msgstr "Título, artista y género completos"
+
+msgid "Check title, artist and genre"
+msgstr "Revisar título, artista y género"
+
+msgid "Session statistics"
+msgstr "Estadísticas de la sesión"
+
+msgid "Genre distribution"
+msgstr "Distribución por género"
+
+msgid "Transition types"
+msgstr "Tipos de transición"
+
+msgid "Most played tracks"
+msgstr "Pistas más reproducidas"
+
+msgid "Previous page"
+msgstr "Página anterior"
+
+msgid "No events recorded for this statistic."
+msgstr "No se registraron eventos para esta estadística."
+
+msgid "Unknown genre"
+msgstr "Género desconocido"
+
+msgid "Echo out"
+msgstr "Salida con eco"
+
+msgid "Backspin"
+msgstr "Giro inverso"
+
+msgid "Brake"
+msgstr "Frenado"
+
+msgid "Permanently delete the mix session “{}”?"
+msgstr "¿Eliminar definitivamente la sesión de mezcla «{}»?"
+
+msgid "Keep recorded audio files"
+msgstr "Conservar los archivos de audio grabados"
+
+msgid "Audio segments belonging only to this session will also be deleted."
+msgstr "También se eliminarán los segmentos de audio que pertenezcan solo a esta sesión."
+
+msgid "Interrupted session"
+msgstr "Sesión interrumpida"
+
+msgid "Monthly trends"
+msgstr "Evolución mensual"
+
+msgid "Previous year"
+msgstr "Año anterior"
+
+msgid "Next year"
+msgstr "Año siguiente"
+
+msgid "{} sessions"
+msgstr "{} sesiones"
+
+msgid "{} distinct tracks in {} plays"
+msgstr "{} pistas distintas en {} reproducciones"
+
+msgid "{} rated transitions"
+msgstr "{} transiciones evaluadas"
+
+msgid "Export all sessions"
+msgstr "Exportar todas las sesiones"
+
+msgid "Export session as JSON"
+msgstr "Exportar sesión como JSON"
+
+msgid "Export session as CSV"
+msgstr "Exportar sesión como CSV"
+
+msgid "Export session summary as PDF"
+msgstr "Exportar resumen de sesión como PDF"
+
+msgid "Session totals"
+msgstr "Estadísticas generales"
+
+msgid "{} sessions · {} mixing time · {} distinct tracks played"
+msgstr "{} sesiones · {} de mezcla · {} pistas distintas reproducidas"
+
+msgid "Sessions in the last 7 days: {} · last 30 days: {}"
+msgstr "Sesiones en los últimos 7 días: {} · últimos 30 días: {}"
+
+msgid "Most played genres: {}"
+msgstr "Géneros más reproducidos: {}"
+
+msgid "First page"
+msgstr "Primera página"
+
+msgid "From YYYY-MM-DD"
+msgstr "Desde AAAA-MM-DD"
+
+msgid "Through YYYY-MM-DD"
+msgstr "Hasta AAAA-MM-DD"
+
+msgid "Venue"
+msgstr "Lugar"
+
+msgid "All sessions"
+msgstr "Todas las sesiones"
+
+msgid "Without recording"
+msgstr "Sin grabación"
+
+msgid "Recording status"
+msgstr "Estado de grabación"
+
+msgid "Minimum tracks"
+msgstr "Mínimo de pistas"
+
+msgid "Minimum quality"
+msgstr "Calidad mínima"
+
+msgid "Track count"
+msgstr "Número de pistas"
+
+msgid "Sort sessions by"
+msgstr "Ordenar sesiones por"
+
+msgid "Ascending"
+msgstr "Ascendente"
+
+msgid "Apply filters"
+msgstr "Aplicar filtros"
+
+msgid "Clear filters"
+msgstr "Borrar filtros"
+
+msgid "Mix quality: {}/100"
+msgstr "Calidad de mezcla: {}/100"
+
+msgid "Peak energy: {}%"
+msgstr "Energía máxima: {}%"
+
+msgid "Session transitions"
+msgstr "Transiciones de la sesión"
+
+msgid "Instant cut"
+msgstr "Corte instantáneo"
+
+msgid "Crossfade"
+msgstr "Fundido cruzado"
+
+msgid "Deck overlap"
+msgstr "Solapamiento de decks"
+
+msgid "Compatible keys"
+msgstr "Tonalidades compatibles"
+
+msgid "Key contrast"
+msgstr "Contraste tonal"
+
+msgid "Recorded"
+msgstr "Grabada"
+
+msgid "Track loads"
+msgstr "Pistas cargadas"
+
+msgid "Next tracks"
+msgstr "Pistas siguientes"
+
+msgid "Close track list"
+msgstr "Cerrar lista de pistas"
+
+msgid "Completed sessions to keep"
+msgstr "Sesiones finalizadas que se conservarán"
+
+msgid "Apply and delete older sessions"
+msgstr "Aplicar y eliminar sesiones anteriores"
+
+msgid "Apply limit"
+msgstr "Aplicar límite"
+
+msgid "Venue (optional)"
+msgstr "Lugar (opcional)"
+
+msgid "Listeners (optional)"
+msgstr "Oyentes (opcional)"
+
+msgid "Listeners: {}"
+msgstr "Oyentes: {}"
+
+msgid "Save session details"
+msgstr "Guardar datos de la sesión"
+
+msgid "Latest sessions"
+msgstr "Sesiones recientes"
+
+msgid "Older sessions"
+msgstr "Sesiones anteriores"
+
+msgid "End session"
+msgstr "Finalizar sesión"
+
+msgid "Tracks loaded: {}"
+msgstr "Pistas cargadas: {}"
+
+msgid "Key distribution"
+msgstr "Distribución de tonalidades"
+
+msgid "Known keys"
+msgstr "Tonalidades conocidas"
+
+msgid "Balance"
+msgstr "Equilibrio"
+
+msgid "No known keys"
+msgstr "Sin tonalidades conocidas"
+
+msgid "Evenness of known keys: 0 = one key, 100 = all 24 equally frequent."
+msgstr "Distribución de tonalidades conocidas: 0 = una tonalidad, 100 = las 24 por igual."
+
+msgid "Find tracks for this key"
+msgstr "Buscar pistas para esta tonalidad"
+
+msgid "Most frequent keys"
+msgstr "Tonalidades más frecuentes"
+
+msgid "Suggested transitions"
+msgstr "Transiciones sugeridas"
+
+msgid "Selected key"
+msgstr "Tonalidad seleccionada"
+
+msgid "Open harmonic mixing"
+msgstr "Abrir mezcla armónica"
+
+msgid "✓ Perfect match · Blend on a phrase boundary."
+msgstr "✓ Perfecta · Mezcla en un cambio de frase."
+
+msgid "↕ Energy shift · Move one semitone up or down."
+msgstr "↕ Energía · Sube o baja un semitono."
+
+msgid "◐ Major/minor · Keep the number and change rings."
+msgstr "◐ Mayor/menor · Conserva el número y cambia de anillo."
+
+msgid "! Advanced · Separate melodies with a drum break."
+msgstr "! Avanzada · Separa las melodías con un pasaje de batería."
+
+msgid "Keep the number and switch mood on a phrase boundary."
+msgstr "Conserva el número y cambia de ambiente al final de la frase."
+
+msgid "Overlap the phrases and listen for competing melodies."
+msgstr "Superpón las frases y escucha si las melodías chocan."
+
+msgid "Introduce the new bassline after the old melody ends."
+msgstr "Introduce el bajo nuevo cuando termine la melodía anterior."
+
+msgid "Use a drum break to separate the two melodies."
+msgstr "Usa un pasaje de batería para separar las melodías."
+
+msgid "Crossfader assignment"
+msgstr "Asignación del crossfader"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Mute"
+msgstr "Silenciar"
+
+msgid "Solo"
+msgstr "Solo"
+
+msgid "Clear solos"
+msgstr "Quitar todos los solos"
+
+msgid "Channel active"
+msgstr "Canal activo"
+
+msgid "Channel inactive"
+msgstr "Canal inactivo"
+
+msgid "Reset channel"
+msgstr "Restablecer canal"
+
+msgid "Master volume"
+msgstr "Volumen maestro"
+
+msgid "Master peak"
+msgstr "Pico maestro"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "Peak"
+msgstr "Pico"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Play"
+msgstr "Reproducir"
+
+msgid "Phrase guide"
+msgstr "Guía de frases"
+
+msgid "Sync direction"
+msgstr "Dirección de sincronización"
+
+msgid "Beat sync"
+msgstr "Sincronización de pulsos"
+
+msgid "Bar sync"
+msgstr "Sincronización de compases"
+
+msgid "Phrase sync"
+msgstr "Sincronización de frases"
+
+msgid "Smart sync"
+msgstr "Sincronización inteligente"
+
+msgid "Sync mode"
+msgstr "Modo de sincronización"
+
+msgid "Phrase"
+msgstr "Frase"
+
+msgid "Tolerance (%)"
+msgstr "Tolerancia (%)"
+
+msgid "Global"
+msgstr "Global"
+
+msgid "Global tolerance"
+msgstr "Tolerancia global"
+
+msgid "Key tolerance"
+msgstr "Tolerancia de tonalidad"
+
+msgid "Phrase tolerance"
+msgstr "Tolerancia de frases"
+
+msgid "Energy tolerance"
+msgstr "Tolerancia de energía"
+
+msgid "Apply best sync"
+msgstr "Aplicar la mejor sugerencia"
+
+msgid "Mixer controls below"
+msgstr "Controles del mezclador debajo"
+
+msgid "Save gain"
+msgstr "Guardar ganancia"
+
+msgid "Load file"
+msgstr "Cargar archivo"
+
+msgid "Load from library"
+msgstr "Cargar desde la biblioteca"
+
+msgid "Deck synchronization"
+msgstr "Sincronización de platos"
+
+msgid "Tempo master"
+msgstr "Plato maestro"
+
+msgid "Stop sync"
+msgstr "Detener sincronización"
+
+msgid "Sync follower"
+msgstr "Sincronizar plato seguidor"
+
+msgid "Bar / beat"
+msgstr "Compás / pulso"
+
+msgid "Follower − master (BPM)"
+msgstr "Seguidor − maestro (BPM)"
+
+msgid "Beat phase error"
+msgstr "Error de fase en pulsos"
+
+msgid "Tap draft BPM"
+msgstr "Marcar BPM del borrador de rejilla"
+
+msgid "Date"
+msgstr "Fecha"
+
+msgid "Export copy"
+msgstr "Exportar copia"
+
+msgid "Lossless"
+msgstr "Sin pérdida"
+
+msgid "Master output"
+msgstr "Salida máster"
+
+msgid "Mix recorder"
+msgstr "Grabadora de mezclas"
+
+msgid "Next split"
+msgstr "Próxima división"
+
+msgid "Permanently delete the selected recording?"
+msgstr "¿Eliminar definitivamente la grabación seleccionada?"
+
+msgid "Quality"
+msgstr "Calidad"
+
+msgid "Recording disk has less than 500 MB free."
+msgstr "Quedan menos de 500 MB libres para grabar."
+
+msgid "Recording format"
+msgstr "Formato de grabación"
+
+msgid "Recording name"
+msgstr "Nombre de grabación"
+
+msgid "Recording source"
+msgstr "Fuente de grabación"
+
+msgid "Recordings"
+msgstr "Grabaciones"
+
+msgid "Resume"
+msgstr "Reanudar"
+
+msgid "Reverse sort order"
+msgstr "Invertir el orden"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Sort recordings"
+msgstr "Ordenar grabaciones"
+
+msgid "Split (min)"
+msgstr "Dividir (min)"
+
+msgid "Split interval in minutes"
+msgstr "Intervalo de división en minutos"
+
+msgid "Start recording"
+msgstr "Iniciar grabación"
+
+msgid "Stop and save"
+msgstr "Detener y guardar"
+
+msgid "Unfinished folders: {} · Unreadable entries: {}"
+msgstr "Carpetas sin finalizar: {} · Entradas ilegibles: {}"
+
+msgid "Waveform analysis"
+msgstr "Análisis de forma de onda"
+
+msgid "Export PNG"
+msgstr "Exportar PNG"
+
+msgid "Combined image"
+msgstr "Imagen combinada"
+
+msgid "Waveform"
+msgstr "Forma de onda"
+
+msgid "Spectrogram"
+msgstr "Espectrograma"
+
+msgid "PNG content"
+msgstr "Contenido del PNG"
+
+msgid "Zoom 8 s"
+msgstr "Zoom 8 s"
+
+msgid "Live spectrum"
+msgstr "Espectro en directo"
+
+msgid "Waveform view"
+msgstr "Vista de forma de onda"
+
+msgid "Waveform resolution"
+msgstr "Resolución de forma de onda"
+
+msgid "FFT size"
+msgstr "Tamaño de FFT"
+
+msgid "Default"
+msgstr "Predeterminado"
+
+msgid "Frequency"
+msgstr "Frecuencia"
+
+msgid "Rainbow"
+msgstr "Arcoíris"
+
+msgid "Hot"
+msgstr "Cálido"
+
+msgid "Cool"
+msgstr "Frío"
+
+msgid "Grayscale"
+msgstr "Escala de grises"
+
+msgid "Color scheme"
+msgstr "Esquema de color"
+
+msgid "Overview"
+msgstr "Vista general"
+
+msgid "Deck"
+msgstr "Plato"
+
+msgid "Track tap tempo"
+msgstr "Marcar tempo de la pista"
+
+msgid "Tap four steady beats with Space to save the tempo. For a new grid, the first tap marks bar 1."
+msgstr "Marca cuatro pulsos regulares con la barra espaciadora para guardar el tempo. En una rejilla nueva, el primer pulso marca el compás 1."
+
+msgid "Taps"
+msgstr "Pulsaciones"
+
+msgid "{} triggers"
+msgstr "{} disparos"
+
+msgid "Add cut"
+msgstr "Añadir corte"
+
+msgid "Apply effects to selection"
+msgstr "Aplicar efectos a la selección"
+
+msgid "Beats"
+msgstr "Pulsos"
+
+msgid "Clone"
+msgstr "Duplicar"
+
+msgid "Custom"
+msgstr "Manual"
+
+msgid "Delay (%)"
+msgstr "Retardo (%)"
+
+msgid "Export JSON"
+msgstr "Exportar JSON"
+
+msgid "Filter (%)"
+msgstr "Filtro (%)"
+
+msgid "Finish take"
+msgstr "Finalizar toma"
+
+msgid "Import JSON"
+msgstr "Importar JSON"
+
+msgid "Live remix"
+msgstr "Remezcla en vivo"
+
+msgid "Load pattern"
+msgstr "Cargar patrón"
+
+msgid "Load preset"
+msgstr "Cargar preset"
+
+msgid "Merge"
+msgstr "Unir"
+
+msgid "Move down"
+msgstr "Bajar"
+
+msgid "Move up"
+msgstr "Subir"
+
+msgid "Pattern or preset name"
+msgstr "Nombre de patrón o preset"
+
+msgid "Phrases"
+msgstr "Frases"
+
+msgid "Pitch (semitones)"
+msgstr "Tono (semitonos)"
+
+msgid "Play arrangement"
+msgstr "Reproducir arreglo"
+
+msgid "Play take"
+msgstr "Reproducir toma"
+
+msgid "Preset description"
+msgstr "Descripción del preset"
+
+msgid "Record triggers"
+msgstr "Grabar disparos"
+
+msgid "Reverb (%)"
+msgstr "Reverberación (%)"
+
+msgid "Reverse"
+msgstr "Invertir"
+
+msgid "Save pattern"
+msgstr "Guardar patrón"
+
+msgid "Save preset"
+msgstr "Guardar preset"
+
+msgid "Saved patterns"
+msgstr "Patrones guardados"
+
+msgid "Saved presets"
+msgstr "Presets guardados"
+
+msgid "Slice interval"
+msgstr "Intervalo de corte"
+
+msgid "Slice mode"
+msgstr "Modo de corte"
+
+msgid "Slice on grid"
+msgstr "Cortar en la rejilla"
+
+msgid "Source frame"
+msgstr "Fotograma de audio de origen"
+
+msgid "Trigger"
+msgstr "Disparar"
+
+msgid "Attack (ms)"
+msgstr "Ataque (ms)"
+
+msgid "Ceiling (dB)"
+msgstr "Techo (dB)"
+
+msgid "Compressor"
+msgstr "Compresor"
+
+msgid "Compressor and width"
+msgstr "Compresor y anchura"
+
+msgid "Custom 1"
+msgstr "Propio 1"
+
+msgid "Custom 2"
+msgstr "Propio 2"
+
+msgid "Custom 3"
+msgstr "Propio 3"
+
+msgid "Custom 4"
+msgstr "Propio 4"
+
+msgid "EQ and exciter"
+msgstr "EQ y excitador"
+
+msgid "Exciter"
+msgstr "Excitador"
+
+msgid "Exciter (%)"
+msgstr "Excitador (%)"
+
+msgid "High (Hz)"
+msgstr "Agudos (Hz)"
+
+msgid "High (dB)"
+msgstr "Agudos (dB)"
+
+msgid "High band"
+msgstr "Banda aguda"
+
+msgid "Knee (dB)"
+msgstr "Codo (dB)"
+
+msgid "Limiter"
+msgstr "Limitador"
+
+msgid "Load"
+msgstr "Cargar"
+
+msgid "Load mastering preset"
+msgstr "Cargar preajuste de masterización"
+
+msgid "Lookahead (ms)"
+msgstr "Anticipación (ms)"
+
+msgid "Low (Hz)"
+msgstr "Graves (Hz)"
+
+msgid "Low (dB)"
+msgstr "Graves (dB)"
+
+msgid "Low band"
+msgstr "Banda grave"
+
+msgid "Makeup (dB)"
+msgstr "Compensación (dB)"
+
+msgid "Mastering"
+msgstr "Masterización"
+
+msgid "Mastering enabled"
+msgstr "Masterización activa"
+
+msgid "Mastering preset"
+msgstr "Preajuste de masterización"
+
+msgid "Mastering stage"
+msgstr "Etapa de masterización"
+
+msgid "Mid (Hz)"
+msgstr "Medios (Hz)"
+
+msgid "Mid (dB)"
+msgstr "Medios (dB)"
+
+msgid "Mid band"
+msgstr "Banda media"
+
+msgid "Move"
+msgstr "Mover"
+
+msgid "Move stage"
+msgstr "Mover etapa"
+
+msgid "Multiband"
+msgstr "Multibanda"
+
+msgid "Neutral"
+msgstr "Neutro"
+
+msgid "Ratio"
+msgstr "Relación"
+
+msgid "Release (ms)"
+msgstr "Relajación (ms)"
+
+msgid "Save mastering preset"
+msgstr "Guardar preajuste de masterización"
+
+msgid "Side gain (dB)"
+msgstr "Ganancia lateral (dB)"
+
+msgid "Stage position"
+msgstr "Posición de la etapa"
+
+msgid "Threshold (dB)"
+msgstr "Umbral (dB)"
+
+msgid "True peak overload"
+msgstr "Sobrecarga de pico real"
+
+msgid "Width (%)"
+msgstr "Anchura (%)"
+
+msgid "MIDI mapping"
+msgstr "Asignación MIDI"
+
+msgid "MIDI input"
+msgstr "Entrada MIDI"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Input activity"
+msgstr "Actividad de entrada"
+
+msgid "Assigned MIDI controls"
+msgstr "Controles MIDI asignados"
+
+msgid "DJ function"
+msgstr "Función de DJ"
+
+msgid "Toggle"
+msgstr "Alternar"
+
+msgid "Momentary"
+msgstr "Momentáneo"
+
+msgid "Absolute"
+msgstr "Absoluto"
+
+msgid "Relative (two’s complement)"
+msgstr "Relativo (complemento a dos)"
+
+msgid "Control mode"
+msgstr "Modo de control"
+
+msgid "Response curve"
+msgstr "Curva de respuesta"
+
+msgid "MIDI Learn"
+msgstr "Aprendizaje MIDI"
+
+msgid "Save assignment"
+msgstr "Guardar asignación"
+
+msgid "Remove assignment"
+msgstr "Eliminar asignación"
+
+msgid "Check for updates"
+msgstr "Buscar actualizaciones"
+
+msgid "Stable"
+msgstr "Estable"
+
+msgid "Beta"
+msgstr "Beta"
+
+msgid "Update channel"
+msgstr "Canal de actualizaciones"
+
+msgid "Download package"
+msgstr "Descargar paquete"
+
+msgid "Release notes"
+msgstr "Notas de la versión"
+
+msgid "Bass"
+msgstr "Bajo"
+
+msgid "Clear cache"
+msgstr "Vaciar caché"
+
+msgid "Confirm clear cache"
+msgstr "Confirmar vaciado"
+
+msgid "Drums"
+msgstr "Batería"
+
+msgid "Dry"
+msgstr "Sin efecto"
+
+msgid "Effect amount"
+msgstr "Nivel de efecto"
+
+msgid "Headphones"
+msgstr "Auriculares"
+
+msgid "Other"
+msgstr "Otros"
+
+msgid "Prepare marked"
+msgstr "Preparar marcadas"
+
+msgid "Prepare stems"
+msgstr "Preparar stems"
+
+msgid "Preset name"
+msgstr "Nombre del preajuste"
+
+msgid "RMS and clipping describe signal level. Separation accuracy requires reference audio."
+msgstr "El nivel RMS y la saturación describen la señal. La precisión de separación requiere pistas de referencia."
+
+msgid "Reverb"
+msgstr "Reverberación"
+
+msgid "Stem mixer"
+msgstr "Mezclador de stems"
+
+msgid "Stem volume"
+msgstr "Volumen del stem"
+
+msgid "Use stems"
+msgstr "Usar stems"
+
+msgid "Vocals"
+msgstr "Voz"
+
+msgid "Video mixer"
+msgstr "Mezclador de vídeo"
+
+msgid "Capture PNG"
+msgstr "Guardar fotograma PNG"
+
+msgid "Load video"
+msgstr "Cargar vídeo"
+
+msgid "Unlink audio"
+msgstr "Desvincular audio"
+
+msgid "Link deck audio"
+msgstr "Cargar audio del vídeo en el deck"
+
+msgid "Single"
+msgstr "Vista única"
+
+msgid "Split screen"
+msgstr "Pantalla dividida"
+
+msgid "Picture in picture"
+msgstr "Imagen en imagen"
+
+msgid "Side by side"
+msgstr "Lado a lado"
+
+msgid "Fade"
+msgstr "Fundido"
+
+msgid "Wipe"
+msgstr "Barrido"
+
+msgid "Slide"
+msgstr "Deslizamiento"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Dissolve"
+msgstr "Disolución"
+
+msgid "Ease in"
+msgstr "Aceleración"
+
+msgid "Ease out"
+msgstr "Desaceleración"
+
+msgid "Ease in/out"
+msgstr "Aceleración y desaceleración"
+
+msgid "Duration in tenths of a second"
+msgstr "Duración en décimas de segundo"
+
+msgid "Start transition"
+msgstr "Iniciar transición"
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "Saturation"
+msgstr "Saturación"
+
+msgid "Hue"
+msgstr "Tono"
+
+msgid "Blur"
+msgstr "Desenfoque"
+
+msgid "Sepia"
+msgstr "Sepia"
+
+msgid "Invert"
+msgstr "Invertir"
+
+msgid "Chroma key"
+msgstr "Clave de color"
+
+msgid "Tolerance"
+msgstr "Tolerancia"
+
+msgid "Smoothing"
+msgstr "Suavizado"
+
+msgid "Apply video effects"
+msgstr "Aplicar efectos de vídeo"
+
+msgid "Auto"
+msgstr "Automático"

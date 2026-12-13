@@ -8,6 +8,7 @@ import { DjAction, HotCuePad, NudgeHold, VirtualPlatter } from "controls.slint";
 import { WaveformStrip } from "waveform.slint";
 
 export component CompactDeck inherits Rectangle {
+    in property <int> deck-index;
     in property <SectionJumpView> section-jump;
     callback select-section(int);
     callback arm-section();
@@ -130,7 +131,8 @@ export component CompactDeck inherits Rectangle {
             VirtualPlatter {
                 virtual-mode: root.controller-mode;
                 angle: root.platter-angle; touched: root.platter-touched;
-                scratch-enabled: root.controller-mode && root.loaded && !root.loading;
+                cues: root.hot-cues;
+                scratch-enabled: root.audio-enabled && root.loaded && !root.loading;
                 mouse-owned: root.platter-mouse-owned;
                 scratch-pointer(action, x, y) => { root.scratch-pointer(action, x, y); }
                 metadata-known: root.loaded; deck-label: root.deck-label; bpm: root.platter-bpm; time: root.platter-time;
@@ -150,7 +152,15 @@ HorizontalLayout {
 
 
         }
-WaveformStrip { height: 42px; overview: true; picture: root.waveform-picture; section-mark: root.section-jump.supported ? root.section-jump.mark : -1; deck-label: root.deck-label; accent: root.accent; values: root.waveform; colors: root.colors; hot-cues: root.hot-cues; loop-range: root.loop-range; position: root.position; marker: root.position; enabled: !root.audio-enabled || root.loaded; seek(value) => { if root.audio-enabled { root.seek(value); } else { root.position = value; } } }
+            WaveformStrip {
+                deck-index: root.deck-index;
+                height: 42px; overview: true; picture: root.waveform-picture;
+                section-mark: root.section-jump.supported ? root.section-jump.mark : -1;
+                deck-label: root.deck-label; accent: root.accent; values: root.waveform;
+                colors: root.colors; hot-cues: root.hot-cues; loop-range: root.loop-range;
+                position: root.position; marker: root.position; enabled: !root.audio-enabled || root.loaded;
+                seek(value) => { if root.audio-enabled { root.seek(value); } else { root.position = value; } }
+            }
 
 
             horizontal-stretch: 1;
@@ -344,6 +354,9 @@ DjAction { height: 20px; text: @tr("STUTTER"); accessible-label: deck-label + @t
 }
 
 export component DeckPlaceholder inherits Rectangle {
+    in property <bool> can-load;
+    callback load();
+    in property <int> deck-index;
     in property <string> deck-label;
     in property <brush> accent;
     in property <DeckSlotData> track-data;
@@ -360,14 +373,13 @@ export component DeckPlaceholder inherits Rectangle {
     border-width: root.collapsed ? 0px : 1px;
     border-color: DjTheme.divider;
     accessible-role: groupbox;
-    accessible-label: root.deck-label + @tr(" data placeholder");
-    accessible-description: @tr("Display-only slot. No Deck C/D audio engine or input routing.");
+    accessible-label: root.deck-label;
     VerticalLayout {
         padding: 6px; spacing: 3px;
         HorizontalLayout {
-            height: 18px;
+            height: 24px;
             Text { text: root.deck-label; color: root.accent; font-weight: 700; }
-            Text { text: @tr("READ ONLY / NO AUDIO"); color: DjTheme.text-secondary; font-size: 10px; }
+            Text { text: @tr("Mixer controls below"); color: DjTheme.text-secondary; font-size: 10px; }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -385,13 +397,14 @@ export component DeckPlaceholder inherits Rectangle {
                 Text { text: root.track-data.title == "" ? @tr("No data connected") : root.track-data.title; color: DjTheme.text-primary; font-size: 14px; overflow: elide; }
                 if root.track-data.artist != "" : Text { text: root.track-data.artist; color: DjTheme.text-secondary; font-size: 11px; overflow: elide; }
                 WaveformStrip {
+                    deck-index: root.deck-index;
                     height: 18px; deck-label: root.deck-label; overview: true;
                     accent: root.accent; values: root.waveform; colors: root.colors;
                     enabled: false; position: 0; marker: 0;
                 }
                 HorizontalLayout {
                     spacing: 3px;
-                    DjAction { text: @tr("LOAD"); enabled: false; }
+                    DjAction { text: @tr("LOAD"); accessible-label: root.deck-label + @tr(" load track"); enabled: root.can-load; clicked => { root.load(); } }
                     DjAction { text: @tr("PLAY"); enabled: false; }
                     DjAction { text: @tr("CUE"); enabled: false; }
                     DjAction { text: @tr("SYNC"); enabled: false; }

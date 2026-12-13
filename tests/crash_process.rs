@@ -5,9 +5,15 @@ use std::{
     io::Read,
     path::Path,
     process::{Child, Command, Stdio},
+    sync::{Mutex, MutexGuard, OnceLock},
     thread,
     time::{Duration, Instant},
 };
+
+fn process_probe_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
+}
 
 fn wait(child: &mut Child, timeout: Duration) -> std::process::ExitStatus {
     let start = Instant::now();
@@ -44,6 +50,7 @@ fn probe_with(
     std::process::ExitStatus,
     Duration,
 ) {
+    let _serial = process_probe_lock();
     let temp = tempfile::tempdir().unwrap();
     let store = CrashStore::open(temp.path().join("reports")).unwrap();
     let stderr_path = temp.path().join("probe.stderr");
@@ -102,6 +109,7 @@ fn startup_preserves_windows_error_flags_on_success_failure_and_shutdown() {
 }
 
 fn assert_startup_probe_success(mode: &str) {
+    let _serial = process_probe_lock();
     let temp = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_drdjpro-ui-spike"))
         .arg("--crash-startup-probe")

@@ -1,5 +1,9 @@
 //! Bounded single-producer PCM handoff; no native or decoder work in callback.
-use crate::{Decoder, Error, Observation, Record, MAX_BLOCK_FRAMES};
+use crate::{
+    calibration::Processor,
+    detection::{Selection, Selector},
+    Calibration, Error, Observation, Record, MAX_BLOCK_FRAMES,
+};
 use std::{
     cell::Cell,
     marker::PhantomData,
@@ -150,9 +154,49 @@ pub struct InputSnapshot {
     pub lost_frames: u64,
     pub observed_at: Instant,
 }
+/// Worker measurements published together with exactly one input snapshot.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Telemetry {
+    /// Explicit choice or the edition locked by automatic detection.
+    pub record: Option<Record>,
+    /// Multiple editions produced valid positions. An explicit choice is required.
+    pub ambiguous: bool,
+    /// The explicitly selected relative decoder has learned its reference.
+    pub relative_ready: bool,
+    /// Signal quality and tracking accuracy, in percent.
+    pub quality: f32,
+    pub accuracy: f32,
+    pub gain_db: f32,
+    pub calibrated: bool,
+    /// Changes on overflow, stale PCM or capture timeout. Re-arm after a change.
+    pub hard_epoch: u64,
+}
+impl Telemetry {
+    fn discontinuity(&mut self, selector: &mut Selector, processor: &mut Processor) {
+        selector.reset();
+        processor.reset();
+        *self = Self {
+            record: selector.record(),
+            ambiguous: selector.ambiguous(),
+            relative_ready: selector.relative_ready(),
+            hard_epoch: self.hard_epoch.saturating_add(1),
+            ..Self::default()
+        };
+    }
+
+    fn update(&mut self, selector: &Selector, processor: &Processor) {
+        self.record = selector.record();
+        self.ambiguous = selector.ambiguous();
+        self.relative_ready = selector.relative_ready();
+        (self.quality, self.accuracy, self.gain_db, self.calibrated) = processor.stats();
+    }
+}
+
+type Published = Arc<Mutex<(Arc<InputSnapshot>, Telemetry)>>;
+
 /// Owned reader/decoder. Drop signals stop without joining blocked native cleanup.
 pub struct InputCapture {
-    snapshot: Arc<Mutex<Arc<InputSnapshot>>>,
+    snapshot: Published,
     stop: Arc<AtomicBool>,
 }
 /// Two-phase native ownership: return the guard before starting it, so a start
@@ -161,16 +205,17 @@ pub trait InputStream: 'static {
     /// Start exactly once on its owning worker; errors never imply a retry.
     fn start(&mut self) -> Result<(), String>;
 }
-struct ExitState(Arc<Mutex<Arc<InputSnapshot>>>);
+struct ExitState(Published);
 impl Drop for ExitState {
     fn drop(&mut self) {
         let mut slot = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if !matches!(slot.state, InputState::Failed(_) | InputState::Stopped) {
-            let mut state = (**slot).clone();
+        if !matches!(slot.0.state, InputState::Failed(_) | InputState::Stopped) {
+            let mut state = slot.0.as_ref().clone();
             state.revision = state.revision.saturating_add(1);
             state.state = InputState::Stopped;
             state.observed_at = Instant::now();
-            *slot = Arc::new(state);
+            slot.0 = Arc::new(state);
+            slot.1.relative_ready = false;
         }
     }
 }
@@ -181,9 +226,39 @@ impl InputCapture {
         record: Record,
         phono: bool,
     ) -> std::io::Result<Self> {
-        Self::spawn(device.rate, record, phono, move |producer| {
-            crate::native_input::open(device, producer)
-        })
+        Self::configured(device, Some(record), phono, Calibration::default())
+    }
+    /// Select an input and calibration. With no edition selected, the worker
+    /// probes all supported records before publishing its first position.
+    pub fn configured(
+        device: crate::InputDevice,
+        record: Option<Record>,
+        phono: bool,
+        calibration: Calibration,
+    ) -> std::io::Result<Self> {
+        Self::spawn_configured(
+            device.rate,
+            Selection::Profiles(record),
+            phono,
+            calibration,
+            move |producer| crate::native_input::open(device, producer),
+        )
+    }
+    /// Learn relative control from calibrated PCM alone. No xwax profile is
+    /// probed, so its phono threshold does not affect the measured reference.
+    /// Never interpret an observation from this mode as an absolute cue point.
+    pub fn learn_relative(
+        device: crate::InputDevice,
+        phono: bool,
+        calibration: Calibration,
+    ) -> std::io::Result<Self> {
+        Self::spawn_configured(
+            device.rate,
+            Selection::LearnRelative,
+            phono,
+            calibration,
+            move |producer| crate::native_input::open(device, producer),
+        )
     }
     /// Backend factory and guard are constructed/retained/dropped on the worker.
     /// The factory starts one producer, retains it in its guard, and must return
@@ -194,6 +269,21 @@ impl InputCapture {
         phono: bool,
         factory: impl FnOnce(InputProducer) -> Result<G, String> + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::spawn_configured(
+            rate,
+            Selection::Profiles(Some(record)),
+            phono,
+            Calibration::default(),
+            factory,
+        )
+    }
+    fn spawn_configured<G: InputStream>(
+        rate: u32,
+        selection: Selection,
+        phono: bool,
+        calibration: Calibration,
+        factory: impl FnOnce(InputProducer) -> Result<G, String> + Send + 'static,
+    ) -> std::io::Result<Self> {
         if !(8000..=192000).contains(&rate) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -201,38 +291,40 @@ impl InputCapture {
             ));
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let snapshot = Arc::new(Mutex::new(Arc::new(InputSnapshot {
+        let mut state = InputSnapshot {
             revision: 0,
             epoch: 1,
             state: InputState::Starting,
             lost_frames: 0,
             observed_at: Instant::now(),
-        })));
+        };
+        let mut telemetry = Telemetry {
+            record: match selection {
+                Selection::Profiles(record) => record,
+                Selection::LearnRelative => None,
+            },
+            ..Telemetry::default()
+        };
+        let snapshot = Arc::new(Mutex::new((Arc::new(state.clone()), telemetry)));
         let worker_stop = Arc::clone(&stop);
         let published = Arc::clone(&snapshot);
         thread::Builder::new()
             .name("dvs-input".into())
             .spawn(move || {
-                let mut state = InputSnapshot {
-                    revision: 0,
-                    epoch: 1,
-                    state: InputState::Starting,
-                    lost_frames: 0,
-                    observed_at: Instant::now(),
-                };
-                let publish = |state: &mut InputSnapshot| {
+                let publish = |state: &mut InputSnapshot, telemetry: Telemetry| {
                     state.revision = state.revision.saturating_add(1);
                     state.observed_at = Instant::now();
                     *published.lock().unwrap_or_else(|error| error.into_inner()) =
-                        Arc::new(state.clone());
+                        (Arc::new(state.clone()), telemetry);
                 };
                 let mut stream = None;
                 // Declared after stream: unwind publishes stop before guard cleanup.
                 let _exit = ExitState(Arc::clone(&published));
                 let result = (|| -> Result<(), String> {
                     // Allocate/filter initialization precedes input capture.
-                    let mut decoder =
-                        Decoder::new(record, rate, phono).map_err(|error| error.to_string())?;
+                    let mut selector =
+                        Selector::new(selection, rate, phono).map_err(|error| error.to_string())?;
+                    let mut processor = Processor::new(rate, calibration);
                     let ring = Arc::new(Ring::new());
                     let producer = InputProducer {
                         ring: Arc::clone(&ring),
@@ -244,23 +336,29 @@ impl InputCapture {
                     stream = Some(factory(producer)?);
                     stream.as_mut().ok_or("Input stream missing")?.start()?;
                     let mut overflow = 0;
-                    let mut last_input = Instant::now();
+                    let mut last_input = Some(Instant::now());
                     let mut pcm = [0; MAX_BLOCK_FRAMES * 2];
                     while !worker_stop.load(Ordering::Acquire) {
                         if ring.failed.load(Ordering::Acquire) {
                             return Err("Audio input stream failed".into());
                         }
                         let lost = ring.lost.load(Ordering::Acquire);
-                        if lost != overflow || ring.stale() {
+                        // A fresh callback arriving after a pause must not hide a
+                        // timeout, even when the previous position was undecodable.
+                        let timed_out = last_input
+                            .is_some_and(|time| time.elapsed() >= Duration::from_millis(50));
+                        if lost != overflow || ring.stale() || timed_out {
                             state.lost_frames = state
                                 .lost_frames
                                 .saturating_add(lost.wrapping_sub(overflow))
                                 .saturating_add(ring.discard() as u64);
                             overflow = lost;
-                            decoder.reset();
+                            telemetry.discontinuity(&mut selector, &mut processor);
+                            last_input = None;
                             state.epoch = state.epoch.saturating_add(1);
                             state.state = InputState::SignalLost;
-                            publish(&mut state);
+                            publish(&mut state, telemetry);
+                            continue;
                         }
                         let oldest = ring.oldest_time();
                         let mut frames = 0;
@@ -272,27 +370,36 @@ impl InputCapture {
                             frames += 1;
                         }
                         if frames != 0 {
-                            last_input = Instant::now();
+                            last_input = Some(Instant::now());
                             if ring.lost.load(Ordering::Acquire) != overflow {
                                 // Never emit a valid stamp across a callback overflow.
                                 state.lost_frames = state.lost_frames.saturating_add(frames as u64);
                                 continue;
                             }
-                            let observation = decoder
-                                .submit(&pcm[..frames * 2])
+                            let samples = &mut pcm[..frames * 2];
+                            processor.process(samples);
+                            let observation = selector
+                                .submit(samples)
                                 .map_err(|error| error.to_string())?;
+                            if ring.lost.load(Ordering::Acquire) != overflow {
+                                state.lost_frames = state.lost_frames.saturating_add(frames as u64);
+                                continue;
+                            }
                             if oldest.is_some_and(|time| ring.micros().saturating_sub(time) > 20000)
                             {
                                 state.lost_frames = state
                                     .lost_frames
                                     .saturating_add(frames as u64)
                                     .saturating_add(ring.discard() as u64);
-                                decoder.reset();
+                                telemetry.discontinuity(&mut selector, &mut processor);
+                                last_input = None;
                                 state.epoch = state.epoch.saturating_add(1);
                                 state.state = InputState::SignalLost;
-                                publish(&mut state);
+                                publish(&mut state, telemetry);
                                 continue;
                             }
+                            processor.observe(observation, frames);
+                            telemetry.update(&selector, &processor);
                             state.state = match observation {
                                 Some(observation) => InputState::Tracking(observation),
                                 None => {
@@ -302,16 +409,8 @@ impl InputCapture {
                                     InputState::SignalLost
                                 }
                             };
-                            publish(&mut state);
+                            publish(&mut state, telemetry);
                         } else {
-                            if last_input.elapsed() >= Duration::from_millis(50)
-                                && !matches!(state.state, InputState::SignalLost)
-                            {
-                                decoder.reset();
-                                state.epoch = state.epoch.saturating_add(1);
-                                state.state = InputState::SignalLost;
-                                publish(&mut state);
-                            }
                             thread::sleep(Duration::from_millis(1));
                         }
                     }
@@ -321,7 +420,8 @@ impl InputCapture {
                     Err(error) => InputState::Failed(error),
                     Ok(()) => InputState::Stopped,
                 };
-                publish(&mut state); // before a driver's potentially blocking destructor
+                telemetry.relative_ready = false;
+                publish(&mut state, telemetry); // before a driver's potentially blocking destructor
                 drop(stream);
             })?;
         Ok(Self { snapshot, stop })
@@ -329,10 +429,14 @@ impl InputCapture {
     /// Nonwaiting UI/control-plane read. Callers must also reject old timestamps
     /// if the native backend/worker stalls. This is not an audio callback API.
     pub fn try_snapshot(&self) -> Option<Arc<InputSnapshot>> {
+        self.try_reading().map(|(snapshot, _)| snapshot)
+    }
+    /// Read observation and measurements from the same revision without waiting.
+    pub fn try_reading(&self) -> Option<(Arc<InputSnapshot>, Telemetry)> {
         self.snapshot
             .try_lock()
             .ok()
-            .map(|state| Arc::clone(&state))
+            .map(|slot| (Arc::clone(&slot.0), slot.1))
     }
 }
 impl Drop for InputCapture {

@@ -262,7 +262,7 @@ impl AudioController {
             .music_labels;
         let updated = MusicLabels::from_stored(None, labels.energy().map(u32::from))?;
         self.stop_reference("Reference stopped.");
-        self.write_music_labels(ui, id, updated)?;
+        self.write_music_labels(id, updated)?;
         self.open_cover_labels(ui)
     }
 }

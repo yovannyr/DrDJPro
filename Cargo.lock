@@ -1770,6 +1770,7 @@ dependencies = [
  "rsa",
  "rusqlite",
  "rustfft",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

@@ -104,6 +104,9 @@ impl Store {
         if updated != 1 {
             return Err("The saved cue changed. Reopen the cue editor.".into());
         }
+        if original.position() != change.position {
+            super::cloud_clock::record(&tx, crate::library::cloud_tracks::Document::Cues(request.id))?;
+        }
         tx.commit().map_err(|e| e.to_string())?;
         self.backup_pending = true;
         Ok(())

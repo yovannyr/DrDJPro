@@ -1,11 +1,20 @@
 //! Persisted track-table presentation, independent of track identities.
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
-pub const COLUMN_COUNT: usize = 13;
+pub const COLUMN_COUNT: usize = 22;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TableColumns {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<(i32, bool)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub crate_icons: BTreeMap<i32, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed_crates: BTreeSet<i32>,
+    #[serde(default)]
+    pub grid_view: bool,
     pub version: u8,
     pub order: Vec<i32>,
     pub hidden: Vec<i32>,
@@ -20,16 +29,22 @@ fn default_cover_overlay_enabled() -> bool {
 impl Default for TableColumns {
     fn default() -> Self {
         Self {
+            sort: None,
+            crate_icons: BTreeMap::new(),
+            collapsed_crates: BTreeSet::new(),
+            grid_view: false,
             version: 1,
-            order: vec![6, 11, 0, 3, 7, 8, 12, 4, 5, 9, 10, 2, 1],
-            hidden: vec![],
+            order: vec![
+                6, 11, 0, 3, 7, 8, 12, 4, 5, 9, 10, 2, 1, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+            ],
+            hidden: (13..COLUMN_COUNT as i32).collect(),
             cover_overlay_enabled: default_cover_overlay_enabled(),
         }
     }
 }
 
 impl TableColumns {
-    /// Preserve custom order and visibility when adding cover and energy columns.
+    /// Preserve custom order and visibility across track-table revisions.
     pub fn upgrade(mut self) -> Result<Self, String> {
         for (new_id, after_id) in [(11, 6), (12, 8)] {
             if self.order.len() != new_id as usize {
@@ -57,10 +72,28 @@ impl TableColumns {
                 + 1;
             self.order.insert(position, new_id);
         }
+        if matches!(self.order.len(), 13 | 16 | 18 | 20 | 21) {
+            let added = self.order.len() as i32..COLUMN_COUNT as i32;
+            self.order.extend(added.clone());
+            self.hidden.extend(added);
+        }
         self.validate()?;
         Ok(self)
     }
     pub fn validate(&self) -> Result<(), String> {
+        if self.sort.is_some_and(|(id, _)| id == 11 || !(0..COLUMN_COUNT as i32).contains(&id)) {
+            return Err("Invalid library sort column".into());
+        }
+        if self.crate_icons.len() > crate::crates::MAX_CRATES
+            || self.collapsed_crates.len() > crate::crates::MAX_CRATES
+            || self.collapsed_crates.iter().any(|id| *id <= 0)
+            || self
+                .crate_icons
+                .iter()
+                .any(|(id, icon)| *id <= 0 || !valid_icon(icon))
+        {
+            return Err("Invalid crate presentation preferences".into());
+        }
         let mut sorted = self.order.clone();
         sorted.sort_unstable();
         if self.version != 1
@@ -103,6 +136,10 @@ impl TableColumns {
     }
 }
 
+pub fn valid_icon(value: &str) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= 8 && !value.chars().any(char::is_control)
+}
+
 pub fn label(id: i32) -> &'static str {
     match id {
         0 => "Song",
@@ -118,6 +155,15 @@ pub fn label(id: i32) -> &'static str {
         10 => "Analysis",
         11 => "Cover",
         12 => "Energy",
+        13 => "Genre",
+        14 => "Rating",
+        15 => "Moods",
+        16 => "Year",
+        17 => "Comments",
+        18 => "Play count",
+        19 => "Last played",
+        20 => "Track color",
+        21 => "Date added",
         _ => "Unknown",
     }
 }
@@ -137,6 +183,15 @@ pub fn sort_label(id: i32) -> &'static str {
         10 => "analysis",
         11 => "cover",
         12 => "energy",
+        13 => "genre",
+        14 => "rating",
+        15 => "moods",
+        16 => "year",
+        17 => "comments",
+        18 => "play count",
+        19 => "last played",
+        20 => "track color",
+        21 => "date added",
         _ => "unknown",
     }
 }
@@ -152,6 +207,10 @@ pub fn width(id: i32) -> f32 {
         10 => 100.,
         11 => 36.,
         12 => 110.,
+        13 | 15 => 140.,
+        17 | 19 => 220.,
+        20 => 96.,
+        21 => 130.,
         _ => 70.,
     }
 }
@@ -193,7 +252,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             old.order
         );
-        assert_eq!(upgraded.hidden, old.hidden);
+        assert_eq!(upgraded.hidden, [3, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
         assert_eq!(upgraded.clone().upgrade().unwrap(), upgraded);
         let mut bad = old;
         bad.order[0] = 99;
@@ -209,7 +268,7 @@ mod tests {
             .unwrap();
         assert!(columns.cover_overlay_enabled);
         assert_eq!(columns.order[0], 11);
-        assert_eq!(columns.hidden, [0, 11]);
+        assert_eq!(columns.hidden, [0, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
         columns.cover_overlay_enabled = false;
         let raw = serde_json::to_vec(&columns).unwrap();
         let restored = serde_json::from_slice::<TableColumns>(&raw)

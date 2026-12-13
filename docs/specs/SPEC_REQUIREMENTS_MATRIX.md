@@ -202,7 +202,7 @@ Quelle und zusätzliche Abnahmeszenarien: [6-key-detection/spec.md](6-key-detect
 | FR-005 | System MUST calculate confidence scores for key detection (0-100%) | P06a.2 | Offen |
 | FR-006 | System MUST display interactive Camelot wheel with all 24 keys | P06a.3 | Offen |
 | FR-007 | System MUST highlight compatible keys on Camelot wheel when key is selected | P06a.3 | Offen |
-| FR-008 | System MUST provide real-time compatibility checking between deck keys | P06a.3 | Offen |
+| FR-008 | System MUST provide real-time compatibility checking between deck keys | P06a.3 | Erfüllt (11.12.2026): Live-Anzeige A → B im 33-ms-Aktualisierungstakt, Deckwechsel im Slint-Test und native Windows-Abnahme. [Nachweis im G01-Register](G01_AUDIT_STATUS.json) |
 | FR-009 | System MUST calculate compatibility ratings: Perfect (same key, ±1 number, relative major/minor), Good (±2 numbers), Fair (±3 numbers, tritone), Poor (all others) | P06b.1 | Offen |
 | FR-010 | System MUST implement mixing assistant with compatible track suggestions | P06b.1 | Offen |
 | FR-011 | System MUST show mixing relationship descriptions (e.g., "Perfect Fifth", "Relative Minor") | P06b.1 | Offen |

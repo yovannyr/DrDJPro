@@ -1,0 +1,402 @@
+//! Source-time phrase evidence for the two loaded decks. Analysis runs off the render thread.
+use super::*;
+use crate::{beatgrid::BeatGrid, playback::DeckSnapshot, PhraseBar, PhraseGuide, PhraseRegion};
+use drdjpro_ui_spike::preparation::phrases::PhraseType;
+mod analysis;
+mod controls;
+mod ranking;
+use analysis::{Input, Map};
+
+type DeckContext = (u64, u64, i32, Option<BeatGrid>, u64);
+
+#[derive(Default)]
+struct Deck {
+    deferred_pcm: bool,
+    epoch: u64,
+    last_path: Option<Arc<std::path::Path>>,
+    last_live_grid: Option<BeatGrid>,
+    evidence: Option<u64>,
+    context: Option<DeckContext>,
+    lane: set_planning::Lane<Map>,
+    map: Option<Map>,
+    key: Option<drdjpro_ui_spike::analysis::keys::CamelotKey>,
+    status: String,
+    last_live: Option<(usize, i64, u64)>,
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    decks: [Deck; 2],
+    open: bool,
+    controls: controls::Controls,
+}
+
+fn label(kind: PhraseType) -> &'static str {
+    match kind {
+        PhraseType::Chorus => "Chorus",
+        PhraseType::Break => "Breakdown",
+        PhraseType::Custom => "Unclassified section",
+        other => other.name(),
+    }
+}
+fn rgb(kind: PhraseType) -> [u8; 3] {
+    match kind {
+        PhraseType::Intro => [52, 130, 172],
+        PhraseType::Verse => [78, 140, 75],
+        PhraseType::Chorus => [194, 78, 108],
+        PhraseType::Drop => [220, 89, 58],
+        PhraseType::Break => [132, 87, 182],
+        PhraseType::Buildup => [200, 144, 48],
+        PhraseType::Bridge => [71, 161, 153],
+        PhraseType::Outro => [62, 105, 149],
+        PhraseType::Custom => [100, 106, 120],
+    }
+}
+fn image(map: &Map) -> slint::Image {
+    const W: usize = 800;
+    const H: usize = 100;
+    let mut buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(W as u32, H as u32);
+    let pixels = buffer.make_mut_bytes();
+    let xbar = |ms: u64| (ms as f64 / map.duration as f64 * W as f64).round() as usize;
+    let mut marks = [false; W];
+    for &bar in &map.bars {
+        if let Some(pixel) = marks.get_mut(xbar(bar)) {
+            *pixel = true;
+        }
+    }
+    for (x, &mark) in marks.iter().enumerate() {
+        let ms = x as u64 * map.duration / W as u64;
+        let color = map.at(ms).map_or([58, 64, 70], |(_, p)| rgb(p.kind));
+        let amplitude = map.waveform[x * map.waveform.len() / W] * 46.;
+        for y in 0..H {
+            let wave = (y as f32 - 50.).abs() <= amplitude;
+            let out = &mut pixels[(y * W + x) * 3..(y * W + x) * 3 + 3];
+            for c in 0..3 {
+                out[c] = if mark && y > 89 {
+                    190
+                } else if wave {
+                    (u16::from(color[c]) + 45).min(255) as u8
+                } else {
+                    (u16::from(color[c]) * 2 / 5 + 12) as u8
+                };
+            }
+        }
+    }
+    // Draw the same absolute energy scale on both decks. Actual bar times preserve
+    // tempo changes and the silence before the first downbeat.
+    let mut previous: Option<(usize, usize)> = None;
+    for (&time, &energy) in map.bars.iter().zip(&map.energies) {
+        let x = xbar(time).min(W - 1);
+        let y = 85 - (energy.clamp(0., 1.) * 60.).round() as usize;
+        if let Some((x0, y0)) = previous {
+            let steps = x.abs_diff(x0).max(y.abs_diff(y0)).max(1);
+            for i in 0..=steps {
+                let px = (x0 * (steps - i) + x * i) / steps;
+                let py = (y0 * (steps - i) + y * i) / steps;
+                let offset = (py * W + px) * 3;
+                pixels[offset..offset + 3].copy_from_slice(&[255, 208, 77]);
+            }
+        }
+        previous = Some((x, y));
+    }
+    slint::Image::from_rgb8(buffer)
+}
+
+impl AudioController {
+    pub(super) fn wire_phrase_guide(self: &Rc<Self>, ui: &AppWindow) {
+        let panel = ui.global::<PhraseGuide>();
+        self.wire_phrase_controls(&panel);
+        let weak = Rc::downgrade(self);
+        panel.on_open_guide(move || {
+            if let Some(c) = weak.upgrade() {
+                if let Some(v) = c.ui.upgrade() {
+                    let mut state = c.phrase_guide.borrow_mut();
+                    state.open = true;
+                    state.controls.reopen();
+                    for d in &mut state.decks {
+                        d.last_live = None;
+                    }
+                    v.open_dialog(crate::DialogPage::PhraseGuide);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        panel.on_dismiss(move || {
+            if let Some(c) = weak.upgrade() {
+                c.phrase_guide.borrow_mut().open = false;
+                if let Some(v) = c.ui.upgrade() {
+                    v.close_dialog(crate::DialogPage::PhraseGuide);
+                }
+            }
+        });
+    }
+
+    /// Prefer exact source markers. The guide rounds and thins markers for
+    /// display, so finishing its background job must not move existing cuts.
+    pub(super) fn remix_phrase_starts(
+        &self,
+        ui: &AppWindow,
+        id: DeckId,
+        snap: &DeckSnapshot,
+    ) -> Vec<u64> {
+        let library = self.library.borrow();
+        if let Some(analysis) = snap.path.as_deref()
+            .and_then(|path| library.track_id_for_path(path))
+            .and_then(|id| library.track_by_id(id))
+            .and_then(|track| track.metadata.analysis.as_ref())
+            .filter(|analysis| !analysis.is_corrupt)
+        {
+            let starts: Vec<_> = analysis.phrase_boundaries_ms.iter().copied()
+                .map(u64::from)
+                .filter(|&ms| ms > 0 && Duration::from_millis(ms) < snap.duration)
+                .collect();
+            if !starts.is_empty() {
+                return starts;
+            }
+        }
+        drop(library);
+        // Discard any map from a previous load, grid or analysis.
+        self.refresh_phrase_guide(ui, id, snap);
+        let state = self.phrase_guide.borrow();
+        state.decks[Self::grid_index(id)].map.as_ref()
+            .map(|map| map.phrases.iter().map(|p| p.start).collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn refresh_phrase_guide(&self, ui: &AppWindow, id: DeckId, snap: &DeckSnapshot) {
+        let mut state = self.phrase_guide.borrow_mut();
+        let open = state.open;
+        let d = &mut state.decks[Self::grid_index(id)];
+        let panel = ui.global::<PhraseGuide>();
+        let left = id == DeckId::A;
+        let library = self.library.borrow();
+        let duration = snap.duration.as_millis() as u64;
+        let source_changed = match (&d.last_path, &snap.path) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (None, None) => false,
+            _ => true,
+        };
+        let load_pcm = open && d.deferred_pcm;
+        if source_changed || load_pcm
+            || d.last_live_grid != snap.grid
+            || d.context.is_none_or(|v| {
+                v.0 != self.library_generation.get() || v.1 != library.revision() || v.4 != duration
+            })
+        {
+            d.last_path = snap.path.clone();
+            d.last_live_grid = snap.grid;
+            let track = snap
+                .path
+                .as_deref()
+                .and_then(|path| library.track_id_for_path(path))
+                .and_then(|id| library.track_by_id(id));
+            let a = track
+                .and_then(|t| t.metadata.analysis.as_ref())
+                .filter(|a| !a.is_corrupt);
+            let grid = snap
+                .grid
+                .or_else(|| track.and_then(|t| t.grid))
+                .or_else(|| {
+                    let a = a?;
+                    BeatGrid::new(
+                        f64::from(a.bpm),
+                        Duration::from_millis(u64::from(a.beat_anchor_ms?)),
+                    )
+                    .ok()
+                });
+            let context = (
+                self.library_generation.get(),
+                library.revision(),
+                track.map_or(0, |t| t.id),
+                grid,
+                snap.duration.as_millis() as u64,
+            );
+            let evidence = a.map(|a| {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                a.analyzed_ms.hash(&mut h);
+                a.waveform_overview.hash(&mut h);
+                a.phrase_boundaries_ms.hash(&mut h);
+                track
+                    .and_then(|t| t.metadata.duration_ms.filter(|_| t.metadata.duration_exact))
+                    .hash(&mut h);
+                h.finish()
+            });
+            d.key = track.and_then(|t| t.effective_key());
+            let rebuild = source_changed || load_pcm
+                || d.evidence != evidence
+                || d.context.is_none_or(|v| {
+                    (v.0, v.2, v.3, v.4) != (context.0, context.2, context.3, context.4)
+                });
+            d.context = Some(context);
+            d.evidence = evidence;
+            if rebuild {
+                d.epoch = d.epoch.wrapping_add(1);
+                d.deferred_pcm = false;
+                d.map = None;
+                d.lane.cancel();
+                d.last_live = None;
+                d.status = "Phrase analysis needs an analyzed waveform and a downbeat grid.".into();
+                let mut submitted = false;
+                if let (Some(a), Some(grid)) = (a.filter(|a| a.waveform_overview.len() >= 32), grid) {
+                    if let Some(ms) = a.analyzed_ms.map(u64::from).or_else(|| {
+                        track.and_then(|t| {
+                            t.metadata.duration_ms.filter(|_| t.metadata.duration_exact)
+                        })
+                    }) {
+                        let input = Input {
+                            grid,
+                            duration: context.4,
+                            measured: ms,
+                            peaks: a.waveform_overview.clone(),
+                            boundaries: a.phrase_boundaries_ms.clone(),
+                        };
+                        d.lane
+                            .submit(Box::new(move |cancel| analysis::analyze(input, cancel)));
+                        submitted = true;
+                        d.status = "Analyzing phrase structure…".into();
+                    }
+                }
+                if !submitted && snap.path.is_some() && duration > 0 {
+                    if !open {
+                        d.deferred_pcm = true;
+                    } else if let Some((pcm, channels, rate)) = self.engine.borrow().waveform_source(id) {
+                        d.lane.submit(Box::new(move |cancel| {
+                            analysis::analyze_loaded(pcm, channels, rate, duration, grid, cancel)
+                        }));
+                        d.status = "Analyzing phrase structure…".into();
+                    }
+                }
+                if left {
+                    panel.set_left_summary(Default::default());
+                    panel.set_left_image(Default::default());
+                    panel.set_left_regions(Default::default());
+                    panel.set_left_bars(Default::default());
+                    panel.set_left_live(Default::default());
+                    panel.set_left_status(d.status.as_str().into());
+                } else {
+                    panel.set_right_summary(Default::default());
+                    panel.set_right_image(Default::default());
+                    panel.set_right_regions(Default::default());
+                    panel.set_right_bars(Default::default());
+                    panel.set_right_live(Default::default());
+                    panel.set_right_status(d.status.as_str().into());
+                }
+            }
+        }
+        drop(library);
+        if let Some(result) = d.lane.poll() {
+            match result {
+                Ok(map) => {
+                    d.epoch = d.epoch.wrapping_add(1);
+                    let regions = map
+                        .phrases
+                        .iter()
+                        .map(|p| PhraseRegion {
+                            start: p.start as f32 / map.duration as f32,
+                            end: p.end as f32 / map.duration as f32,
+                            label: label(p.kind).into(),
+                            bar: p.bar as i32,
+                        })
+                        .collect::<Vec<_>>();
+                    let regions = ModelRc::new(VecModel::from(regions));
+                    let stride = map.bars.len().div_ceil(16).max(1);
+                    let bars = ModelRc::new(VecModel::from(
+                        map.bars
+                            .iter()
+                            .enumerate()
+                            .step_by(stride)
+                            .map(|(index, ms)| PhraseBar {
+                                location: *ms as f32 / map.duration as f32,
+                                number: index as i32 + 1,
+                            })
+                            .collect::<Vec<_>>(),
+                    ));
+                    let img = image(&map);
+                    d.status = if map.phrases.is_empty() {
+                        "No reliable phrase boundaries.".into()
+                    } else {
+                        String::new()
+                    };
+                    let summary = format!("{}:{:02} · {:.2} BPM · {:.1} ms",
+                        duration / 60_000, duration / 1000 % 60, map.grid.bpm(), map.elapsed_ms);
+                    if left {
+                        panel.set_left_summary(summary.into());
+                        panel.set_left_regions(regions);
+                        panel.set_left_bars(bars);
+                        panel.set_left_image(img);
+                    } else {
+                        panel.set_right_summary(summary.into());
+                        panel.set_right_regions(regions);
+                        panel.set_right_bars(bars);
+                        panel.set_right_image(img);
+                    }
+                    d.map = Some(map);
+                }
+                Err(error) => d.status = error,
+            }
+            if left {
+                panel.set_left_status(d.status.as_str().into());
+            } else {
+                panel.set_right_status(d.status.as_str().into());
+            }
+        }
+        if !open {
+            return;
+        }
+        let Some(map) = &d.map else {
+            return;
+        };
+        let ms = snap.position.as_millis() as u64;
+        let progress = (ms as f64 / map.duration as f64).clamp(0., 1.) as f32;
+        if left {
+            panel.set_left_playhead(progress);
+        } else {
+            panel.set_right_playhead(progress);
+        }
+        let current = map.at(ms);
+        let current_bar = map.grid.bar_beat_at_ms(ms).0;
+        let signature = (current.map_or(usize::MAX, |c| c.0), current_bar, ms / 250);
+        if d.last_live == Some(signature) {
+            return;
+        }
+        d.last_live = Some(signature);
+        let text = crate::message_text::detail(|tr| {
+            let Some((i, p)) = current else {
+                return tr("Outside analyzed phrase range");
+            };
+            let next = map
+                .phrases
+                .get(i + 1)
+                .map(|p| tr(label(p.kind)))
+                .unwrap_or_else(|| "—".into());
+            let level = match p.energy {
+                v if v < 0.25 => "Low",
+                v if v < 0.50 => "Medium",
+                v if v < 0.75 => "High",
+                _ => "Peak",
+            };
+            format!(
+                "{} · {} {}/{} · {:.1} s · {} {} · {} {:.0}% · {} {} · {} {}",
+                tr(label(p.kind)),
+                tr("Bar"),
+                (current_bar - i64::from(p.bar) + 1).clamp(1, i64::from(p.bars)),
+                p.bars,
+                (p.end - ms) as f64 / 1000.,
+                tr("Energy"),
+                tr(level),
+                tr("Boundary confidence"),
+                p.confidence * 100.,
+                tr("Next phrase"),
+                next,
+                map.phrases.len(),
+                tr("phrases")
+            )
+        });
+        if left {
+            panel.set_left_live(text);
+        } else {
+            panel.set_right_live(text);
+        }
+    }
+}

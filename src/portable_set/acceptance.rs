@@ -6,6 +6,7 @@ fn source(path: PathBuf, title: &str, position: u64) -> Source {
         path,
         title: title.into(),
         in_ns: position,
+        grid: None,
         out_ns: Some(position + 1_000_000),
         cues: vec![Mark {
             slot: 2,

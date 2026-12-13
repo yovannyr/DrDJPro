@@ -11,13 +11,32 @@ import { HookPracticePanel, HookPracticeDialog } from "hook-practice.slint";
 import { HookPanel, HookDialog } from "hook-marks.slint";
 import { CrateOrderPanel, CrateOrderDialog } from "crate-order.slint";
 import { PlanningPanel, PlanningDialog } from "set-planning.slint";
+import { PrepareTagsPanel, PrepareTagsDialog } from "prepare-tags.slint";
+import { CamelotWheelPanel, CamelotWheelDialog } from "camelot-wheel.slint";
+import { HarmonyViews } from "harmony-views.slint";
+import { RecordingDialog, RecordingPanel } from "recording.slint";
+import { StemDialog, StemPanel } from "stem-control.slint";
+import { CloudDialog, CloudPanel } from "cloud-sync.slint";
+import { BroadcastDialog, BroadcastPanel } from "broadcast.slint";
+import { MusicLinks, MusicLinksPanel } from "music-links.slint";
+import { RemixDialog, RemixPanel } from "live-remix.slint";
+import { HarmonicFinderPanel, HarmonicFinderDialog } from "harmonic-finder.slint";
+import { LibraryFilterPanel, LibraryFilterDialog } from "library-filters.slint";
+import { MixDeletePanel, MixDeleteDialog } from "mix-delete.slint";
+import { PhraseGuidePanel, PhraseGuide } from "phrase-guide.slint";
+import { TempoSyncPanel, TempoSync } from "tempo-sync.slint";
+import { WaveformLabPanel, WaveformLab } from "waveform-lab.slint";
+import { TrackTapPanel, TrackTap } from "track-tap.slint";
+import { MidiMappingPanel, MidiMapping } from "midi-mapping.slint";
+import { VideoMixerPanel, VideoMixer } from "video-mixer.slint";
+import { DuplicateScanPanel, DuplicateScanDialog } from "duplicate-scan.slint";
 import { ScenePanel, SceneDialog } from "midi-scene.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { LibraryRow } from "theme.slint";
 import { ScrollView, LineEdit, ListView } from "std-widgets.slint";
 import { DjTheme } from "theme.slint";
 
-export enum DialogPage { planning, scene, crate-order, hook, hook-practice, pad-pattern, passage, package, sampler-tools, timeline, source-monitor, itunes, crash-reports, dvs-license, browser-unavailable }
+export enum DialogPage { planning, scene, crate-order, hook, hook-practice, pad-pattern, passage, package, sampler-tools, timeline, source-monitor, itunes, crash-reports, dvs-license, browser-unavailable, prepare-tags, playlist-delete, camelot-wheel, harmonic-finder, duplicate-scan, library-filter, phrase-guide, recording, tempo-sync, waveform-lab, live-remix, stem-mixer, track-tap, mix-delete, midi-mapping, video-mixer, cloud-sync, broadcast, music-links }
 
 export component DialogLayer inherits Rectangle {
     in property <[DialogPage]> stack;
@@ -32,7 +51,28 @@ export component DialogLayer inherits Rectangle {
     callback change-page(int);
     pure function preferred-size(page: DialogPage) -> { w: length, h: length } {
         if page == DialogPage.browser-unavailable { return { w: 480px, h: 150px }; }
-        if page == DialogPage.planning { return { w: 690px, h: 510px }; }
+        if page == DialogPage.planning {
+            return { w: PlanningDialog.filters-visible ? 790px : 720px, h: PlanningDialog.filters-visible ? 655px : 510px };
+        }
+        if page == DialogPage.playlist-delete { return { w: 460px, h: 180px }; }
+        if page == DialogPage.mix-delete { return { w: 480px, h: 250px }; }
+        if page == DialogPage.prepare-tags { return { w: 590px, h: 600px }; }
+        if page == DialogPage.camelot-wheel { return { w: 920px, h: 850px }; }
+        if page == DialogPage.harmonic-finder { return { w: 740px, h: 540px }; }
+        if page == DialogPage.phrase-guide { return { w: 840px, h: 580px }; }
+        if page == DialogPage.tempo-sync { return { w: 620px, h: 416px }; }
+        if page == DialogPage.track-tap { return { w: 440px, h: 220px }; }
+        if page == DialogPage.midi-mapping { return { w: 630px, h: 350px }; }
+        if page == DialogPage.video-mixer { return { w: 920px, h: 650px }; }
+        if page == DialogPage.waveform-lab { return { w: 850px, h: 460px }; }
+        if page == DialogPage.recording { return { w: 970px, h: 630px }; }
+        if page == DialogPage.stem-mixer { return { w: 840px, h: 580px }; }
+        if page == DialogPage.cloud-sync { return { w: 850px, h: 536px }; }
+        if page == DialogPage.broadcast { return { w: 924px, h: 628px }; }
+        if page == DialogPage.music-links { return { w: 900px, h: 530px }; }
+        if page == DialogPage.live-remix { return { w: 920px, h: 710px }; }
+        if page == DialogPage.library-filter { return { w: 570px, h: 280px }; }
+        if page == DialogPage.duplicate-scan { return { w: 750px, h: 510px }; }
         if page == DialogPage.scene { return { w: 850px, h: 570px }; }
         if page == DialogPage.crate-order { return { w: 790px, h: 600px }; }
         if page == DialogPage.hook { return { w: 730px, h: 530px }; }
@@ -61,9 +101,41 @@ export component DialogLayer inherits Rectangle {
         property <int> focus-request: root.focus-request;
         changed focus-request => { if self.visible { self.focus(); } }
         key-pressed(event) => {
+            if page == DialogPage.track-tap && event.text == Key.Space {
+                if TrackTap.active && !event.repeat { TrackTap.tap(); }
+                return accept;
+            }
+            if page == DialogPage.camelot-wheel && HarmonyViews.mode == 0 {
+                if event.text == Key.RightArrow { CamelotWheelDialog.move-selection(1, 0); return accept; }
+                if event.text == Key.LeftArrow { CamelotWheelDialog.move-selection(-1, 0); return accept; }
+                if event.text == Key.UpArrow { CamelotWheelDialog.move-selection(0, 1); return accept; }
+                if event.text == Key.DownArrow { CamelotWheelDialog.move-selection(0, -1); return accept; }
+            }
+            if page == DialogPage.playlist-delete && (event.text == Key.Return || event.text == Key.Escape) {
+                PlanningDialog.resolve-playlist-delete(false);
+                return accept;
+            }
             if event.text == Key.Escape {
                 if self.choosing-track { self.choosing-track = false; return accept; }
                 if page == DialogPage.planning { PlanningDialog.dismiss(); }
+                else if page == DialogPage.prepare-tags { PrepareTagsDialog.dismiss(); }
+                else if page == DialogPage.camelot-wheel { CamelotWheelDialog.dismiss(); }
+                else if page == DialogPage.recording { RecordingDialog.dismiss(); }
+                else if page == DialogPage.stem-mixer { StemDialog.dismiss(); }
+                else if page == DialogPage.cloud-sync { CloudDialog.dismiss(); }
+                else if page == DialogPage.broadcast { BroadcastDialog.dismiss(); }
+                else if page == DialogPage.music-links { MusicLinks.dismiss(); }
+                else if page == DialogPage.live-remix { RemixDialog.dismiss(); }
+                else if page == DialogPage.harmonic-finder { HarmonicFinderDialog.dismiss(); }
+                else if page == DialogPage.phrase-guide { PhraseGuide.dismiss(); }
+                else if page == DialogPage.tempo-sync { TempoSync.dismiss(); }
+                else if page == DialogPage.track-tap { TrackTap.dismiss(); }
+                else if page == DialogPage.midi-mapping { MidiMapping.dismiss(); }
+                else if page == DialogPage.video-mixer { VideoMixer.dismiss(); }
+                else if page == DialogPage.waveform-lab { WaveformLab.dismiss(); }
+                else if page == DialogPage.library-filter { LibraryFilterDialog.dismiss(); }
+                else if page == DialogPage.mix-delete { MixDeleteDialog.resolve(false); }
+                else if page == DialogPage.duplicate-scan { DuplicateScanDialog.dismiss(); }
                 else if page == DialogPage.scene { SceneDialog.dismiss(); }
                 else if page == DialogPage.crate-order { CrateOrderDialog.dismiss(); }
                 else if page == DialogPage.hook { HookDialog.dismiss(); }
@@ -96,8 +168,35 @@ export component DialogLayer inherits Rectangle {
                 Text { text: @tr("Native web backend is currently available on Windows only"); color: DjTheme.text-primary; wrap: word-wrap; }
                 Button { text: @tr("Close"); clicked => { root.close-browser(); } }
             }
-            if page != DialogPage.browser-unavailable : ScrollView {
+            if page == DialogPage.playlist-delete : VerticalLayout {
+                padding: 14px; spacing: 9px;
+                Text { text: @tr("Delete the saved playlist “{}”?", PlanningDialog.delete-name); color: DjTheme.text-primary; wrap: word-wrap; overflow: elide; accessible-role: text; accessible-label: self.text; }
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: @tr("Cancel"); primary: true; init => { self.focus(); } clicked => { PlanningDialog.resolve-playlist-delete(false); } }
+                    Button { text: @tr("Delete"); clicked => { PlanningDialog.resolve-playlist-delete(true); } }
+                }
+            }
+            if page != DialogPage.browser-unavailable && page != DialogPage.playlist-delete : ScrollView {
                 if page == DialogPage.planning : PlanningPanel { min-width: 480px; min-height: 330px; }
+                if page == DialogPage.prepare-tags : PrepareTagsPanel { min-width: 468px; min-height: 510px; }
+                if page == DialogPage.camelot-wheel : CamelotWheelPanel { min-width: 680px; min-height: 550px; }
+                if page == DialogPage.harmonic-finder : HarmonicFinderPanel { min-width: 410px; min-height: 330px; }
+                if page == DialogPage.recording : RecordingPanel { min-width: 780px; min-height: 500px; }
+                if page == DialogPage.stem-mixer : StemPanel { min-width: 600px; min-height: 490px; }
+                if page == DialogPage.cloud-sync : CloudPanel {}
+                if page == DialogPage.broadcast : BroadcastPanel {}
+                if page == DialogPage.music-links : MusicLinksPanel {}
+                if page == DialogPage.live-remix : RemixPanel { min-width: 620px; min-height: 570px; }
+                if page == DialogPage.phrase-guide : PhraseGuidePanel { min-width: 470px; min-height: 450px; }
+                if page == DialogPage.tempo-sync : TempoSyncPanel {}
+                if page == DialogPage.track-tap : TrackTapPanel {}
+                if page == DialogPage.midi-mapping : MidiMappingPanel {}
+                if page == DialogPage.video-mixer : VideoMixerPanel {}
+                if page == DialogPage.waveform-lab : WaveformLabPanel {}
+                if page == DialogPage.library-filter : LibraryFilterPanel { min-width: 380px; min-height: 225px; }
+                if page == DialogPage.mix-delete : MixDeletePanel { min-width: 350px; }
+                if page == DialogPage.duplicate-scan : DuplicateScanPanel { min-width: 370px; min-height: 260px; }
                 if page == DialogPage.scene : ScenePanel { min-width: 665px; min-height: 430px; }
                 if page == DialogPage.crate-order : CrateOrderPanel { min-width: 540px; min-height: 420px; }
                 if page == DialogPage.hook : HookPanel { min-width: 585px; min-height: 425px; }

@@ -1,0 +1,155 @@
+import {ComboBox,LineEdit,CheckBox} from "std-widgets.slint";
+import {DjButton} from "dj-button.slint";
+import {DjTheme} from "theme.slint";
+export global CloudDialog {
+    in property<int> track-id;
+    in property<string> track-name;
+    in property<bool> configured;in property<bool> connected;in property<bool> busy;
+    in property <int> stage;
+    in property <int> processed;
+    in property <int> retry-seconds;
+    in property <bool> offline;
+    in property <bool> failed;
+    in property <bool> sync-after-edit;
+    in property<bool> queued;in property<bool> incoming;
+    in property <[bool]> categories;
+    in property <int> pending;
+    in property <int> downloads;
+    in property <string> preview;
+    in property <string> removal-token;
+    in property <[string]> cloud-sets;
+    in property <bool> more-sets;
+    in property<int> interval;in property<string> device;in property<string> last;in property<string> status;
+    callback open-editor();callback dismiss();callback action(int,string,string,int);
+}
+export component CloudPanel inherits Rectangle {
+    private property<bool> confirm-removal;
+    private property<string> confirmed-token;
+    private property<string> current-token: CloudDialog.removal-token;
+    changed current-token => { root.confirmed-token = ""; }
+    background:DjTheme.panel-bg;accessible-role:groupbox;accessible-label:@tr("Cloud sync");
+    VerticalLayout {
+        padding:12px;spacing:6px;
+        HorizontalLayout {Text {text:@tr("Cloud sync");color:DjTheme.text-primary;horizontal-stretch:1;}
+            if CloudDialog.configured : Text {
+                text: CloudDialog.stage == 1 ? @tr("Checking local changes")
+                    : CloudDialog.stage == 2 ? @tr("Sending and receiving") + " · " + CloudDialog.processed
+                    : CloudDialog.stage == 3 ? @tr("Syncing mixer") + " · " + CloudDialog.processed
+                    : CloudDialog.offline ? @tr("Offline")
+                    : CloudDialog.failed ? @tr("Sync error")
+                    : CloudDialog.busy ? @tr("Checking local changes")
+                    : !CloudDialog.connected ? ""
+                    : CloudDialog.queued || CloudDialog.incoming || CloudDialog.pending > 0 || CloudDialog.downloads > 0
+                        ? @tr("Pending changes")
+                    : CloudDialog.last == "" ? @tr("Not synced") : @tr("Synchronized");
+                color: CloudDialog.failed && CloudDialog.stage == 0 ? #ffb470 : DjTheme.text-primary;
+                overflow: elide;
+            }
+            if CloudDialog.retry-seconds > 0 && CloudDialog.connected && CloudDialog.stage == 0 : Text {
+                text: "  ·  " + @tr("Retry in") + " " + CloudDialog.retry-seconds + " s  ";
+                color: DjTheme.text-secondary;
+            }
+            DjButton{text:@tr("Close");clicked=>{CloudDialog.dismiss();}}}
+        if !CloudDialog.configured : Text {text:@tr("Supabase project is not configured");color:DjTheme.text-secondary;}
+        if CloudDialog.configured && !CloudDialog.connected : HorizontalLayout {
+            mail := LineEdit {placeholder-text:@tr("Account email");accessible-label:@tr("Account email");}
+            DjButton{text:@tr("Send code");enabled:!CloudDialog.busy;clicked=>{CloudDialog.action(1,mail.text,"",0);}}
+            code := LineEdit {placeholder-text:@tr("Email code");input-type:password;accessible-label:@tr("Email code");}
+            DjButton{text:@tr("Sign in");enabled:!CloudDialog.busy;clicked=>{CloudDialog.action(2,mail.text,code.text,0);code.text="";}}
+        }
+        if CloudDialog.connected : VerticalLayout {
+            spacing:5px;
+            Text {text:@tr("Device")+"  "+CloudDialog.device;color:DjTheme.text-secondary;}
+            Text {text:@tr("Last sync")+"  "+(CloudDialog.last=="" ? "—" : CloudDialog.last);color:DjTheme.text-secondary;}
+            HorizontalLayout {
+                spacing: 8px;
+                for label[i] in [@tr("Library (incl. file paths)"), @tr("Hot cues"), @tr("Beat grids"), @tr("Playlists")] : CheckBox {
+                    text: label;
+                    enabled: !CloudDialog.busy;
+                    checked: CloudDialog.categories[i + 1];
+                    toggled => { CloudDialog.action(13,"","",[2,4,8,16][i]); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                for label[i] in [@tr("Mixer"), @tr("Quantize"), @tr("Library view"), @tr("Settings incl. audio devices")] : CheckBox {
+                    text: label;
+                    enabled: !CloudDialog.busy;
+                    checked: CloudDialog.categories[i == 0 ? 0 : i + 4];
+                    toggled => { CloudDialog.action(13,"","",[1,32,64,128][i]); }
+                }
+            }
+            if CloudDialog.categories[1] && CloudDialog.track-id > 0 : HorizontalLayout {
+                spacing: 6px;
+                Text { text: CloudDialog.track-name; overflow: elide; color: DjTheme.text-primary; horizontal-stretch: 1; }
+                if root.confirm-removal : DjButton {
+                    text: @tr("Cancel"); clicked => { root.confirm-removal = false; }
+                }
+                DjButton {
+                    text: root.confirm-removal ? @tr("Confirm removal on all devices (keep audio)") : @tr("Remove from synced library");
+                    enabled: !CloudDialog.busy;
+                    clicked => {
+                        if root.confirm-removal {
+                            CloudDialog.action(16,"","",CloudDialog.track-id);
+                            root.confirm-removal = false;
+                        } else { root.confirm-removal = true; }
+                    }
+                }
+            }
+            Text { text: @tr("Pending uploads") + "  " + CloudDialog.pending + "    ·    " + @tr("Pending downloads") + "  " + CloudDialog.downloads; color: DjTheme.text-secondary; }
+            if CloudDialog.downloads > 0 : HorizontalLayout {
+                spacing: 6px;
+                Text { text: CloudDialog.preview; color: DjTheme.text-primary; horizontal-stretch: 1; overflow: elide; }
+                DjButton { text: @tr("Next change"); enabled: !CloudDialog.busy && CloudDialog.downloads > 1; clicked => { CloudDialog.action(15,"","",0); } }
+                if CloudDialog.categories[1] : DjButton { text: @tr("Add up to 128 new tracks"); enabled: !CloudDialog.busy; clicked => { CloudDialog.action(17,"","",0); } }
+                DjButton {
+                    text: root.current-token == "" ? @tr("Apply change")
+                        : root.confirmed-token == root.current-token ? @tr("Confirm removal") : @tr("Remove locally");
+                    enabled: !CloudDialog.busy;
+                    clicked => {
+                        if root.confirmed-token == root.current-token {
+                            CloudDialog.action(14, root.confirmed-token, "", 0);
+                            root.confirmed-token = "";
+                        } else { root.confirmed-token = root.current-token; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                ComboBox {accessible-label:@tr("Sync interval");model:[@tr("Manual"),"5 min","15 min","60 min"];
+                    current-index:CloudDialog.interval==60 ? 3 : CloudDialog.interval==15 ? 2 : CloudDialog.interval==5 ? 1 : 0;
+                    enabled:!CloudDialog.busy;selected(_)=>{CloudDialog.action(4,"","",self.current-index==3 ? 60 : self.current-index==2 ? 15 : self.current-index==1 ? 5 : 0);}}
+                DjButton{text:@tr("Sync now");enabled:!CloudDialog.busy;clicked=>{CloudDialog.action(5,"","",0);}}
+                DjButton{text:@tr("Publish current mixer");enabled:!CloudDialog.busy && CloudDialog.categories[0];clicked=>{CloudDialog.action(6,"","",0);}}
+                DjButton{text:@tr("Sign out");enabled:!CloudDialog.busy;clicked=>{CloudDialog.action(3,"","",0);}}
+            }
+            CheckBox {
+                text: @tr("Sync selected categories after metadata edits");
+                checked: CloudDialog.sync-after-edit;
+                enabled: !CloudDialog.busy && CloudDialog.interval > 0
+                    && (CloudDialog.categories[1] || CloudDialog.categories[3]);
+                toggled => { CloudDialog.action(18,"","",self.checked ? 1 : 0); }
+            }
+            HorizontalLayout {
+                set-name := LineEdit {placeholder-text:@tr("Saved set name");accessible-label:@tr("Saved set name");}
+                DjButton{text:@tr("Publish set");enabled:!CloudDialog.busy && set-name.text!="";clicked=>{CloudDialog.action(8,set-name.text,"",0);}}
+                DjButton{text:@tr("Import set");enabled:!CloudDialog.busy && set-name.text!="";clicked=>{CloudDialog.action(9,set-name.text,"",0);}}
+            }
+            HorizontalLayout {
+                DjButton { text: @tr("Publish selected crate"); enabled: !CloudDialog.busy; clicked => { CloudDialog.action(12,set-name.text,"",0); } }
+                DjButton { text: @tr("List cloud sets"); enabled: !CloudDialog.busy; clicked => { CloudDialog.action(10,"","",0); } }
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: CloudDialog.cloud-sets; current-index: 0;
+                    accessible-label: @tr("Cloud sets");
+                    enabled: !CloudDialog.busy && CloudDialog.cloud-sets.length > 1;
+                    selected(name) => { if self.current-index > 0 { set-name.text = name; self.current-index = 0; } }
+                }
+                DjButton { text: @tr("Next page"); enabled: !CloudDialog.busy && CloudDialog.more-sets; clicked => { CloudDialog.action(11,"","",0); } }
+            }
+            if CloudDialog.queued : Text {text:@tr("Local mixer changes queued");color:DjTheme.text-primary;}
+            if CloudDialog.incoming : DjButton {text:@tr("Apply incoming mixer settings");enabled:!CloudDialog.busy;clicked=>{CloudDialog.action(7,"","",0);}}
+        }
+        Text {text:CloudDialog.status;color:DjTheme.text-primary;wrap:word-wrap;}
+        Rectangle{vertical-stretch:1;}
+    }
+}

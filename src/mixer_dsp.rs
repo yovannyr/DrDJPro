@@ -61,7 +61,7 @@ fn filter(amount: f64, rate: u32) -> [f64; 5] {
 
 // RBJ/W3C Audio EQ Cookbook: low/high shelves S=1, peaking EQ Q=1/sqrt(2).
 // https://www.w3.org/TR/audio-eq-cookbook/
-fn biquad(kind: usize, frequency: f64, db: f64, rate: u32) -> [f64; 5] {
+pub(crate) fn biquad(kind: usize, frequency: f64, db: f64, rate: u32) -> [f64; 5] {
     if db == 0. {
         return [1., 0., 0., 0., 0.];
     }

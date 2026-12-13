@@ -2,6 +2,19 @@
 
 Quellstand `df4966f`, statischer Abgleich am 08.11.2026. [Spec 16](16-performance-pads/spec.md) und [Register](SPEC_REQUIREMENTS_MATRIX.md) enthalten den vollständigen Wortlaut. Der Workspace-Test auf `b783a98` bestand mit 504 Tests und sechs ignorierten Tests; nachfolgend wurden Dokumente geändert. Hardware- und Hörabnahme bleiben getrennt.
 
+### Lokaler Implementierungsstand vor gemeinsamer Abnahme
+
+| Anforderungen | Umsetzung und Abnahmegrenzen |
+|---|---|
+| FR-001–005, FR-011, FR-014–015 | A und B haben je eine Bank mit acht Desktop-Pads und sechs Modi. Hot Cue setzt oder springt und lässt sich mit Rechtsklick löschen. Sampler verwendet dieselben acht polyphonen Stimmen wie Spec 19. Saved Loop ruft gespeicherte Grenzen ab, aktiviert die Schleife und schaltet sie beim erneuten Auslösen aus. Speichern erfolgt über die bestehenden acht Loop-Slots. Die GUI markiert belegte Cues, spielende Samples und den aktiven gespeicherten Loop. [Padbank](../../ui/performance-bank.slint) · [Steuerung](../../src/controller/performance_bank.rs) |
+| FR-006–010 | Roll stellt 1/16, 1/8, 1/4, 1/2, 1, 2, 4 und 8 Takte bereit. Slicer teilt den aktuellen notierten Takt in acht musikalische Abschnitte. Beide lesen beim Halten über einen separaten Lesekopf aus vorhandenem Mono-/Stereo-PCM. Die Transportposition schreitet währenddessen in Renderframes fort. An Wechseln und Wiederholungen glättet eine kurze Rampe die ersten Ausgangswerte. Loslassen gibt den hörbaren Transport frei. Ein vorhandenes Beatgrid und laufende Wiedergabe sind erforderlich. Die Klang- und Latenzabnahme steht aus. [Grid](../../src/beatgrid.rs) · [Renderer](../../src/deck_render.rs) |
+| FR-012–013 | Die acht Beat-Jump-Distanzen sind −32, −16, −8, −4, +4, +8, +16 und +32 Viertelnoten. Die Berechnung erhält die musikalische Phase über Tempo- und Warpwechsel und begrenzt Ziele auf den Trackanfang oder das Trackende. Der Positionsbefehl erhält die eingestellte Rate und deren Sync-Ablauffrist. [Playback](../../src/playback.rs) |
+| FR-016–017 | Note-On-Velocity auf den unterstützten Sampler-MIDI-Zuordnungen steuert die Anschlaglautstärke pro Stimme. Note-Off behält die bisherige Bedeutung. Desktop und Pattern verwenden volle Anschlagstärke. Die vier physischen MC4000-Deckpads behalten ihr bestehendes Zwei-Modus-Mapping. Die zusätzlichen Desktop-Bänke gelten für A/B. Lastmessung, Hardware-Velocity, MIDI-/GUI-Latenz und Hörergebnis sind offen. [MIDI](../../src/mc4000.rs) · [Sampler](../../src/sampler.rs) |
+
+Der Renderpfad verwendet feste Zustandsfelder und vorhandene PCM-Daten. Tests, Benchmarks, Builds und CI sind für die gemeinsame Abnahme ausgesetzt. Die SC-Ziele sind damit weiterhin offen.
+
+### Historischer Abgleich vom 08.11.2026
+
 | ID | Status | Nachweis und verbleibende Arbeit |
 |---|---|---|
 | FR-001 | Teilweise | Acht GUI-/Keyboard-Hot-Cues je Deck sind vorhanden; [pad_mode.rs](../../src/pad_mode.rs) routet vier physische MC4000-Pads pro Deck. Acht Pads mit dem vollständigen Modusumfang sind nicht belegt. |

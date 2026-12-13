@@ -172,6 +172,7 @@ impl AudioController {
     fn pin_destination(&self) {
         let t = self.selected_planning_track();
         let mut state = self.set_planning.borrow_mut();
+        state.clear_comparison();
         state.clear_bridge_results("Select the search criteria.");
         let Some(s) = &mut state.session else {
             return;

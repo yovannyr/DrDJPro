@@ -22,6 +22,25 @@ include!(concat!(env!("OUT_DIR"), "/drdj.v1.serde.rs"));
 
 /// Explicit application limit, checked before allocating an encoded message.
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
+/// Limit for one hour at the supported maximum of 240 BPM, including a beat at time zero.
+pub const MAX_DETECTED_BEATS: usize = 14_401;
+
+/// Validate the ordered, source-relative signal peaks carried by an analysis result.
+pub fn valid_detected_beats(raw: &[u8], duration_ms: u32) -> bool {
+    if raw.len() < 3 * 3 || raw.len() > MAX_DETECTED_BEATS * 3 || !raw.len().is_multiple_of(3) {
+        return false;
+    }
+    let mut previous = None;
+    for event in raw.chunks(3) {
+        let packed = u32::from_le_bytes([event[0], event[1], event[2], 0]);
+        let time_ms = (packed >> 4) * 5;
+        if packed & 15 == 0 || time_ms >= duration_ms || previous.is_some_and(|p| p >= time_ms) {
+            return false;
+        }
+        previous = Some(time_ms);
+    }
+    true
+}
 /// Check the compact, chronologically ordered source-time phrase proposals
 /// shared by native library analysis and snapshot import.
 pub fn valid_phrase_boundaries(boundaries: &[u32], duration_ms: Option<u32>) -> bool {

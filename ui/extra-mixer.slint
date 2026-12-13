@@ -1,0 +1,88 @@
+import { MixerScale } from "mixer-scale.slint";
+import { CheckBox, ComboBox, Slider } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme, ExtraMixerRow } from "theme.slint";
+
+// A user toggle changes the widget first. Only the mixer can confirm the value.
+export component MixerCheckBox inherits CheckBox {
+    in property <bool> model-checked;
+    callback requested(bool);
+    checked: root.model-checked;
+    changed model-checked => { root.checked = root.model-checked; }
+    toggled => {
+        root.requested(root.checked);
+        root.checked = root.model-checked;
+    }
+}
+
+component Band inherits HorizontalLayout {
+    in property<string> label;
+    in property<float> low;
+    in property<float> high;
+    in property<float> current;
+    callback edited(float);
+    Text {text:root.label;color:DjTheme.text-secondary;vertical-alignment:center;}
+    Slider {minimum:root.low;maximum:root.high;value:root.current;accessible-label:root.label;changed=>{root.edited(self.value);}}
+}
+
+export component ExtraMixerStrip inherits VerticalLayout {
+    in property<string> deck;
+    in property<bool> auto-active;
+    in property<ExtraMixerRow> data;
+    callback action(int);
+    callback save();
+    callback mix(int,float);
+    private property <string> channel-status: root.data.muted ? @tr("Mute")
+        : root.data.solo-blocked ? @tr("Muted by solo")
+        : root.data.volume <= 0 ? @tr("Fader down")
+        : root.data.master-muted ? @tr("Master muted")
+        : root.data.playing && !root.data.active ? @tr("Crossfader closed")
+        : root.data.solo ? @tr("Solo") : "";
+    spacing:1px;
+    HorizontalLayout {
+        spacing:4px;
+        Text {
+            text: root.deck + (root.channel-status == "" ? "" : " · " + root.channel-status);
+            accessible-description: root.data.active ? @tr("Channel active") : @tr("Channel inactive");
+            color: root.data.active ? #7ae3a3 : root.data.playing ? #ffcc88 : DjTheme.text-primary;
+            vertical-alignment: center;
+        }
+        Text {text:root.data.title;overflow:elide;horizontal-stretch:1;color:DjTheme.text-primary;vertical-alignment:center;}
+        Text {text:root.data.time;color:DjTheme.text-secondary;vertical-alignment:center;}
+        Button {text:@tr("File");accessible-label:root.deck+" "+@tr("Load file");enabled:!root.data.busy && !root.data.playing;clicked=>{root.action(0);}}
+        Button {text:@tr("Library");accessible-label:root.deck+" "+@tr("Load from library");enabled:!root.data.busy && !root.data.playing;clicked=>{root.action(1);}}
+        Button {text:root.data.playing ? @tr("Pause") : @tr("Play");accessible-label:root.deck+" "+self.text;enabled:root.data.loaded && !root.data.busy;clicked=>{root.action(2);}}
+        CheckBox {text:@tr("PFL");checked:root.data.cued;enabled:root.data.cue-available;toggled=>{root.action(3);}}
+        ComboBox {model:[@tr("Left"),@tr("Center"),@tr("Right")];current-index:root.data.assigned;accessible-label:@tr("Crossfader assignment");selected(_)=>{root.mix(1,self.current-index);}}
+        CheckBox {text:@tr("Mute");checked:root.data.muted;toggled=>{root.mix(2,self.checked ? 1 : 0);}}
+        MixerCheckBox {
+            text: @tr("Solo"); enabled: !root.auto-active;
+            model-checked: root.data.solo;
+            requested(on) => { root.mix(3, on ? 1 : 0); }
+        }
+        Button {text:@tr("Save gain");enabled:root.data.loaded;clicked=>{root.save();}}
+        Button {text:@tr("Reset");clicked=>{root.action(4);}}
+    }
+    HorizontalLayout {
+        spacing:4px;
+        Band {label:@tr("Volume");low:0;high:1;current:root.data.volume;edited(v)=>{root.mix(0,v);}}
+        Band {label:@tr("Gain");low:-12;high:12;current:root.data.trim;edited(v)=>{root.mix(4,v);}}
+        Band {label:@tr("Low");low:0;high:1;current:MixerScale.position(root.data.low);edited(v)=>{root.mix(5,MixerScale.bass-mid-high(v));}}
+        Band {label:@tr("Mid");low:0;high:1;current:MixerScale.position(root.data.mid);edited(v)=>{root.mix(6,MixerScale.bass-mid-high(v));}}
+        Band {label:@tr("High");low:0;high:1;current:MixerScale.position(root.data.high);edited(v)=>{root.mix(7,MixerScale.bass-mid-high(v));}}
+        Rectangle {width:52px;height:9px;background:#283342;
+            Rectangle {width:parent.width*min(1,max(0,root.data.peak));height:parent.height;background:root.data.peak>=1 ? #e05e62 : #65dca1;}
+            accessible-role:progress-indicator;accessible-label:root.deck+" "+@tr("Peak");
+            border-width: root.data.clipped ? 1px : 0px;
+            border-color: #e05e62;
+        }
+        Button {
+            width: 64px;
+            text: root.data.clipped ? @tr("CLIP") : @tr("CLEAR");
+            enabled: root.data.clipped;
+            background: root.data.clipped ? #ab3539 : DjTheme.panel-bg;
+            accessible-label: @tr("Deck ") + root.deck + @tr(" clear clip hold");
+            clicked => { root.action(5); }
+        }
+    }
+}

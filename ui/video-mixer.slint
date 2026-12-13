@@ -1,0 +1,135 @@
+import { DjButton as Button } from "dj-button.slint";
+import { ComboBox, CheckBox, Slider, SpinBox, ScrollView } from "std-widgets.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+export global VideoMixer {
+    callback open-mixer(); callback dismiss(); callback load(int); callback transport(int,int); callback seek(int,float);
+    callback audio(int); callback capture(); callback configure(); callback transition(); callback select-fx(int); callback apply-fx(); callback sample-key(float,float);
+    in property <image> preview; in property <bool> ready;
+    in property <bool> linking-a; in property <bool> linking-b;
+    in property <image> thumb-a; in property <image> thumb-b; in property <string> info-a;in property <string> info-b;
+    in property <float> position-a; in property <float> position-b; in property <bool> playing-a; in property <bool> playing-b;
+    in property <bool> audio-a; in property <bool> audio-b; in property <bool> linked-a; in property <bool> linked-b;
+    in-out property <float> cross; in-out property <int> layout-index; in-out property <int> aspect;
+    in-out property <int> style;in-out property <int> easing;in-out property <int> duration: 10;
+    in-out property <int> fx-owner; in-out property <int> brightness:100;in-out property <int> contrast:100;in-out property <int> saturation:100;
+    in-out property <int> hue;in-out property <int> blur;in-out property <int> sepia;in-out property <int> grayscale;in-out property <int> invert;
+    in-out property <bool> key-on;in-out property <int> red;in-out property <int> green:255;in-out property <int> blue;
+    in-out property <int> tolerance:20;in-out property <int> smooth:10;in property <string> status;
+}
+component VideoDeck inherits VerticalLayout{
+    in property <int> deck;in property <image> thumb; in property <string> info;in property <float> pos;
+    in property <bool> playing;in property <bool> audio;in property <bool> linked; in property <bool> linking;
+    HorizontalLayout {
+        Image {width:72px;height:42px;source:root.thumb;image-fit:contain;}
+        Text {text:(root.deck==0 ? @tr("Deck A") : @tr("Deck B"))+"  "+root.info;color:DjTheme.text-primary;wrap:word-wrap;horizontal-stretch:1;}
+    }
+    HorizontalLayout {
+        Button {text:@tr("Load video");clicked=>{VideoMixer.load(root.deck);}}
+        Button {text:root.linking ? @tr("Cancel") : root.playing ? @tr("Pause") : @tr("Play");enabled:root.info!="";clicked=>{VideoMixer.transport(root.deck,0);}}
+        Button {text:"−5 s";enabled:root.info!="";clicked=>{VideoMixer.transport(root.deck,-5);}}
+        Button {text:"+5 s";enabled:root.info!="";clicked=>{VideoMixer.transport(root.deck,5);}}
+        Button {text:root.linking ? @tr("Cancel") : root.linked ? @tr("Unlink audio") : @tr("Link deck audio");enabled:root.audio;clicked=>{VideoMixer.audio(root.deck);}}
+    }
+    Rectangle {
+        height: 18px; background: DjTheme.panel-dark;
+        property <float> last-seek: -1;
+        property <float> cursor: clamp(drag.mouse-x / max(1px, drag.width), 0, 1);
+        Rectangle {
+            width: parent.width * (drag.pressed ? parent.cursor : root.pos);
+            background: root.deck == 0 ? DjTheme.deck-a : DjTheme.deck-b;
+        }
+        drag := TouchArea {
+            enabled: root.info != "";
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    parent.last-seek = -1;
+                } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                    if parent.last-seek != parent.cursor { VideoMixer.seek(root.deck, parent.cursor); }
+                }
+            }
+        }
+        Timer {
+            interval: 120ms;
+            running: drag.pressed;
+            triggered => {
+                if parent.last-seek != parent.cursor {
+                    parent.last-seek = parent.cursor;
+                    VideoMixer.seek(root.deck, parent.cursor);
+                }
+            }
+        }
+    }
+}
+component Setting inherits VerticalLayout {
+    in property <string> label; in property <int> max-value; in-out property <int> value;
+    HorizontalLayout {
+        Text {text:root.label;color:DjTheme.text-secondary;vertical-alignment:center;}
+        SpinBox {
+            width: 58px; minimum: 0; maximum: root.max-value;
+            value <=> root.value; accessible-label: root.label;
+            edited => { VideoMixer.apply-fx(); }
+        }
+    }
+    Slider {
+        minimum: 0; maximum: root.max-value; value: root.value;
+        accessible-label: root.label;
+        changed(v) => { root.value = round(v); VideoMixer.apply-fx(); }
+    }
+}
+export component VideoMixerPanel inherits Rectangle {
+    background:DjTheme.app-bg;
+    VerticalLayout {padding:8px;spacing:5px;
+        HorizontalLayout {Text {text:@tr("Video mixer");color:DjTheme.text-primary;horizontal-stretch:1;}
+            Button {text:@tr("Capture PNG");enabled:VideoMixer.ready;clicked=>{VideoMixer.capture();}}
+            Button {text:@tr("Close");clicked=>{VideoMixer.dismiss();}}
+        }
+        ScrollView {VerticalLayout {spacing:7px;
+            HorizontalLayout {spacing:6px;
+                VideoDeck {deck:0;thumb:VideoMixer.thumb-a;info:VideoMixer.info-a;pos:VideoMixer.position-a;playing:VideoMixer.playing-a;audio:VideoMixer.audio-a;linked:VideoMixer.linked-a;linking:VideoMixer.linking-a;}
+                VideoDeck {deck:1;thumb:VideoMixer.thumb-b;info:VideoMixer.info-b;pos:VideoMixer.position-b;playing:VideoMixer.playing-b;audio:VideoMixer.audio-b;linked:VideoMixer.linked-b;linking:VideoMixer.linking-b;}
+            }
+            Rectangle {height:203px;background:black;
+                picture := Image {width:min(parent.width,parent.height*16/9);height:self.width*9/16;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;source:VideoMixer.preview;image-fit:fill;
+                    TouchArea {enabled:VideoMixer.ready&&VideoMixer.fx-owner<2;clicked=>{VideoMixer.sample-key(clamp(self.mouse-x/self.width,0,1),clamp(self.mouse-y/self.height,0,1));}}
+                }
+            }
+            HorizontalLayout {spacing:5px;
+                Text {text:@tr("Crossfader")+" "+round(VideoMixer.cross)+"%";color:DjTheme.text-primary;}
+                Slider {minimum:0;maximum:100;value<=>VideoMixer.cross;changed=>{VideoMixer.configure();}}
+                ComboBox {model:[@tr("Single"),@tr("Split screen"),@tr("Picture in picture"),@tr("Side by side")];current-index<=>VideoMixer.layout-index;selected=>{VideoMixer.configure();}}
+                ComboBox {model:[@tr("Auto"),"16:9","4:3","1:1"];current-index<=>VideoMixer.aspect;selected=>{VideoMixer.configure();}}
+            }
+            HorizontalLayout {spacing:5px;
+                ComboBox {model:[@tr("Fade"),@tr("Wipe"),@tr("Slide"),@tr("Zoom"),@tr("Dissolve")];current-index<=>VideoMixer.style;}
+                ComboBox {model:[@tr("Linear"),@tr("Ease in"),@tr("Ease out"),@tr("Ease in/out")];current-index<=>VideoMixer.easing;}
+                Text {text:@tr("Duration")+" "+(VideoMixer.duration/10)+" s";color:DjTheme.text-secondary;}
+                SpinBox {minimum:5;maximum:50;value<=>VideoMixer.duration;accessible-label:@tr("Duration in tenths of a second");}
+                Button {text:@tr("Start transition");clicked=>{VideoMixer.transition();}}
+            }
+            HorizontalLayout {spacing:5px;
+                ComboBox {model:[@tr("Deck A"),@tr("Deck B"),@tr("Master")];current-index<=>VideoMixer.fx-owner;selected=>{VideoMixer.select-fx(self.current-index);}}
+                Setting {label:@tr("Brightness");max-value:200;value<=>VideoMixer.brightness;}
+                Setting {label:@tr("Contrast");max-value:200;value<=>VideoMixer.contrast;}
+                Setting {label:@tr("Saturation");max-value:200;value<=>VideoMixer.saturation;}
+                Setting {label:@tr("Hue");max-value:360;value<=>VideoMixer.hue;}
+            }
+            HorizontalLayout {spacing:5px;
+                Setting {label:@tr("Blur");max-value:10;value<=>VideoMixer.blur;}
+                Setting {label:@tr("Sepia");max-value:100;value<=>VideoMixer.sepia;}
+                Setting {label:@tr("Grayscale");max-value:100;value<=>VideoMixer.grayscale;}
+                Setting {label:@tr("Invert");max-value:100;value<=>VideoMixer.invert;}
+            }
+            if VideoMixer.fx-owner<2 : HorizontalLayout {spacing:4px;
+                CheckBox {text:@tr("Chroma key");checked<=>VideoMixer.key-on;toggled=>{VideoMixer.apply-fx();}}
+                Rectangle {width:20px;height:20px;background:rgb(VideoMixer.red,VideoMixer.green,VideoMixer.blue);}
+                Setting {label:"R";max-value:255;value<=>VideoMixer.red;}
+                Setting {label:"G";max-value:255;value<=>VideoMixer.green;}
+                Setting {label:"B";max-value:255;value<=>VideoMixer.blue;}
+                Setting {label:@tr("Tolerance");max-value:100;value<=>VideoMixer.tolerance;}
+                Setting {label:@tr("Smoothing");max-value:100;value<=>VideoMixer.smooth;}
+            }
+            Text {text:MessageText.display(VideoMixer.status);color:DjTheme.text-secondary;wrap:word-wrap;}
+        }}
+    }
+}

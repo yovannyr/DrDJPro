@@ -1,13 +1,19 @@
 //! SQLite catalog storage. The worker owns every database/file operation.
 mod chords;
-mod crate_order;
+pub(crate) mod crate_order;
 mod cue_trim;
 mod gigs;
 pub(crate) mod hooks;
 mod local_keys;
+pub(crate) mod phrase_guide;
+pub(crate) mod cloud_settings;
+pub(crate) mod cloud_clock;
+mod cloud_tracks;
 pub(crate) mod portable;
 mod prepare_grid;
+mod prepare_tags;
 mod sampler_patterns;
+pub(crate) mod smart_playlists;
 use crate::library::{self, Catalog, Library, SavedTrack};
 use crate::output_preferences::{OutputRoute, OutputRoutes, MAX_ROUTES_BYTES};
 use crate::preferences::QuantizePreferences;
@@ -30,7 +36,23 @@ use std::{
     time::{Duration, Instant},
 };
 const APPLICATION_ID: i32 = 0x4452444a;
-const SCHEMA_VERSION: i32 = 26;
+const SCHEMA_VERSION: i32 = 49;
+
+/// Read and upgrade the saved presentation for both desktop startup and cloud capture.
+pub(crate) fn read_library_columns(
+    db: &Connection,
+) -> Result<crate::table_columns::TableColumns, String> {
+    let raw: Option<String> = db.query_row(
+        "SELECT CASE WHEN length(CAST(value AS BLOB))<=65536 THEN value ELSE '' END FROM library_meta WHERE key='track_columns_v1'",
+        [], |row| row.get(0),
+    ).optional().map_err(|e| e.to_string())?;
+    let Some(raw) = raw else {
+        return Ok(Default::default());
+    };
+    let columns: crate::table_columns::TableColumns =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid saved table columns: {e}"))?;
+    columns.upgrade()
+}
 const DECK_SESSION_QUERY: &str = "SELECT CASE WHEN length(CAST(value AS BLOB))<=256 THEN value ELSE '' END FROM library_meta WHERE key='deck_session_v1'";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -203,6 +225,18 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
     }
     let sql = if version == 1 {
         "SELECT id,path,path_key,'','','',NULL,0,NULL,0 FROM tracks ORDER BY id LIMIT ?1"
+    } else if version >= 48 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0) | (COALESCE(m.moods_manual,0)<<6),m.rating_percent,COALESCE(m.moods,''),NULLIF(m.track_color_rgb,-1),COALESCE(m.rating_manual,0),m.added_ms FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
+    } else if version >= 39 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0) | (COALESCE(m.moods_manual,0)<<6),m.rating_percent,COALESCE(m.moods,''),NULLIF(m.track_color_rgb,-1),COALESCE(m.rating_manual,0) FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
+    } else if version >= 38 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0) | (COALESCE(m.moods_manual,0)<<6),m.rating_percent,COALESCE(m.moods,''),NULLIF(m.track_color_rgb,-1) FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
+    } else if version >= 35 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0) | (COALESCE(m.moods_manual,0)<<6),m.rating_percent,COALESCE(m.moods,'') FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
+    } else if version >= 30 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0),m.rating_percent FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
+    } else if version >= 28 {
+        "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy,COALESCE(m.genre,''),COALESCE(m.year,''),COALESCE(m.comments,''),COALESCE(m.manual_fields,0) FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
     } else if version >= 20 {
         "SELECT t.id,t.path,t.path_key,COALESCE(m.title,''),COALESCE(m.artist,''),COALESCE(m.album,''),m.duration_ms,COALESCE(m.scanned,0),m.error,COALESCE(m.duration_exact,0),COALESCE(m.prefer_imported_tags,0),m.confirmed_key,m.dj_energy FROM tracks t LEFT JOIN track_metadata m ON m.track_id=t.id ORDER BY t.id LIMIT ?1"
     } else if version >= 18 {
@@ -227,6 +261,8 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
             id: row.get(0)?,
             path,
             metadata: crate::track_metadata::TrackMetadata {
+                remote: None,
+                remote_beats: None,
                 music_labels: if version >= 20 {
                     let key = row.get::<_, Option<String>>(11)?;
                     crate::track_metadata::MusicLabels::from_stored(key.as_deref(), row.get(12)?)
@@ -239,6 +275,31 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
                 title: row.get(3)?,
                 artist: row.get(4)?,
                 album: row.get(5)?,
+                genre: if version >= 28 {
+                    row.get(13)?
+                } else {
+                    String::new()
+                },
+                moods: if version >= 35 {
+                    row.get(18)?
+                } else {
+                    String::new()
+                },
+                year: if version >= 28 {
+                    row.get(14)?
+                } else {
+                    String::new()
+                },
+                comments: if version >= 28 {
+                    row.get(15)?
+                } else {
+                    String::new()
+                },
+                manual_fields: if version >= 28 { row.get(16)? } else { 0 },
+                rating_percent: if version >= 30 { row.get(17)? } else { None },
+                rating_manual: version >= 39 && row.get(20)?,
+                added_ms: if version >= 48 { row.get(21)? } else { None },
+                color_rgb: if version >= 38 { row.get(19)? } else { None },
                 duration_ms: row
                     .get::<_, Option<i64>>(6)?
                     .map(u64::try_from)
@@ -252,7 +313,14 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
     }
     if version >= 16 {
         let indices: HashMap<_, _> = tracks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
-        let mut statement = connection.prepare("SELECT track_id,CASE WHEN length(CAST(result AS BLOB))<=65536 THEN result ELSE '' END FROM track_analysis LIMIT ?1")?;
+        cloud_tracks::read(connection, &mut tracks, &indices)?;
+        let select = if version >= 33 {
+            "SELECT track_id,CASE WHEN length(CAST(result AS BLOB))<=65536 THEN result ELSE '' END,
+                CASE WHEN length(detected_beats)>43203 THEN x'' ELSE detected_beats END FROM track_analysis LIMIT ?1"
+        } else {
+            "SELECT track_id,CASE WHEN length(CAST(result AS BLOB))<=65536 THEN result ELSE '' END,NULL FROM track_analysis LIMIT ?1"
+        };
+        let mut statement = connection.prepare(select)?;
         let mut rows = statement.query([library::MAX_TRACKS as i64 + 1])?;
         let mut count = 0;
         while let Some(row) = rows.next()? {
@@ -264,8 +332,14 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
                 .get(&row.get::<_, i32>(0)?)
                 .ok_or_else(|| InspectError::Damaged("Orphaned analysis".into()))?;
             let raw: String = row.get(1)?;
-            let value: crate::audio_analyzer::TrackAnalysisResult =
+            let mut value: crate::audio_analyzer::TrackAnalysisResult =
                 serde_json::from_str(&raw).map_err(|e| InspectError::Damaged(e.to_string()))?;
+            if let Some(bytes) = row.get::<_, Option<Vec<u8>>>(2)? {
+                value.detected_beats = Some(
+                    crate::audio_analyzer::beat_events::DetectedBeats::from_bytes(bytes)
+                        .map_err(|error| InspectError::Damaged(error.into()))?,
+                );
+            }
             if !value.validate() || value.file_path != tracks[index].path.to_string_lossy() {
                 return Err(InspectError::Damaged("Invalid track analysis".into()));
             }
@@ -336,6 +410,13 @@ fn inspect(connection: &Connection) -> Result<Option<Catalog>, InspectError> {
     };
     catalog.validate().map_err(InspectError::Damaged)?;
     Ok(Some(catalog))
+}
+pub(crate) fn cloud_grid(db: &Connection, track: i32) -> Result<Option<crate::beatgrid::BeatGrid>, String> {
+    let mut statement = db.prepare("SELECT track_id,bpm,anchor_ns,beats_per_bar,base_meter_denominator,meter_changes,tempo_changes,warp_markers,locked FROM track_grids WHERE track_id=?")
+        .map_err(|e| e.to_string())?;
+    let mut rows = statement.query([track]).map_err(|e| e.to_string())?;
+    rows.next().map_err(|e| e.to_string())?.map(read_grid_row).transpose()
+        .map_err(|_| "Cannot read the saved beat grid".into())
 }
 fn read_grid_row(row: &rusqlite::Row<'_>) -> Result<crate::beatgrid::BeatGrid, InspectError> {
     let anchor = u64::try_from(row.get::<_, i64>(2)?)
@@ -563,10 +644,10 @@ fn read_history(
     let mut statement = connection.prepare(
         "SELECT track_id,last_played_ms,play_count,last_deck FROM track_history LIMIT ?1",
     )?;
-    let mut rows = statement.query([library::MAX_HISTORY as i64 + 1])?;
+    let mut rows = statement.query([library::MAX_TRACKS as i64 + 1])?;
     let mut history = Vec::new();
     while let Some(row) = rows.next()? {
-        if history.len() >= library::MAX_HISTORY {
+        if history.len() >= library::MAX_TRACKS {
             return Err(InspectError::Damaged(
                 "Too many playback history entries".into(),
             ));
@@ -893,9 +974,7 @@ fn write_crates(
     let mut members = connection
         .prepare("INSERT INTO crate_tracks(crate_id,track_id) VALUES(?1,?2)")
         .map_err(|e| e.to_string())?;
-    let mut entries: Vec<_> = catalog.entries.iter().collect();
-    entries.sort_by_key(|entry| entry.id);
-    for entry in entries {
+    for entry in catalog.ordered() {
         crates
             .execute(rusqlite::params![
                 entry.id,
@@ -981,16 +1060,36 @@ fn write_tracks(connection: &Connection, catalog: &Catalog) -> Result<(), String
     gigs::write_full(connection, &catalog.gigs)
 }
 const UPSERT_TRACK_METADATA: &str = "INSERT INTO track_metadata
-    (track_id,title,artist,album,duration_ms,scanned,error,duration_exact,prefer_imported_tags,confirmed_key,dj_energy)
-    VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
-    ON CONFLICT(track_id) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,
+    (track_id,title,artist,album,duration_ms,scanned,error,duration_exact,prefer_imported_tags,confirmed_key,dj_energy,genre,year,comments,manual_fields,rating_percent,moods,moods_manual,track_color_rgb,rating_manual,added_ms)
+    VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+    ON CONFLICT(track_id) DO UPDATE SET
+      title=CASE WHEN (track_metadata.manual_fields & 1) != 0 THEN track_metadata.title ELSE excluded.title END,
+      artist=CASE WHEN (track_metadata.manual_fields & 2) != 0 THEN track_metadata.artist ELSE excluded.artist END,
+      album=CASE WHEN (track_metadata.manual_fields & 4) != 0 THEN track_metadata.album ELSE excluded.album END,
+      genre=CASE WHEN (track_metadata.manual_fields & 8) != 0 THEN track_metadata.genre ELSE excluded.genre END,
+      year=CASE WHEN (track_metadata.manual_fields & 16) != 0 THEN track_metadata.year ELSE excluded.year END,
+      comments=CASE WHEN (track_metadata.manual_fields & 32) != 0 THEN track_metadata.comments ELSE excluded.comments END,
+      manual_fields=track_metadata.manual_fields | excluded.manual_fields,
+      moods=CASE WHEN track_metadata.moods_manual=1 THEN track_metadata.moods ELSE excluded.moods END,
+      moods_manual=track_metadata.moods_manual | excluded.moods_manual,
+      rating_percent=CASE WHEN track_metadata.rating_manual=1 THEN track_metadata.rating_percent ELSE excluded.rating_percent END,
+      rating_manual=track_metadata.rating_manual | excluded.rating_manual,
+      added_ms=coalesce(track_metadata.added_ms,excluded.added_ms),
+      track_color_rgb=COALESCE(track_metadata.track_color_rgb,excluded.track_color_rgb),
       duration_ms=excluded.duration_ms,scanned=excluded.scanned,error=excluded.error,duration_exact=excluded.duration_exact,
       prefer_imported_tags=excluded.prefer_imported_tags,confirmed_key=excluded.confirmed_key,dj_energy=excluded.dj_energy
     WHERE track_metadata.title IS NOT excluded.title OR track_metadata.artist IS NOT excluded.artist
       OR track_metadata.album IS NOT excluded.album OR track_metadata.duration_ms IS NOT excluded.duration_ms
       OR track_metadata.scanned IS NOT excluded.scanned OR track_metadata.error IS NOT excluded.error
       OR track_metadata.duration_exact IS NOT excluded.duration_exact OR track_metadata.prefer_imported_tags IS NOT excluded.prefer_imported_tags
-      OR track_metadata.confirmed_key IS NOT excluded.confirmed_key OR track_metadata.dj_energy IS NOT excluded.dj_energy";
+      OR track_metadata.confirmed_key IS NOT excluded.confirmed_key OR track_metadata.dj_energy IS NOT excluded.dj_energy
+      OR track_metadata.genre IS NOT excluded.genre OR track_metadata.year IS NOT excluded.year
+      OR track_metadata.comments IS NOT excluded.comments OR (excluded.manual_fields & ~track_metadata.manual_fields) != 0
+      OR (track_metadata.rating_manual=0 AND track_metadata.rating_percent IS NOT excluded.rating_percent)
+      OR excluded.rating_manual > track_metadata.rating_manual
+      OR (track_metadata.added_ms IS NULL AND excluded.added_ms IS NOT NULL)
+      OR (track_metadata.track_color_rgb IS NULL AND excluded.track_color_rgb IS NOT NULL)
+      OR track_metadata.moods IS NOT excluded.moods OR excluded.moods_manual > track_metadata.moods_manual";
 
 fn write_metadata_row(
     statement: &mut rusqlite::Statement<'_>,
@@ -1012,7 +1111,17 @@ fn write_metadata_row(
             m.duration_exact,
             m.prefer_imported_tags,
             m.music_labels.key().map(|key| key.to_string()),
-            m.music_labels.energy()
+            m.music_labels.energy(),
+            m.genre,
+            m.year,
+            m.comments,
+            m.manual_fields & 63,
+            m.rating_percent,
+            m.moods,
+            (m.manual_fields & 64) != 0,
+            m.color_rgb,
+            m.rating_manual,
+            m.added_ms
         ])
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -1051,16 +1160,34 @@ fn add_imported_tag_preference(connection: &Connection) -> Result<(), String> {
 fn create_analysis_schema(connection: &Connection) -> Result<(), String> {
     connection.execute_batch("CREATE TABLE IF NOT EXISTS track_analysis(track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,result TEXT NOT NULL CHECK(length(CAST(result AS BLOB))<=65536)) STRICT;").map_err(|e| e.to_string())
 }
+fn add_detected_beats(connection: &Connection) -> Result<(), String> {
+    let exists:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('track_analysis') WHERE name='detected_beats')",[],|row| row.get(0)).map_err(|e|e.to_string())?;
+    if !exists {
+        connection.execute_batch("ALTER TABLE track_analysis ADD COLUMN detected_beats BLOB CHECK(length(detected_beats) BETWEEN 9 AND 43203 AND length(detected_beats)%3=0)").map_err(|e|e.to_string())?;
+    }
+    Ok(())
+}
 fn write_analysis(connection: &Connection, track: &SavedTrack) -> Result<(), String> {
     if let Some(value) = &track.metadata.analysis {
         if !value.validate() || value.file_path != track.path.to_string_lossy() {
             return Err("Invalid track analysis".into());
         }
-        let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
+        let beats = value.detected_beats.as_ref().map(|b| b.bytes());
+        let json = if beats.is_some() {
+            let mut summary = value.clone();
+            summary.detected_beats = None;
+            serde_json::to_string(&summary)
+        } else {
+            serde_json::to_string(value)
+        }
+        .map_err(|e| e.to_string())?;
         if json.len() > 65536 {
             return Err("Track analysis exceeds size limit".into());
         }
-        connection.execute("INSERT INTO track_analysis(track_id,result) VALUES(?1,?2) ON CONFLICT(track_id) DO UPDATE SET result=excluded.result WHERE result IS NOT excluded.result",rusqlite::params![track.id,json]).map_err(|e| e.to_string())?;
+        connection.execute("INSERT INTO track_analysis(track_id,result,detected_beats) VALUES(?1,?2,?3)
+            ON CONFLICT(track_id) DO UPDATE SET result=excluded.result,detected_beats=excluded.detected_beats
+            WHERE result IS NOT excluded.result OR detected_beats IS NOT excluded.detected_beats",
+            rusqlite::params![track.id,json,beats]).map_err(|e| e.to_string())?;
     } else {
         connection
             .execute("DELETE FROM track_analysis WHERE track_id=?1", [track.id])
@@ -1076,7 +1203,9 @@ fn initialize(connection: &mut Connection, catalog: &Catalog, source: &str) -> R
         CREATE TABLE library_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;").map_err(|e| e.to_string())?;
     create_metadata_schema(&transaction)?;
     add_music_labels(&transaction)?;
+    prepare_tags::schema(&transaction)?;
     create_analysis_schema(&transaction)?;
+    add_detected_beats(&transaction)?;
     create_crate_schema(&transaction)?;
     create_grid_schema(&transaction)?;
     add_grid_meter(&transaction)?;
@@ -1095,6 +1224,22 @@ fn initialize(connection: &mut Connection, catalog: &Catalog, source: &str) -> R
     crate_order::schema(&transaction)?;
     hooks::schema(&transaction)?;
     portable::schema(&transaction)?;
+    smart_playlists::schema(&transaction)?;
+    smart_playlists::bpm_sequence_schema(&transaction)?;
+    smart_playlists::entry_metadata_schema(&transaction)?;
+    smart_playlists::energy_flow_schema(&transaction)?;
+    smart_playlists::harmonic_schema(&transaction)?;
+    smart_playlists::genre_schema(&transaction)?;
+    smart_playlists::mood_schema(&transaction)?;
+    smart_playlists::rating_filter_schema(&transaction)?;
+    smart_playlists::filters::schema(&transaction)?;
+    prepare_tags::color_schema(&transaction)?;
+    prepare_tags::rating_schema(&transaction)?;
+    prepare_tags::added_date_schema(&transaction)?;
+    smart_playlists::scope_schema(&transaction)?;
+    mix_history::schema(&transaction)?;
+    mix_history::retention_schema(&transaction)?;
+    mix_history::event_schema(&transaction)?;
     transaction
         .pragma_update(None, "application_id", APPLICATION_ID)
         .map_err(|e| e.to_string())?;
@@ -1222,7 +1367,7 @@ impl Store {
         if app != APPLICATION_ID || version != SCHEMA_VERSION {
             return Err("Library schema changed; sampler not saved".into());
         }
-        tx.execute("INSERT INTO library_meta(key,value) VALUES('sampler_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[raw]).map_err(|e|e.to_string())?;
+        cloud_clock::preference(&tx, "sampler_v1", &raw)?;
         tx.commit().map_err(|e| e.to_string())?;
         self.backup_pending = true;
         Ok(())
@@ -1375,6 +1520,83 @@ impl Store {
             if version < 26 {
                 portable::schema(&tx)?;
             }
+            if version < 27 {
+                smart_playlists::schema(&tx)?;
+            }
+            if version < 28 {
+                prepare_tags::schema(&tx)?;
+            }
+            if version < 29 {
+                smart_playlists::bpm_sequence_schema(&tx)?;
+            }
+            if version < 30 {
+                smart_playlists::entry_metadata_schema(&tx)?;
+            }
+            if version < 31 {
+                smart_playlists::energy_flow_schema(&tx)?;
+            }
+            if version < 32 {
+                smart_playlists::harmonic_schema(&tx)?;
+            }
+            if version < 33 {
+                add_detected_beats(&tx)?;
+            }
+            if version < 34 {
+                smart_playlists::genre_schema(&tx)?;
+            }
+            if version < 35 {
+                smart_playlists::mood_schema(&tx)?;
+            }
+            if version < 36 {
+                smart_playlists::rating_filter_schema(&tx)?;
+            }
+            if version < 37 {
+                smart_playlists::filters::schema(&tx)?;
+            }
+            if version < 38 {
+                prepare_tags::color_schema(&tx)?;
+            }
+            if version < 39 {
+                prepare_tags::rating_schema(&tx)?;
+            }
+            if version < 40 {
+                smart_playlists::scope_schema(&tx)?;
+            }
+            if version < 41 {
+                mix_history::schema(&tx)?;
+            }
+            if (41..47).contains(&version) {
+                tx.execute_batch("ALTER TABLE mix_sessions ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0 CHECK(interrupted IN (0,1));").map_err(|e|e.to_string())?;
+            }
+            if version < 42 {
+                mix_history::retention_schema(&tx)?;
+            }
+            if version < 43 {
+                mix_history::event_schema(&tx)?;
+            }
+            if (43..46).contains(&version) {
+                tx.execute_batch("ALTER TABLE mix_loads ADD COLUMN first_play_ms INTEGER;")
+                    .map_err(|e| e.to_string())?;
+            }
+            if (43..45).contains(&version) {
+                tx.execute_batch("ALTER TABLE mix_handoffs ADD COLUMN tempo_delta REAL;
+                    ALTER TABLE mix_handoffs ADD COLUMN quality INTEGER CHECK(quality BETWEEN 0 AND 100);
+                    ALTER TABLE mix_handoffs ADD COLUMN phrase_aligned INTEGER;
+                    ALTER TABLE mix_handoffs ADD COLUMN overloaded INTEGER;
+                    ALTER TABLE mix_handoffs ADD COLUMN balance_db REAL;").map_err(|e| e.to_string())?;
+            }
+            if version == 43 {
+                tx.execute_batch("ALTER TABLE mix_loads ADD COLUMN energy INTEGER CHECK(energy BETWEEN 0 AND 100);").map_err(|e| e.to_string())?;
+            }
+            if version == 41 {
+                tx.execute_batch("ALTER TABLE mix_sessions ADD COLUMN venue TEXT;
+                    ALTER TABLE mix_sessions ADD COLUMN listeners INTEGER CHECK(listeners BETWEEN 0 AND 2147483647);")
+                    .map_err(|e| e.to_string())?;
+            }
+            prepare_tags::added_date_schema(&tx)?;
+            if (27..49).contains(&version) {
+                smart_playlists::capacity::migrate(&tx)?;
+            }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)
                 .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| e.to_string())?;
@@ -1396,6 +1618,7 @@ impl Store {
             connection,
             _locks: locks,
         };
+        mix_history::recover_interrupted(&mut store)?;
         let enriched = library.catalog();
         if enriched
             .tracks
@@ -1537,16 +1760,7 @@ impl Store {
         self.save_session_state_with_columns(delta, preferences, output, fx, deck_session, None)
     }
     fn read_table_columns(&self) -> Result<crate::table_columns::TableColumns, String> {
-        let raw: Option<String> = self.connection.query_row(
-            "SELECT CASE WHEN length(CAST(value AS BLOB))<=1024 THEN value ELSE '' END FROM library_meta WHERE key='track_columns_v1'",
-            [], |row| row.get(0),
-        ).optional().map_err(|e| e.to_string())?;
-        let Some(raw) = raw else {
-            return Ok(Default::default());
-        };
-        let columns: crate::table_columns::TableColumns =
-            serde_json::from_str(&raw).map_err(|e| format!("Invalid saved table columns: {e}"))?;
-        columns.upgrade()
+        read_library_columns(&self.connection)
     }
     fn save_session_state_with_columns(
         &mut self,
@@ -1601,6 +1815,7 @@ impl Store {
             })
             .transpose()?;
         if delta.gigs.is_empty()
+            && delta.cloud_edit.is_none()
             && delta.tracks.is_empty()
             && delta.prep_queue.is_none()
             && delta.crates.is_none()
@@ -1637,6 +1852,7 @@ impl Store {
         if app != APPLICATION_ID || version != SCHEMA_VERSION {
             return Err("Library schema changed; original preserved".into());
         }
+        cloud_tracks::remove(&tx, delta)?;
         let changed_ids: HashSet<_> = delta.tracks.iter().map(|track| track.id).collect();
         let mut final_path_keys = HashSet::with_capacity(delta.tracks.len());
         let mut existing_paths = HashMap::with_capacity(delta.tracks.len());
@@ -1720,6 +1936,8 @@ impl Store {
             }
         }
         drop(meta);
+        cloud_tracks::write(&tx, delta)?;
+        cloud_clock::write(&tx, &delta.edit_times)?;
         if added > 0 {
             let count: i64 = tx
                 .query_row("SELECT COUNT(*) FROM tracks", [], |r| r.get(0))
@@ -1748,7 +1966,7 @@ impl Store {
                 if *id <= 0 || *id > crates.last_id || !ids.insert(*id) {
                     return Err("Invalid crate identity".into());
                 }
-                if parent_id.is_some_and(|parent| parent <= 0 || parent >= *id) {
+                if parent_id.is_some_and(|parent| parent <= 0 || parent == *id) {
                     return Err("Invalid crate parent identity".into());
                 }
                 if let Some(name) = name {
@@ -1786,16 +2004,25 @@ impl Store {
             // key cannot be produced by a valid crate name and exists only inside this transaction.
             for (id, _, _, _) in &crates.entries {
                 tx.execute(
-                    "UPDATE crates SET name_key=char(0)||CAST(id AS TEXT) WHERE id=?1",
+                    "UPDATE crates SET name_key=char(0)||CAST(id AS TEXT),parent_id=NULL WHERE id=?1",
                     [id],
                 )
                 .map_err(|e| e.to_string())?;
             }
             let mut changed: Vec<_> = crates.entries.iter().collect();
             changed.sort_by_key(|(id, _, _, _)| *id);
-            for (id, name, parent_id, smart_query) in &changed {
+            for (id, name, _, smart_query) in &changed {
                 if let Some(name) = name {
-                    tx.execute("INSERT INTO crates(id,name,name_key,parent_id,smart_query) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=excluded.name,name_key=excluded.name_key,parent_id=excluded.parent_id,smart_query=excluded.smart_query", rusqlite::params![id, name, crate::crates::name_key(name), parent_id, smart_query]).map_err(|e| e.to_string())?;
+                    tx.execute("INSERT INTO crates(id,name,name_key,smart_query) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET name=excluded.name,name_key=excluded.name_key,smart_query=excluded.smart_query", rusqlite::params![id, name, crate::crates::name_key(name), smart_query]).map_err(|e| e.to_string())?;
+                }
+            }
+            for (id, name, parent, _) in &changed {
+                if name.is_some() && parent.is_some() {
+                    tx.execute(
+                        "UPDATE crates SET parent_id=?2 WHERE id=?1",
+                        rusqlite::params![id, parent],
+                    )
+                    .map_err(|e| e.to_string())?;
                 }
             }
             for (id, name, _, _) in changed.iter().rev() {
@@ -1803,6 +2030,9 @@ impl Store {
                     tx.execute("DELETE FROM crate_set_order WHERE crate_id=?1", [id])
                         .map_err(|e| e.to_string())?;
                     tx.execute("DELETE FROM crates WHERE id=?1", [id])
+                        .map_err(|e| e.to_string())?;
+                    let clock = library::cloud_tracks::Document::Playlist(*id).clock_key();
+                    tx.execute("DELETE FROM library_meta WHERE key=?1", [clock])
                         .map_err(|e| e.to_string())?;
                 }
             }
@@ -1812,6 +2042,15 @@ impl Store {
             if count > crate::crates::MAX_CRATES as i64 {
                 return Err("Crate limit exceeded".into());
             }
+            let mut statement = tx
+                .prepare("SELECT id,parent_id FROM crates")
+                .map_err(|e| e.to_string())?;
+            let parents = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<HashMap<_, _>, _>>()
+                .map_err(|e| e.to_string())?;
+            crate::crates::validate_hierarchy(&parents)?;
             tx.execute(
                 "UPDATE library_meta SET value=?1 WHERE key='last_crate_id'",
                 [crates.last_id.to_string()],
@@ -1843,6 +2082,11 @@ impl Store {
                     rusqlite::params![crate_id, track_id],
                 )
                 .map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(crates) = &delta.crates {
+            for (id, order) in &crates.orders {
+                crate_order::write_order(&tx, *id, order)?;
             }
         }
         let mut history_ids = HashSet::new();
@@ -1879,7 +2123,7 @@ impl Store {
         let history_count: i64 = tx
             .query_row("SELECT COUNT(*) FROM track_history", [], |row| row.get(0))
             .map_err(|e| e.to_string())?;
-        if history_count > library::MAX_HISTORY as i64 {
+        if history_count > library::MAX_TRACKS as i64 {
             return Err("Playback history limit exceeded".into());
         }
         gigs::save_delta(&tx, &delta.gigs)?;
@@ -1901,13 +2145,13 @@ impl Store {
             }
         }
         if let Some(json) = preferences_json {
-            tx.execute("INSERT INTO library_meta(key,value) VALUES('quantize_preferences_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [json]).map_err(|e| e.to_string())?;
+            cloud_clock::preference(&tx, "quantize_preferences_v1", &json)?;
         }
         if let Some(json) = output_json {
-            tx.execute("INSERT INTO library_meta(key,value) VALUES('audio_output_routes_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[json]).map_err(|e|e.to_string())?;
+            cloud_clock::preference(&tx, "audio_output_routes_v1", &json)?;
         }
         if let Some(json) = fx_json {
-            tx.execute("INSERT INTO library_meta(key,value) VALUES('delay_fx_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[json]).map_err(|e|e.to_string())?;
+            cloud_clock::preference(&tx, "delay_fx_v1", &json)?;
         }
         if let Some(json) = deck_session_json {
             tx.execute(
@@ -1917,10 +2161,7 @@ impl Store {
             .map_err(|error| error.to_string())?;
         }
         if let Some(json) = columns_json {
-            tx.execute(
-                "INSERT INTO library_meta(key,value) VALUES('track_columns_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                [json],
-            ).map_err(|e| e.to_string())?;
+            cloud_clock::preference(&tx, "track_columns_v1", &json)?;
         }
         tx.commit().map_err(|e| e.to_string())?;
         self.has_tracks = self.has_tracks || added > 0;
@@ -1950,7 +2191,14 @@ impl Store {
     }
 }
 
+pub(crate) mod mix_export;
+pub(crate) mod mix_history;
+pub(crate) mod mix_restore;
+pub(crate) type MixRestoreReply = Result<(usize, usize), String>;
+mod mixer_session;
+use crate::playback::mixer_routing::Session as MixerSession;
 pub struct LoadedLibrary {
+    pub mixer: Result<Option<MixerSession>, String>,
     pub sampler_patterns: Result<crate::sampler::phrase::Patterns, String>,
     pub sampler_preferences: Result<crate::sampler::Preferences, String>,
     pub table_columns: Result<crate::table_columns::TableColumns, String>,
@@ -1972,11 +2220,53 @@ pub enum Event {
     CheckpointFailed(String),
 }
 enum Command {
+    TrackGain(
+        std::sync::Arc<Path>,
+        Option<f64>,
+        std::sync::mpsc::Sender<Result<Option<f64>, String>>,
+    ),
+    PhraseGuide(phrase_guide::Request),
+    MixHeader(mix_history::SessionHeader, mpsc::Sender<Result<(), String>>),
+    MixRestore(mix_restore::Archive, mpsc::Sender<MixRestoreReply>),
+    MixRecording(String, PathBuf, mpsc::Sender<Result<(), String>>),
+    MixLoads(String, u32, bool, mpsc::Sender<mix_history::LoadReply>),
+    MixPage(
+        mix_history::SessionQuery,
+        Option<mix_history::Cursor>,
+        mpsc::Sender<mix_history::PageReply>,
+    ),
+    MixTotals(i32, mpsc::Sender<mix_history::TotalsReply>),
+    MixReplay(String, mpsc::Sender<mix_history::ReplayReply>),
+    MixBreakdown(
+        String,
+        mix_history::Breakdown,
+        u32,
+        mpsc::Sender<mix_history::BreakdownReply>,
+    ),
+    MixDelete(
+        String,
+        Option<PathBuf>,
+        mix_history::SessionQuery,
+        mpsc::Sender<mix_history::PageReply>,
+    ),
+    MixLimit(
+        i32,
+        mix_history::SessionQuery,
+        mpsc::Sender<mix_history::PageReply>,
+    ),
+    SaveMixer(
+        Option<MixerSession>,
+        MixerSession,
+        std::sync::mpsc::Sender<Result<(), String>>,
+    ),
     Pattern(Box<sampler_patterns::Write>),
+    CloudSettings(cloud_settings::Write),
     Portable(portable::Request),
     PrepareGrid(Box<PrepareGridWrite>),
+    PrepareTags(Box<prepare_tags::Write>),
     CueTrim(Box<cue_trim::CueTrimWrite>),
     Order(crate_order::Request),
+    SmartPlaylist(smart_playlists::Request),
     Hooks(hooks::Request),
     LocalKey(Box<local_keys::LocalKeyRequest>),
     Chord(Box<chords::ChordRequest>),
@@ -2007,11 +2297,37 @@ enum Command {
     ),
 }
 pub struct Worker {
+    requested_path: PathBuf,
     tx: SyncSender<Command>,
     pub events: Receiver<Event>,
     join: JoinHandle<Result<(), String>>,
 }
 impl Worker {
+    pub(crate) fn cloud_library_path(&self) -> Result<PathBuf, String> {
+        paths(&self.requested_path).map(|p| p.0)
+    }
+    pub(crate) fn track_gain(
+        &self,
+        path: std::sync::Arc<Path>,
+        gain: Option<f64>,
+    ) -> Result<Receiver<Result<Option<f64>, String>>, String> {
+        let (reply, result) = std::sync::mpsc::channel();
+        self.tx
+            .try_send(Command::TrackGain(path, gain, reply))
+            .map_err(|e| e.to_string())?;
+        Ok(result)
+    }
+    pub(crate) fn flush_mixer(
+        &self,
+        before: Option<MixerSession>,
+        after: MixerSession,
+    ) -> Result<(), String> {
+        let (reply, result) = std::sync::mpsc::channel();
+        self.tx
+            .send(Command::SaveMixer(before, after, reply))
+            .map_err(|e| e.to_string())?;
+        result.recv().map_err(|e| e.to_string())?
+    }
     pub fn save_sampler(&self, prefs: crate::sampler::Preferences) -> Result<(), String> {
         self.tx
             .try_send(Command::SaveSampler(prefs, None))
@@ -2039,6 +2355,7 @@ impl Worker {
         Self::start_with_checkpoint_interval(path, CHECKPOINT_INTERVAL)
     }
     fn start_with_checkpoint_interval(path: PathBuf, interval: Duration) -> Result<Self, String> {
+        let requested_path = path.clone();
         let (tx, rx) = mpsc::sync_channel(1);
         let (events_tx, events) = mpsc::channel();
         let join = thread::Builder::new()
@@ -2062,6 +2379,7 @@ impl Worker {
                     table_columns: store.read_table_columns(),
                     startup_audio: startup_selection(&store.connection),
                     fx_preferences: store.read_fx_preferences(),
+                    mixer:mixer_session::read(&store.connection),
                     sampler_preferences:store.read_sampler(),
                     deck_session,
                     library,
@@ -2098,6 +2416,8 @@ impl Worker {
                         }
                     };
                     match command {
+                        Command::TrackGain(path,value,reply)=>{let _=reply.send(mixer_session::track_gain(&mut store,&path,value));}
+                        Command::SaveMixer(before,after,reply)=>{let _=reply.send(mixer_session::write(&mut store,before,after));}
                         Command::Pattern(write)=>write.run(&mut store),
                         Command::SaveSampler(prefs,reply)=>{
                             let result=store.save_sampler(&prefs);
@@ -2113,7 +2433,7 @@ impl Worker {
                                 let app:i32=tx.pragma_query_value(None,"application_id",|r|r.get(0)).map_err(|e|e.to_string())?;
                                 let version:i32=tx.pragma_query_value(None,"user_version",|r|r.get(0)).map_err(|e|e.to_string())?;
                                 if app!=APPLICATION_ID || version!=SCHEMA_VERSION {return Err("Library schema changed; output selection not saved".into());}
-                                tx.execute("INSERT INTO library_meta(key,value) VALUES('startup_audio_device_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[raw]).map_err(|e|e.to_string())?;
+                                cloud_clock::preference(&tx, "startup_audio_device_v1", &raw)?;
                                 tx.commit().map_err(|e|e.to_string())?;
                                 store.backup_pending=true;
                                 Ok(selection)
@@ -2131,8 +2451,22 @@ impl Worker {
                         }
                         Command::Chord(request) => request.run(&mut store),
                         Command::Hooks(request) => request.run(&mut store),
+                        Command::CloudSettings(request) => request.run(&mut store),
                         Command::Portable(request) => request.run(&mut store),
                         Command::Order(request) => request.run(&mut store),
+                        Command::SmartPlaylist(request) => request.run(&mut store),
+                        Command::PhraseGuide(request) => request.run(&mut store),
+                        Command::PrepareTags(request) => request.run(&mut store),
+                        Command::MixRestore(archive, reply) => { let _ = reply.send(mix_restore::restore(&mut store, archive)); }
+                        Command::MixHeader(header, reply) => { let _ = reply.send(mix_history::save(&mut store, header)); }
+                        Command::MixRecording(id, path, reply) => { let _ = reply.send(mix_history::recording(&mut store, &id, &path)); }
+                        Command::MixLoads(id, after, transitions, reply) => { let _ = reply.send(mix_history::loads(&store, &id, after, transitions)); }
+                        Command::MixPage(query, before, reply) => { let _ = reply.send(mix_history::page(&store, &query, before)); }
+                        Command::MixTotals(year,reply) => { let _ = reply.send(mix_history::totals(&store,year)); }
+                        Command::MixReplay(id,reply) => { let _ = reply.send(mix_history::replay(&store,&id)); }
+                        Command::MixBreakdown(id,kind,offset,reply) => { let _ = reply.send(mix_history::breakdown(&store,&id,kind,offset)); }
+                        Command::MixDelete(id,root,query,reply) => { let _ = reply.send(mix_history::delete_session(&mut store,&id,root.as_deref(),&query)); }
+                        Command::MixLimit(limit, query, reply) => { let _ = reply.send(mix_history::set_limit(&mut store, limit, &query)); }
                         Command::SaveDelta(delta, preferences, output, fx, deck_session, columns) => {
                             let result = store.save_session_state_with_columns(
                                 &delta,
@@ -2154,6 +2488,8 @@ impl Worker {
                                 || columns.is_some()
                             {
                                 let delta = delta.unwrap_or(crate::library::CatalogDelta {
+                                    edit_times: Vec::new(),
+                                    cloud_edit: None,
                                     gigs:Default::default(),
                                     prep_queue: None,
                                     revision: 0,
@@ -2187,7 +2523,12 @@ impl Worker {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { tx, events, join })
+        Ok(Self {
+            tx,
+            events,
+            join,
+            requested_path,
+        })
     }
     #[cfg(test)]
     pub fn save_delta(&self, delta: crate::library::CatalogDelta) -> Result<(), String> {
@@ -2394,6 +2735,13 @@ mod tests {
             beat_anchor_ms: None,
             analyzed_ms: None,
             estimated_energy: Some(6),
+            key_confidence_percent: None,
+            pitch_class_profile: None,
+            energy_percent: None,
+            analyzed_at: None,
+            bpm_confidence_percent: None,
+            detected_beats: None,
+            detected_meter: None,
             phrase_boundaries_ms: vec![],
             waveform_overview: vec![],
         };
@@ -2538,11 +2886,35 @@ mod tests {
         assert!(read_prep_queue(&store.connection).unwrap().is_empty());
     }
     #[test]
+    fn spec13_date_migration_keeps_legacy_dates_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("library.sqlite3");
+        let path = dir.path().join("a.flac");
+        std::fs::write(&path, include_bytes!("../tests/fixtures/format-flac.flac")).unwrap();
+        let (mut store, mut library, _) = Store::open(db.clone()).unwrap();
+        library.insert([path]);
+        let added = library.track_by_id(1).unwrap().metadata.added_ms.unwrap();
+        store.save_delta(&library.changes()).unwrap();
+        drop(store);
+
+        let (store, library, _) = Store::open(db.clone()).unwrap();
+        assert_eq!(library.track_by_id(1).unwrap().metadata.added_ms, Some(added));
+        store
+            .connection
+            .execute_batch("ALTER TABLE track_metadata DROP COLUMN added_ms; PRAGMA user_version=47;")
+            .unwrap();
+        drop(store);
+        let (_store, library, _) = Store::open(db).unwrap();
+        assert_eq!(library.track_by_id(1).unwrap().metadata.added_ms, None);
+    }
+
+    #[test]
     fn table_columns_roundtrip_atomic_failure_and_malformed_data() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("library.sqlite3");
         let (mut store, _, _) = super::Store::open(db.clone()).unwrap();
         let mut columns = crate::table_columns::TableColumns::default();
+        columns.sort = Some((21, true));
         columns.change(7, 0).unwrap();
         columns.change(2, -1).unwrap();
         let delta = crate::library::Library::default().changes();
@@ -2577,7 +2949,8 @@ mod tests {
             .unwrap();
         let upgraded = store.read_table_columns().unwrap();
         assert_eq!(upgraded.order.len(), crate::table_columns::COLUMN_COUNT);
-        assert_eq!(upgraded.hidden, vec![3, 7]);
+        assert_eq!(upgraded.sort, None);
+        assert_eq!(upgraded.hidden, vec![3, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
         store
             .save_session_state_with_columns(
                 &Library::default().changes(),
@@ -2626,6 +2999,8 @@ mod tests {
             .unwrap();
         assert!(store.read_sampler().is_err());
         let empty = crate::library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 0,
@@ -2669,6 +3044,8 @@ mod tests {
         fx.extra[0][0].delay.enabled = true;
         fx.preset_chain[7] = Some(fx.chain(0));
         let empty = crate::library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 0,
@@ -2712,6 +3089,8 @@ mod tests {
             .unwrap();
         assert!(store.read_fx_preferences().is_err());
         let empty = crate::library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 0,
@@ -2788,6 +3167,8 @@ mod tests {
         let db = dir.path().join("library.sqlite3");
         let (mut store, _, _) = Store::open(db.clone()).unwrap();
         let delta = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 1,
@@ -2842,6 +3223,8 @@ mod tests {
         let db = dir.path().join("library.sqlite3");
         let (mut store, _, _) = Store::open(db.clone()).unwrap();
         let delta = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 1,
@@ -2916,6 +3299,8 @@ mod tests {
             monitor: None,
         };
         let delta = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 1,
@@ -2951,6 +3336,8 @@ mod tests {
             monitor: None,
         };
         let empty = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 2,
@@ -3033,6 +3420,8 @@ mod tests {
         prefs.decks[1].step = 5;
         let data = catalog(dir.path().join("missing.wav"), 27);
         let delta = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 1,
@@ -3670,6 +4059,8 @@ mod tests {
             decks: [Some(1), Some(2)],
         };
         let empty = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: library.revision(),
@@ -3803,6 +4194,8 @@ mod tests {
             .unwrap();
         collision.path = second_replacement_path.clone();
         let conflicting_delta = library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             revision: 1,
@@ -3882,6 +4275,13 @@ mod tests {
             beat_anchor_ms: Some(420),
             analyzed_ms: Some(45000),
             estimated_energy: Some(6),
+            key_confidence_percent: None,
+            pitch_class_profile: None,
+            energy_percent: None,
+            analyzed_at: None,
+            bpm_confidence_percent: None,
+            detected_beats: None,
+            detected_meter: None,
             phrase_boundaries_ms: vec![16000, 32000],
             file_path: data.tracks[0].path.to_string_lossy().into_owned(),
             bpm: 123.4,
@@ -3892,6 +4292,8 @@ mod tests {
         };
         data.tracks[0].metadata.analysis = Some(analysis.clone());
         let delta = crate::library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             tracks: data.tracks.clone(),
@@ -3908,6 +4310,8 @@ mod tests {
             Some(analysis)
         );
         let mut bad = crate::library::CatalogDelta {
+            edit_times: Vec::new(),
+            cloud_edit: None,
             gigs: Default::default(),
             prep_queue: None,
             tracks: delta.tracks.clone(),
@@ -4056,6 +4460,8 @@ mod tests {
         let data = catalog(dir.path().join("checkpoint-marker.wav"), 1);
         store
             .save_delta(&library::CatalogDelta {
+                edit_times: Vec::new(),
+                cloud_edit: None,
                 gigs: Default::default(),
                 prep_queue: None,
                 revision: 1,
@@ -4075,6 +4481,8 @@ mod tests {
         fs::remove_dir(&backup).unwrap();
         store
             .save_delta(&library::CatalogDelta {
+                edit_times: Vec::new(),
+                cloud_edit: None,
                 gigs: Default::default(),
                 prep_queue: None,
                 revision: 1,
@@ -4100,6 +4508,8 @@ mod tests {
         let data = catalog(dir.path().join("checkpoint-marker.wav"), 1);
         worker
             .save_delta(library::CatalogDelta {
+                edit_times: Vec::new(),
+                cloud_edit: None,
                 gigs: Default::default(),
                 prep_queue: None,
                 revision: 1,
@@ -4158,6 +4568,8 @@ mod tests {
                 .set(0, Some(cue(1, "First".into())))
                 .unwrap();
             let mut delta = library::CatalogDelta {
+                edit_times: Vec::new(),
+                cloud_edit: None,
                 gigs: Default::default(),
                 prep_queue: None,
                 revision: 1,
@@ -5119,6 +5531,8 @@ mod tests {
         assert_eq!(restored.crates.entries[0].tracks, HashSet::from([1]));
         for (id, track, present) in [(crate_id, 999, true), (999, 1, false), (0, 1, true)] {
             let bad = library::CatalogDelta {
+                edit_times: Vec::new(),
+                cloud_edit: None,
                 gigs: Default::default(),
                 prep_queue: None,
                 revision: 0,

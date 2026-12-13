@@ -1,4 +1,8 @@
+pub(crate) mod beat_events;
+mod meter;
 mod phrase_spectrum;
+mod tempo_histogram;
+use crate::local_harmony::{peak_chroma, KEY_PEAK_CONCENTRATION};
 use phrase_spectrum::PhraseSpectrum;
 
 use ebur128::{EbuR128, Mode};
@@ -8,7 +12,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use symphonia::core::audio::{Channels, SampleBuffer, SignalSpec};
-use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{CodecParameters, Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::FormatReader;
 use symphonia::core::meta::{Limit, MetadataOptions};
@@ -29,8 +33,8 @@ const MAX_GAIN: f64 = 4.0;
 /// Abtastrate der Energie-Hüllkurve (Werte pro Sekunde).
 const ENV_RATE_HZ: u64 = 200;
 /// Suchbereich für das Tempo.
-const MIN_BPM: f64 = 70.0;
-const MAX_BPM: f64 = 180.0;
+const MIN_BPM: f64 = 40.0;
+const MAX_BPM: f64 = 240.0;
 /// Schwache Tempo-Vorliebe (Gauß in Oktaven um PRIOR_BPM), löst Oktav-Mehrdeutigkeiten auf.
 const PRIOR_BPM: f64 = 125.0;
 const PRIOR_SIGMA_OCTAVES: f64 = 0.8;
@@ -41,9 +45,6 @@ const MIN_ANALYSIS_SECONDS: f64 = 8.0;
 /// FFT-Größe und Schrittweite der Chroma-Analyse (bei 44,1 kHz: ca. 2,7 Hz pro Bin).
 const CHROMA_FFT_SIZE: usize = 16384;
 const CHROMA_HOP: usize = 8192;
-/// Frequenzbereich, der in die Chroma-Berechnung einfließt.
-const CHROMA_MIN_HZ: f64 = 100.0;
-const CHROMA_MAX_HZ: f64 = 3500.0;
 /// Frames unterhalb dieses RMS-Pegels (ca. -60 dBFS) gelten als Stille und werden übersprungen.
 const CHROMA_SILENCE_RMS: f32 = 1e-3;
 /// Mindest-Korrelation, ab der ein Key akzeptiert wird.
@@ -68,6 +69,9 @@ pub struct TrackAnalysisResult {
     /// First model-supported downbeat of a stable 4/4 grid, in source milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beat_anchor_ms: Option<u32>,
+    /// Observed peaks, independent of the manually editable timing grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) detected_beats: Option<beat_events::DetectedBeats>,
     /// Decoded time span of the waveform overview; absent in older libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analyzed_ms: Option<u32>,
@@ -77,15 +81,99 @@ pub struct TrackAnalysisResult {
     /// Offline estimate, independent of a DJ-confirmed energy rating.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimated_energy: Option<u8>,
+    /// Offline energy on the full preparation scale, before rounding to a DJ label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_percent: Option<u8>,
+    /// UTC Unix seconds when this analysis finished. Absent for older results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analyzed_at: Option<i64>,
     /// Tonart in Camelot-Notation (z. B. "8A", "11B"). Leer bedeutet "nicht bestimmbar".
     pub musical_key: String,
+    /// Uncalibrated separation of the two strongest global key profiles, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_confidence_percent: Option<u8>,
+    /// Energy per pitch class, C through B, relative to the strongest bin (255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_class_profile: Option<[u8; 12]>,
+    /// Uncalibrated periodicity and distinctness of the estimated beat period.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm_confidence_percent: Option<u8>,
+    /// Source-derived bar grouping, independent of the manually saved beatgrid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_meter: Option<drdj_proto::DetectedMeter>,
     pub gain: f32,
     pub waveform_overview: Vec<u8>,
     pub is_corrupt: bool,
 }
 impl TrackAnalysisResult {
+    pub(crate) fn beat_interval_stats(&self) -> Option<beat_events::BeatIntervalStats> {
+        self.detected_beats.as_ref()?.interval_stats(self.bpm)
+    }
+
+    /// Rhythm-based estimate on a 0–100 scale, derived from persisted beat evidence.
+    pub(crate) fn danceability(&self) -> Option<u8> {
+        let duration = f64::from(self.analyzed_ms?);
+        let stats = self.beat_interval_stats()?;
+        if self.is_corrupt || duration <= 0.0 || stats.intervals < 8 {
+            return None;
+        }
+        let coverage = (f64::from(stats.intervals) * stats.mean_ms / duration).min(1.0);
+        if coverage < 0.25 {
+            return None;
+        }
+        let variation = stats.variance_ms2.sqrt() / stats.mean_ms;
+        let regularity = (1.0 - variation / 0.28).clamp(0.0, 1.0);
+        // Relative timing, observed pulse coverage and accent strength, in that order.
+        Some(
+            (55.0 * regularity + 25.0 * coverage + 0.20 * stats.mean_strength_percent).round()
+                as u8,
+        )
+    }
+    /// Classifies the detected BPM using the lower-inclusive ranges in Spec 3.
+    pub(crate) fn tempo_class(&self) -> Option<&'static str> {
+        if self.is_corrupt {
+            return None;
+        }
+        Self::classify_tempo(f64::from(self.bpm))
+    }
+
+    pub(crate) fn classify_tempo(bpm: f64) -> Option<&'static str> {
+        if !bpm.is_finite() || bpm < 60.0 {
+            return None;
+        }
+        Some(match bpm {
+            bpm if bpm < 90.0 => "Slow tempo",
+            bpm if bpm < 120.0 => "Medium tempo",
+            bpm if bpm < 160.0 => "Fast tempo",
+            _ => "Very fast tempo",
+        })
+    }
+
     pub(crate) fn validate(&self) -> bool {
         self.estimated_energy.is_none_or(|n| (1..=10).contains(&n))
+            && self
+                .energy_percent
+                .is_none_or(|n| n <= 100 && !self.is_corrupt)
+            && self.detected_beats.as_ref().is_none_or(|beats| {
+                !self.is_corrupt
+                    && self.bpm > 0.0
+                    && self
+                        .analyzed_ms
+                        .is_some_and(|ms| drdj_proto::valid_detected_beats(beats.bytes(), ms))
+            })
+            && self.detected_meter.is_none_or(|m| {
+                m != drdj_proto::DetectedMeter::Unknown && self.detected_beats.is_some()
+            })
+            && self
+                .bpm_confidence_percent
+                .is_none_or(|n| n <= 100 && self.bpm > 0.0 && !self.is_corrupt)
+            && self
+                .key_confidence_percent
+                .is_none_or(|n| n <= 100 && !self.musical_key.is_empty() && !self.is_corrupt)
+            && self
+                .pitch_class_profile
+                .as_ref()
+                .is_none_or(|bins| !self.is_corrupt && bins.contains(&255))
             && drdj_proto::valid_phrase_boundaries(&self.phrase_boundaries_ms, self.analyzed_ms)
             && self.analyzed_ms.is_none_or(|ms| {
                 ms <= 3_600_000 && self.beat_anchor_ms.is_none_or(|anchor| anchor <= ms)
@@ -136,6 +224,9 @@ use track_energy::TrackEnergy;
 struct EnvelopeBuilder {
     hop: u64,
     env_rate: f64,
+    bass_filter: tempo_histogram::BassFilter,
+    bass_power: f64,
+    histograms: tempo_histogram::TempoHistograms,
     acc: f64,
     count: u64,
     values: Vec<f32>,
@@ -147,6 +238,9 @@ impl EnvelopeBuilder {
         Self {
             hop,
             env_rate: sample_rate as f64 / hop as f64,
+            bass_filter: tempo_histogram::BassFilter::new(sample_rate),
+            bass_power: 0.0,
+            histograms: tempo_histogram::TempoHistograms::new(sample_rate as f64 / hop as f64),
             acc: 0.0,
             count: 0,
             values: Vec::new(),
@@ -155,10 +249,15 @@ impl EnvelopeBuilder {
 
     fn push_frame(&mut self, mono: f32) {
         self.acc += (mono as f64) * (mono as f64);
+        let bass = self.bass_filter.sample(f64::from(mono));
+        self.bass_power += bass * bass;
         self.count += 1;
         if self.count >= self.hop {
-            self.values
-                .push((self.acc / self.count as f64).sqrt() as f32);
+            let level = (self.acc / self.count as f64).sqrt();
+            self.values.push(level as f32);
+            self.histograms
+                .push(level, (self.bass_power / self.count as f64).sqrt());
+            self.bass_power = 0.0;
             self.acc = 0.0;
             self.count = 0;
         }
@@ -169,14 +268,30 @@ impl EnvelopeBuilder {
 struct ChromaBuilder {
     fft: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
-    /// Tonhöhenklasse je FFT-Bin (None = außerhalb des Frequenzbereichs).
-    bin_pitch_class: Vec<Option<usize>>,
+    hz_per_bin: f32,
+    data: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    power: Vec<f32>,
     buffer: Vec<f32>,
     chroma: [f64; 12],
     phrases: PhraseSpectrum,
 }
 
 impl ChromaBuilder {
+    fn relative_profile(&self) -> Option<[u8; 12]> {
+        let mut peak = 0.0_f64;
+        for &energy in &self.chroma {
+            if !energy.is_finite() || energy < 0.0 {
+                return None;
+            }
+            peak = peak.max(energy);
+        }
+        (peak > 0.0).then(|| {
+            self.chroma
+                .map(|energy| (energy / peak * 255.0).round() as u8)
+        })
+    }
+
     fn new(sample_rate: u32) -> Self {
         let fft = FftPlanner::<f32>::new().plan_fft_forward(CHROMA_FFT_SIZE);
 
@@ -188,23 +303,13 @@ impl ChromaBuilder {
             })
             .collect();
 
-        let bin_hz = sample_rate as f64 / CHROMA_FFT_SIZE as f64;
-        let bin_pitch_class = (0..CHROMA_FFT_SIZE / 2)
-            .map(|k| {
-                let f = k as f64 * bin_hz;
-                if !(CHROMA_MIN_HZ..=CHROMA_MAX_HZ).contains(&f) {
-                    return None;
-                }
-                // MIDI-Note 69 = A4 = 440 Hz; Tonhöhenklasse = MIDI mod 12 (C = 0).
-                let midi = 69.0 + 12.0 * (f / 440.0).log2();
-                Some((midi.round() as i64).rem_euclid(12) as usize)
-            })
-            .collect();
-
         Self {
+            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
+            data: vec![Complex::default(); CHROMA_FFT_SIZE],
+            power: vec![0.; CHROMA_FFT_SIZE / 2 + 1],
+            hz_per_bin: sample_rate as f32 / CHROMA_FFT_SIZE as f32,
             fft,
             window,
-            bin_pitch_class,
             buffer: Vec::with_capacity(CHROMA_FFT_SIZE + CHROMA_HOP),
             chroma: [0.0; 12],
             phrases: PhraseSpectrum::new(sample_rate),
@@ -228,30 +333,94 @@ impl ChromaBuilder {
             return;
         }
 
-        let mut data: Vec<Complex<f32>> = block
-            .iter()
-            .zip(&self.window)
-            .map(|(&s, &w)| Complex::new(s * w, 0.0))
-            .collect();
-        self.fft.process(&mut data);
-        self.phrases.push(Some(&data));
-
-        // Wurzel-komprimierte Magnituden: verhindert, dass einzelne laute Bass-Peaks dominieren.
-        let mut frame = [0.0_f64; 12];
-        for (k, pc) in self.bin_pitch_class.iter().enumerate() {
-            if let Some(pc) = pc {
-                frame[*pc] += (data[k].norm() as f64).sqrt();
-            }
+        for ((bin, sample), weight) in self.data.iter_mut().zip(block).zip(&self.window) {
+            *bin = Complex::new(sample * weight, 0.);
         }
-
-        // Pro Frame normalisieren, damit laute Passagen nicht überproportional zählen.
-        let total: f64 = frame.iter().sum();
-        if total > 0.0 {
-            for (chroma, frame) in self.chroma.iter_mut().zip(frame) {
-                *chroma += frame / total;
+        self.fft
+            .process_with_scratch(&mut self.data, &mut self.scratch);
+        for (power, bin) in self.power.iter_mut().zip(&self.data) {
+            *power = bin.norm_sqr();
+        }
+        self.phrases.push(Some(&self.power));
+        if let Some(frame) = peak_chroma(&self.power, self.hz_per_bin, KEY_PEAK_CONCENTRATION) {
+            for (sum, pitch) in self.chroma.iter_mut().zip(frame) {
+                *sum += f64::from(pitch);
             }
         }
     }
+}
+
+pub(crate) struct PhraseEvidence {
+    pub peaks: Vec<u8>,
+    pub boundaries: Vec<u32>,
+    pub key: Option<String>,
+    pub rhythm: Option<(f32, drdj_proto::DetectedMeter, beat_events::DetectedBeats)>,
+}
+
+/// Worker-only analysis of a borrowed, interleaved deck buffer. The same FFT feeds
+/// harmonic and structural analysis. A supplied grid skips pulse estimation entirely.
+pub(crate) fn loaded_phrase_evidence(
+    pcm: &[f32],
+    channels: usize,
+    rate: u32,
+    need_grid: bool,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<PhraseEvidence, String> {
+    cancel.check()?;
+    if channels == 0 || channels > 32 || rate == 0 || pcm.is_empty()
+        || !pcm.len().is_multiple_of(channels)
+    {
+        return Err("Invalid PCM format or non-finite samples".into());
+    }
+    let frames = pcm.len() / channels;
+    let duration = frames as u64 * 1000 / u64::from(rate);
+    if !(1..=3_600_000).contains(&duration) {
+        return Err("No reliable phrase boundaries.".into());
+    }
+    let mut chroma = ChromaBuilder::new(rate);
+    let mut pulse = need_grid.then(|| EnvelopeBuilder::new(rate));
+    let bucket = (rate as usize / 20).max(1);
+    let mut peaks = Vec::with_capacity(frames.div_ceil(bucket));
+    for window in pcm.chunks(bucket * channels) {
+        cancel.check()?;
+        let mut peak = 0.0_f32;
+        for frame in window.chunks_exact(channels) {
+            let mut mono = 0.0_f32;
+            for &sample in frame {
+                if !sample.is_finite() {
+                    return Err("Invalid PCM format or non-finite samples".into());
+                }
+                mono += sample;
+                peak = peak.max(sample.abs());
+            }
+            mono /= channels as f32;
+            chroma.push_frame(mono);
+            if let Some(envelope) = &mut pulse {
+                envelope.push_frame(mono);
+            }
+        }
+        peaks.push((peak.min(1.) * 255.).round() as u8);
+    }
+    let mut evidence = PhraseEvidence {
+        peaks,
+        key: estimate_key(&chroma.chroma),
+        boundaries: chroma.phrases.boundaries(),
+        rhythm: None,
+    };
+    if let Some(env) = pulse {
+        let onsets = positive_onsets(&env.values, cancel).map_err(|e| e.to_string())?;
+        if let Some((bpm, _)) = estimate_tempo(&onsets, env.env_rate, cancel, false, Some(&env.histograms))
+            .map_err(|e| e.to_string())?
+        {
+            let beats = beat_events::detect(&onsets, env.env_rate, bpm, duration as u32, cancel)
+                .map_err(|e| e.to_string())?;
+            let meter = meter::detect(&onsets, env.env_rate, f64::from(bpm), beats.as_ref(), cancel)
+                .map_err(|e| e.to_string())?;
+            evidence.rhythm = meter.zip(beats).map(|(meter, beats)| (bpm, meter, beats));
+        }
+    }
+    cancel.check()?;
+    Ok(evidence)
 }
 
 /// Pearson-Korrelation zweier Chroma-Vektoren; None bei fehlender Varianz.
@@ -285,7 +454,12 @@ fn camelot(tonic: usize, minor: bool) -> String {
 
 /// Schätzt die Tonart durch Abgleich mit den 24 rotierten Krumhansl-Kessler-Profilen.
 pub(crate) fn estimate_key(chroma: &[f64; 12]) -> Option<String> {
+    estimate_key_with_confidence(chroma).map(|(key, _)| key)
+}
+
+fn estimate_key_with_confidence(chroma: &[f64; 12]) -> Option<(String, Option<u8>)> {
     let mut best: Option<(f64, usize, bool)> = None;
+    let mut runner_up = f64::NEG_INFINITY;
 
     for tonic in 0..12 {
         for minor in [false, true] {
@@ -294,9 +468,14 @@ pub(crate) fn estimate_key(chroma: &[f64; 12]) -> Option<String> {
             for i in 0..12 {
                 rotated[i] = profile[(i + 12 - tonic) % 12];
             }
-            if let Some(corr) = pearson(chroma, &rotated) {
+            if let Some(corr) = pearson(chroma, &rotated).filter(|c| c.is_finite()) {
                 if best.is_none_or(|(b, _, _)| corr > b) {
+                    if let Some((previous, _, _)) = best {
+                        runner_up = previous;
+                    }
                     best = Some((corr, tonic, minor));
+                } else {
+                    runner_up = runner_up.max(corr);
                 }
             }
         }
@@ -306,7 +485,13 @@ pub(crate) fn estimate_key(chroma: &[f64; 12]) -> Option<String> {
     if corr < MIN_KEY_CORRELATION {
         return None;
     }
-    Some(camelot(tonic, minor))
+    // Fraction of the remaining positive correlation range gained over the runner-up.
+    // A tied profile retains the original winning key and has no confidence estimate.
+    let second = runner_up.max(0.0);
+    let best = corr.min(1.0);
+    let confidence = (runner_up.is_finite() && best > second)
+        .then(|| (100.0 * (best - second) / (1.0 - second)).round() as u8);
+    Some((camelot(tonic, minor), confidence))
 }
 
 /// Wählt den ersten gültigen Audiotrack, baut den Decoder und bestimmt,
@@ -321,6 +506,16 @@ fn append_peak(peaks: &mut Vec<u8>, frames_per_peak: &mut u64, peak: u8) {
         *frames_per_peak = frames_per_peak.saturating_mul(2);
     }
 }
+/// Convert stream timestamps to per-channel PCM frames in the declared sample rate.
+fn decoded_length(params: &CodecParameters) -> Option<(u32, u64)> {
+    let rate = params.sample_rate.filter(|r| *r > 0)?;
+    let base = params.time_base?;
+    let frames = (u128::from(params.n_frames?) * u128::from(base.numer) * u128::from(rate))
+        .checked_div(u128::from(base.denom))?;
+    let frames = u64::try_from(frames).ok().filter(|n| *n > 0)?;
+    Some((rate, frames))
+}
+
 fn open_decoder(format: &dyn FormatReader) -> Result<(u32, Box<dyn Decoder>, u64), AnalyzerError> {
     let track = format
         .tracks()
@@ -359,7 +554,7 @@ fn ac_at(ac: &[f64], x: f64) -> f64 {
 /// Ablauf:
 /// 1. Log-Kompression der Hüllkurve, positive Differenz = Onset-Stärke
 /// 2. Mittelwert abziehen, normierte Autokorrelation für Lags bis 4x der längsten Periode
-/// 3. Score pro Kandidat-BPM = AC(lag) + 0.5*AC(2*lag) + 0.25*AC(4*lag), gewichtet mit Tempo-Prior
+/// 3. Puls und Wiederholungen gegen Unterteilungen und schwache Tempo-Präferenz abwägen.
 #[cfg(test)]
 fn estimate_bpm(envelope: &[f32], env_rate: f64) -> Option<f32> {
     estimate_bpm_cancellable(
@@ -374,74 +569,180 @@ pub(crate) fn estimate_bpm_cancellable(
     env_rate: f64,
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<Option<f32>, AnalyzerError> {
+    Ok(estimate_tempo(
+        &positive_onsets(envelope, cancel)?,
+        env_rate,
+        cancel,
+        false,
+        None,
+    )?
+    .map(|(bpm, _)| bpm))
+}
+
+fn positive_onsets(
+    envelope: &[f32],
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<Vec<f64>, AnalyzerError> {
+    let mut previous = envelope
+        .first()
+        .copied()
+        .map_or(0.0, |v| (1.0 + 100.0 * f64::from(v)).ln());
+    let mut values = Vec::with_capacity(envelope.len());
+    for (index, &v) in envelope.iter().enumerate() {
+        if index % 4096 == 0 && cancel.is_cancelled() {
+            return Err(AnalyzerError::Cancelled);
+        }
+        let current = (1.0 + 100.0 * f64::from(v)).ln();
+        values.push((current - previous).max(0.0));
+        previous = current;
+    }
+    Ok(values)
+}
+
+/// Accumulate uncentred products only at nonzero onsets. Correct the two
+/// overlapping window sums afterwards to avoid a second track-sized buffer.
+fn onset_correlation(
+    onsets: &[f64],
+    max_lag: usize,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<Option<Vec<f64>>, AnalyzerError> {
+    let n = onsets.len();
+    let total = onsets.iter().sum::<f64>();
+    let mean = total / n as f64;
+    let mut ac = vec![0.0; max_lag + 1];
+    for (i, &amplitude) in onsets.iter().enumerate() {
+        if i % 512 == 0 && cancel.is_cancelled() {
+            return Err(AnalyzerError::Cancelled);
+        }
+        if amplitude == 0.0 {
+            continue;
+        }
+        let window = &onsets[i..(i + ac.len()).min(n)];
+        for (sum, &sample) in ac.iter_mut().zip(window) {
+            *sum += amplitude * sample;
+        }
+    }
+
+    let mut overlap_sum = 2.0 * total;
+    for (lag, value) in ac.iter_mut().enumerate() {
+        if lag > 0 {
+            overlap_sum -= onsets[lag - 1] + onsets[n - lag];
+        }
+        *value = (*value - mean * overlap_sum) / (n - lag) as f64 + mean * mean;
+    }
+    let energy = ac[0];
+    if !energy.is_finite() || energy <= 1e-12 {
+        return Ok(None);
+    }
+    for value in &mut ac {
+        *value /= energy;
+    }
+    Ok(Some(ac))
+}
+
+/// Require energy at the proposed pulse itself. A pulse at half or a third
+/// of this interval also repeats at this lag and can mask fast tempi.
+fn select_periodic_tempo(ac: &[f64], rate: f64) -> Option<f64> {
+    let mut best = None;
+    let mut best_score = 0.06;
+    for step in (MIN_BPM * 10.0) as u32..=(MAX_BPM * 10.0) as u32 {
+        let bpm = f64::from(step) / 10.0;
+        let lag = 60.0 * rate / bpm;
+        let pulse = ac_at(ac, lag);
+        if pulse <= 0.0 {
+            continue;
+        }
+        let repetitions = 0.5 * ac_at(ac, 2.0 * lag).max(0.0)
+            + 0.25 * ac_at(ac, 4.0 * lag).max(0.0);
+        let subdivision = ac_at(ac, lag * 0.5).max(ac_at(ac, lag / 3.0)).clamp(0.0, 1.0);
+        let octaves = (bpm / PRIOR_BPM).log2() / PRIOR_SIGMA_OCTAVES;
+        let prior = 0.8 + 0.2 * (-0.5 * octaves * octaves).exp();
+        let score = (pulse + repetitions.min(pulse)) * (1.0 - 0.5 * subdivision) * prior;
+        if score > best_score {
+            best_score = score;
+            best = Some(bpm);
+        }
+    }
+    best
+}
+
+fn estimate_tempo(
+    positive_onsets: &[f64],
+    env_rate: f64,
+    cancel: &crate::cancellation::Cancellation,
+    include_confidence: bool,
+    histograms: Option<&tempo_histogram::TempoHistograms>,
+) -> Result<Option<(f32, Option<u8>)>, AnalyzerError> {
     if cancel.is_cancelled() {
         return Err(AnalyzerError::Cancelled);
     }
-    let n = envelope.len();
-    if env_rate <= 0.0 || (n as f64) < env_rate * MIN_ANALYSIS_SECONDS {
+    let n = positive_onsets.len();
+    if !env_rate.is_finite() || env_rate <= 0.0 || (n as f64) < env_rate * MIN_ANALYSIS_SECONDS {
         return Ok(None);
     }
 
-    // 1. Onset-Funktion
-    let compressed: Vec<f64> = envelope
-        .iter()
-        .map(|&e| (1.0 + 100.0 * e as f64).ln())
-        .collect();
-    let mut onset = vec![0.0_f64; n];
-    for i in 1..n {
-        onset[i] = (compressed[i] - compressed[i - 1]).max(0.0);
-    }
-    let mean = onset.iter().sum::<f64>() / n as f64;
-    for o in onset.iter_mut() {
-        *o -= mean;
-    }
-
-    // 2. Autokorrelation
-    let lag_max_period = (60.0 * env_rate / MIN_BPM).ceil() as usize;
-    let max_lag = (lag_max_period * 4).min(n.saturating_sub(1));
-    if max_lag < 2 {
+    // One extra sample makes interpolation possible at exactly 40 BPM.
+    let max_lag = (4.0 * 60.0 * env_rate / MIN_BPM).ceil() as usize + 1;
+    let Some(ac) = onset_correlation(positive_onsets, max_lag.min(n - 1), cancel)? else {
         return Ok(None);
-    }
-    let mut ac = vec![0.0_f64; max_lag + 1];
-    for (lag, slot) in ac.iter_mut().enumerate() {
-        if cancel.is_cancelled() {
-            return Err(AnalyzerError::Cancelled);
-        }
-        let mut sum = 0.0;
-        for i in lag..n {
-            sum += onset[i] * onset[i - lag];
-        }
-        *slot = sum / (n - lag) as f64;
-    }
-    let ac0 = ac[0];
-    if ac0 <= 1e-12 {
-        return Ok(None); // Stille oder konstante Lautstärke
-    }
-    for v in ac.iter_mut() {
-        *v /= ac0;
-    }
+    };
+    let Some(best_bpm) = select_periodic_tempo(&ac, env_rate) else {
+        return Ok(None);
+    };
+    let (best_bpm, cap) =
+        histograms.map_or((best_bpm, None), |h| h.select(env_rate, &ac, best_bpm));
+    let confidence = if include_confidence {
+        tempo_confidence(&ac, env_rate, n, best_bpm).map(|p| cap.map_or(p, |limit| p.min(limit)))
+    } else {
+        None
+    };
+    Ok(Some((
+        ((best_bpm * 10.0).round() / 10.0) as f32,
+        confidence,
+    )))
+}
 
-    // 3. Kandidaten bewerten
-    let mut best_bpm = 0.0_f64;
-    let mut best_score = f64::MIN;
-    let mut bpm = MIN_BPM;
-    while bpm <= MAX_BPM {
-        let lag = 60.0 * env_rate / bpm;
-        let raw = ac_at(&ac, lag) + 0.5 * ac_at(&ac, 2.0 * lag) + 0.25 * ac_at(&ac, 4.0 * lag);
-        let octaves = (bpm / PRIOR_BPM).log2() / PRIOR_SIGMA_OCTAVES;
-        let prior = (-0.5 * octaves * octaves).exp();
-        let score = raw * prior;
-        if score > best_score {
-            best_score = score;
-            best_bpm = bpm;
+/// Evidence for the winning tempo, independent of the tempo prior that selected it.
+fn tempo_confidence(ac: &[f64], rate: f64, samples: usize, bpm: f64) -> Option<u8> {
+    let period = 60.0 * rate / bpm;
+    let strength = |lag: f64| {
+        if lag < 2.0 || 4.0 * lag > samples as f64 || 2.0 * lag >= (ac.len() - 1) as f64 {
+            return None;
         }
-        bpm += 0.1;
+        let fundamental = ac_at(ac, lag).clamp(0.0, 1.0);
+        let recurrence = ac_at(ac, 2.0 * lag).clamp(0.0, 1.0);
+        let midpoint = ac_at(ac, lag * 0.5).clamp(0.0, 1.0);
+        let score = (0.75 * fundamental + 0.25 * recurrence) * (1.0 - 0.5 * midpoint);
+        score.is_finite().then_some(score)
+    };
+    let best = strength(period)?;
+    if best <= 0.0 {
+        return None;
     }
-
-    if best_score <= 0.0 {
-        return Ok(None); // kein erkennbarer periodischer Beat
+    // Require enough observations for each octave alternative within the supported domain.
+    let mut rival = 0.0_f64;
+    for octave_bpm in [bpm * 0.5, bpm * 2.0] {
+        if (MIN_BPM..=MAX_BPM).contains(&octave_bpm) {
+            rival = rival.max(strength(60.0 * rate / octave_bpm)?);
+        }
     }
-    Ok(Some(((best_bpm * 10.0).round() / 10.0) as f32))
+    let same_peak = (period * 0.03).max(1.0);
+    for step in (MIN_BPM * 10.0) as u32..=(MAX_BPM * 10.0) as u32 {
+        let other = f64::from(step) / 10.0;
+        let lag = 60.0 * rate / other;
+        if (lag - period).abs() > same_peak {
+            if let Some(score) = strength(lag) {
+                rival = rival.max(score);
+            }
+        }
+    }
+    // Remaining headroom keeps weak periodic evidence weak even without a close rival.
+    let confidence = if best > rival {
+        (best - rival) / (1.0 - rival)
+    } else {
+        0.0
+    };
+    Some((100.0 * confidence).round() as u8)
 }
 
 impl AudioAnalyzer {
@@ -449,9 +750,21 @@ impl AudioAnalyzer {
     pub fn analyze_file<P: AsRef<Path>>(path: P) -> Result<TrackAnalysisResult, AnalyzerError> {
         Self::analyze_cancellable(path.as_ref(), &crate::cancellation::Cancellation::default())
     }
+    // Only reachable from tests and the optional ml-import analysis path; keep the
+    // default (no-feature) build clean without dropping the shared entry point.
+    #[cfg_attr(not(any(test, feature = "ml-import")), allow(dead_code))]
     pub(crate) fn analyze_cancellable(
         path_ref: &Path,
         cancel: &crate::cancellation::Cancellation,
+    ) -> Result<TrackAnalysisResult, AnalyzerError> {
+        Self::analyze_with_progress(path_ref, cancel, |_| {})
+    }
+
+    /// Reports the decoded portion of a known source; result acceptance belongs to the caller.
+    pub(crate) fn analyze_with_progress(
+        path_ref: &Path,
+        cancel: &crate::cancellation::Cancellation,
+        mut report: impl FnMut(Option<u8>),
     ) -> Result<TrackAnalysisResult, AnalyzerError> {
         if cancel.is_cancelled() {
             return Err(AnalyzerError::Cancelled);
@@ -476,7 +789,13 @@ impl AudioAnalyzer {
             .map_err(|e| AnalyzerError::UnsupportedFormat(e.to_string()))?;
             warning = input_warning.is_some();
             let (track, decoder, frames_per_peak) = open_decoder(probed.format.as_ref())?;
-            Some((probed.format, track, decoder, frames_per_peak))
+            let length = probed
+                .format
+                .tracks()
+                .iter()
+                .find(|t| t.id == track)
+                .and_then(|t| decoded_length(&t.codec_params));
+            Some((probed.format, track, decoder, frames_per_peak, length))
         };
         let mut frames_per_peak = source.as_ref().map_or(48_000 / 20, |s| s.3);
 
@@ -501,12 +820,17 @@ impl AudioAnalyzer {
         let mut sample_buf: Option<SampleBuffer<f32>> = None;
         let mut current_spec: Option<SignalSpec> = None;
 
-        let mut consume = |spec: SignalSpec, samples: &[f32]| -> Result<(), AnalyzerError> {
+        let mut last_percent = None;
+        let mut consume = |spec: SignalSpec, samples: &[f32], length: Option<(u32, u64)>| {
             let channels = spec.channels.count();
             if channels == 0 || spec.rate == 0 || !samples.len().is_multiple_of(channels) {
                 return Err(AnalyzerError::DecoderError("Invalid audio format".into()));
             }
             if first_spec.is_none() {
+                last_percent = length
+                    .filter(|&(rate, total)| rate == spec.rate && total > 0)
+                    .map(|_| 0);
+                report(last_percent);
                 first_spec = Some(spec);
                 meter = Some(
                     EbuR128::new(channels as u32, spec.rate, Mode::I | Mode::TRUE_PEAK)
@@ -569,24 +893,41 @@ impl AudioAnalyzer {
                     frames_in_block = 0;
                 }
             }
+            let decoded_frames = sample_count / channels as u64;
+            let percent = length
+                .filter(|&(rate, total)| rate == spec.rate && decoded_frames <= total && total > 0)
+                .map(|(_, total)| (100 * decoded_frames / total).min(99) as u8);
+            if percent != last_percent {
+                report(percent);
+                last_percent = percent;
+            }
             Ok(())
         };
 
         if opus {
-            let result =
-                crate::opus_audio::decode_stream(path_ref, cancel, |channels, rate, samples| {
+            let result = crate::opus_audio::decode_stream_with_length(
+                path_ref,
+                cancel,
+                |channels, rate, samples, length| {
                     let layout = if channels == 1 {
                         Channels::FRONT_LEFT
                     } else {
                         Channels::FRONT_LEFT | Channels::FRONT_RIGHT
                     };
-                    consume(SignalSpec::new(rate, layout), samples).map_err(|e| e.to_string())
-                });
+                    consume(
+                        SignalSpec::new(rate, layout),
+                        samples,
+                        length.map(|n| (rate, n)),
+                    )
+                    .map(|()| false)
+                    .map_err(|e| e.to_string())
+                },
+            );
             if cancel.is_cancelled() {
                 return Err(AnalyzerError::Cancelled);
             }
             result.map_err(AnalyzerError::DecoderError)?;
-        } else if let Some((format, track_id, decoder, _)) = source.as_mut() {
+        } else if let Some((format, track_id, decoder, _, length)) = source.as_mut() {
             loop {
                 if cancel.is_cancelled() {
                     return Err(AnalyzerError::Cancelled);
@@ -604,6 +945,7 @@ impl AudioAnalyzer {
                             ));
                         }
                         let (id, dec, _) = open_decoder(format.as_ref())?;
+                        *length = None;
                         *track_id = id;
                         *decoder = dec;
                         sample_buf = None;
@@ -637,7 +979,7 @@ impl AudioAnalyzer {
 
                         if let Some(buf) = sample_buf.as_mut() {
                             buf.copy_interleaved_ref(decoded);
-                            consume(spec, buf.samples())?;
+                            consume(spec, buf.samples(), *length)?;
                         }
                     }
                     Err(Error::DecodeError(_)) => {
@@ -694,15 +1036,22 @@ impl AudioAnalyzer {
         };
 
         // Tempo aus der gesammelten Hüllkurve schätzen; 0.0 = nicht bestimmbar.
-        let bpm = match envelope.as_ref() {
-            Some(e) => estimate_bpm_cancellable(&e.values, e.env_rate, cancel)?.unwrap_or(0.0),
-            None => 0.0,
+        let (onsets, env_rate, histograms) = match envelope {
+            Some(e) => (
+                positive_onsets(&e.values, cancel)?,
+                e.env_rate,
+                Some(e.histograms),
+            ),
+            None => (Vec::new(), 0.0, None),
         };
+        let (bpm, bpm_confidence_percent) =
+            estimate_tempo(&onsets, env_rate, cancel, true, histograms.as_ref())?
+                .unwrap_or_default();
 
         // Tonart aus dem gesammelten Chroma-Profil schätzen; leer = nicht bestimmbar.
-        let musical_key = chroma
+        let (musical_key, key_confidence_percent) = chroma
             .as_ref()
-            .and_then(|c| estimate_key(&c.chroma))
+            .and_then(|c| estimate_key_with_confidence(&c.chroma))
             .unwrap_or_default();
 
         let error_ratio = if packet_count > 0 {
@@ -733,6 +1082,23 @@ impl AudioAnalyzer {
             .and_then(|ms| crate::import_inference::beat_proposal(path_ref, ms, cancel));
         #[cfg(not(feature = "ml-import"))]
         let proposal: Option<(f32, u32)> = None;
+        let bpm = proposal.map_or(bpm, |p| p.0);
+        let detected_beats = if let Some(end_ms) = analyzed_ms.filter(|_| !is_corrupt) {
+            beat_events::detect(&onsets, env_rate, bpm, end_ms, cancel)?
+        } else {
+            None
+        };
+        let detected_meter = if !is_corrupt {
+            meter::detect(
+                &onsets,
+                env_rate,
+                f64::from(bpm),
+                detected_beats.as_ref(),
+                cancel,
+            )?
+        } else {
+            None
+        };
         if cancel.is_cancelled() {
             return Err(AnalyzerError::Cancelled);
         }
@@ -749,16 +1115,28 @@ impl AudioAnalyzer {
                 return Err(AnalyzerError::Cancelled);
             }
         }
+        let energy = energy.filter(|_| !is_corrupt).and_then(TrackEnergy::levels);
         Ok(TrackAnalysisResult {
             file_path: path_str,
-            bpm: proposal.map_or(bpm, |p| p.0),
+            bpm,
+            detected_beats,
+            detected_meter,
+            bpm_confidence_percent: bpm_confidence_percent
+                .filter(|_| !is_corrupt && proposal.is_none()),
             beat_anchor_ms: proposal.map(|p| p.1),
             analyzed_ms,
-            estimated_energy: energy.filter(|_| !is_corrupt).and_then(TrackEnergy::finish),
+            estimated_energy: energy.map(|(level, _)| level),
+            energy_percent: energy.map(|(_, percent)| percent),
+            analyzed_at: Some(chrono::Utc::now().timestamp()),
+            pitch_class_profile: chroma
+                .as_ref()
+                .filter(|_| !is_corrupt)
+                .and_then(ChromaBuilder::relative_profile),
             phrase_boundaries_ms: chroma
                 .filter(|_| !is_corrupt)
                 .map_or_else(Vec::new, |c| c.phrases.boundaries()),
             musical_key,
+            key_confidence_percent: key_confidence_percent.filter(|_| !is_corrupt),
             gain: calculated_gain.clamp(MIN_GAIN, MAX_GAIN) as f32,
             waveform_overview: peaks,
             is_corrupt,
@@ -951,6 +1329,27 @@ mod tests {
         file
     }
     #[test]
+    fn wav_and_trimmed_opus_report_decoded_progress_before_acceptance() {
+        let wav = silence_file();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for path in [
+            wav.path().to_owned(),
+            fixtures.join("format-opus.opus"),
+            fixtures.join("format-opus-mono.opus"),
+        ] {
+            let mut observed = Vec::new();
+            let cancel = crate::cancellation::Cancellation::default();
+            AudioAnalyzer::analyze_with_progress(&path, &cancel, |progress| {
+                observed.push(progress);
+            })
+            .unwrap();
+            assert_eq!(observed.first(), Some(&Some(0)), "{path:?}");
+            assert_eq!(observed.last(), Some(&Some(99)), "{path:?}");
+            assert!(observed.len() > 2 && observed.windows(2).all(|p| p[0] < p[1]));
+        }
+    }
+
+    #[test]
     fn real_silence_decode_has_honest_unknown_estimates_and_bounded_waveform() {
         let file = silence_file();
         let result = AudioAnalyzer::analyze_file(file.path()).unwrap();
@@ -989,6 +1388,7 @@ mod tests {
             assert!(!value.validate());
         }
         value.estimated_energy = None;
+        value.energy_percent = None;
         assert!(value.validate());
         let json = serde_json::to_value(&value).unwrap();
         assert!(json.get("estimated_energy").is_none());
@@ -1095,6 +1495,47 @@ mod tests {
     #[test]
     fn flat_chroma_has_no_key() {
         assert!(estimate_key(&[1.0; 12]).is_none());
+    }
+
+    #[test]
+    fn global_chroma_rejects_broadband_impulses_across_rates() {
+        for rate in [4_000, 22_050, 44_100, 48_000, 96_000] {
+            let mut builder = ChromaBuilder::new(rate);
+            for i in 0..4 * CHROMA_FFT_SIZE {
+                builder.push_frame(if i % CHROMA_FFT_SIZE == CHROMA_HOP / 2 {
+                    1.
+                } else {
+                    0.
+                });
+            }
+            assert_eq!(estimate_key(&builder.chroma), None, "{rate} Hz");
+        }
+    }
+
+    #[test]
+    fn global_chroma_preserves_quiet_major_and_minor_cadences() {
+        let rate = 44_100;
+        // I–IV–V–I and i–iv–V–i, with a softer third and a second harmonic.
+        for (root, third, sub_third, key) in [(60, 4, 4, "8B"), (57, 3, 3, "8A")] {
+            let mut builder = ChromaBuilder::new(rate);
+            for (step, middle, beats) in
+                [(0, third, 2), (5, sub_third, 1), (7, 4, 1), (0, third, 2)]
+            {
+                let hz = [0, middle, 7].map(|interval| {
+                    440. * 2_f64.powf(f64::from(root + step + interval - 69) / 12.)
+                });
+                for n in 0..beats * CHROMA_FFT_SIZE {
+                    let phase = std::f64::consts::TAU * n as f64 / f64::from(rate);
+                    let sample: f64 = hz
+                        .iter()
+                        .zip([1., 0.55, 0.8])
+                        .map(|(f, gain)| gain * ((phase * f).sin() + 0.15 * (2. * phase * f).sin()))
+                        .sum();
+                    builder.push_frame((0.006 * sample) as f32);
+                }
+            }
+            assert_eq!(estimate_key(&builder.chroma).as_deref(), Some(key));
+        }
     }
 
     #[test]

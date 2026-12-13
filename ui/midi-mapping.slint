@@ -1,0 +1,68 @@
+import { DjButton as Button } from "dj-button.slint";
+import { ComboBox, SpinBox } from "std-widgets.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+export global MidiMapping {
+    callback open-editor(); callback dismiss(); callback select-port(int); callback select-row(int);
+    callback connect-port(); callback learn(); callback update(); callback remove(); callback cancel-learn();
+    callback add-assignment();
+    callback toggle-feedback();
+    in property <bool> feedback-enabled;
+    in-out property <int> message-type;
+    in-out property <int> channel: 1;
+    in-out property <int> number;
+    in property <[string]> ports; in property <int> port-index:-1;
+    in property <[string]> rows; in property <int> row-index:-1;
+    in property <[string]> targets;
+    in-out property <int> target; in-out property <int> deck; in-out property <int> mode; in-out property <int> curve;
+    in property <bool> connected; in property <bool> writable; in property <bool> learning;
+    in property <string> model; in property <string> activity; in property <bool> output;
+    in property <string> status;
+}
+export component MidiMappingPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    VerticalLayout {
+        padding:10px;spacing:4px;
+        HorizontalLayout {
+            Text {text:@tr("MIDI mapping");color:DjTheme.text-primary;horizontal-stretch:1;}
+            Button {text:@tr("Close");clicked=>{MidiMapping.dismiss();}}
+        }
+        HorizontalLayout {
+            ComboBox {model:MidiMapping.ports;current-index:MidiMapping.port-index;accessible-label:@tr("MIDI input");selected=>{MidiMapping.select-port(self.current-index);}}
+            Button {text:MidiMapping.connected ? @tr("Disconnect") : @tr("Connect");enabled:MidiMapping.writable && MidiMapping.port-index>=0;clicked=>{MidiMapping.connect-port();}}
+            Text {text:MidiMapping.model;color:DjTheme.text-primary;}
+            Button {text:MidiMapping.feedback-enabled ? @tr("Disable LEDs") : @tr("Enable LEDs");enabled:MidiMapping.writable && MidiMapping.port-index>=0;clicked=>{MidiMapping.toggle-feedback();}}
+        }
+        Text {text:@tr("Input activity")+"  "+MidiMapping.activity+"    MIDI OUT  "+(MidiMapping.output?"●":"—");color:DjTheme.text-secondary;}
+        ComboBox {model:MidiMapping.rows;current-index:MidiMapping.row-index;accessible-label:@tr("Assigned MIDI controls");selected=>{MidiMapping.select-row(self.current-index);}}
+        HorizontalLayout {
+            ComboBox {model:[@tr("Deck A"),@tr("Deck B")];current-index <=> MidiMapping.deck;accessible-label:@tr("Deck");}
+            ComboBox {model:MidiMapping.targets;current-index <=> MidiMapping.target;accessible-label:@tr("DJ function");}
+        }
+        HorizontalLayout {
+            ComboBox {model:[@tr("Toggle"),@tr("Momentary"),@tr("Absolute"),@tr("Relative (two’s complement)")];current-index <=> MidiMapping.mode;accessible-label:@tr("Control mode");}
+            ComboBox {model:[@tr("Linear"),@tr("Logarithmic"),@tr("Exponential")];current-index <=> MidiMapping.curve;accessible-label:@tr("Response curve");}
+        }
+        HorizontalLayout {
+            ComboBox { model:[@tr("MIDI note"), "CC", "Pitch Bend"]; current-index <=> MidiMapping.message-type; accessible-label:@tr("MIDI message"); }
+            Text { text:"Ch"; color:DjTheme.text-secondary; vertical-alignment:center; }
+            SpinBox { minimum:1; maximum:16; value <=> MidiMapping.channel; accessible-label:@tr("MIDI channel"); }
+            Text { text:"#"; color:DjTheme.text-secondary; vertical-alignment:center; }
+            SpinBox { minimum:0; maximum:127; value <=> MidiMapping.number; enabled:MidiMapping.message-type != 2; accessible-label:@tr("Control number"); }
+            Button { text:@tr("Add assignment"); enabled:MidiMapping.writable && MidiMapping.port-index>=0 && !MidiMapping.learning; clicked=>{MidiMapping.add-assignment();} }
+        }
+        HorizontalLayout {
+            Button {text:MidiMapping.learning ? @tr("Cancel") : @tr("MIDI Learn");enabled:MidiMapping.writable && MidiMapping.connected;
+                clicked=>{if MidiMapping.learning {MidiMapping.cancel-learn();} else {MidiMapping.learn();}}}
+            Button {text:@tr("Save assignment");enabled:MidiMapping.writable && MidiMapping.row-index>=0 && !MidiMapping.learning;clicked=>{MidiMapping.update();}}
+            Button {text:@tr("Remove assignment");enabled:MidiMapping.writable && MidiMapping.row-index>=0 && !MidiMapping.learning;clicked=>{MidiMapping.remove();}}
+        }
+        Text {
+            text: MidiMapping.learning ? @tr("Waiting for MIDI input (10 s)")
+                : MidiMapping.status == "Already assigned. Select the existing row to edit it."
+                    ? @tr("Already assigned. Select the existing row to edit it.")
+                    : MessageText.display(MidiMapping.status);
+            color:DjTheme.text-secondary; wrap:word-wrap;
+        }
+    }
+}

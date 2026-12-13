@@ -50,7 +50,7 @@ impl Layout {
         Ok(result)
     }
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.slot >= 4
+        if usize::from(self.slot) >= super::SLOT_COUNT
             || self.deck > 1
             || self.root > 127
             || CamelotKey::parse(&self.key).is_none_or(|k| self.notes != Self::scale(self.root, k))
@@ -67,7 +67,7 @@ impl Layout {
     fn word(&self) -> u64 {
         let mut n = 1 << 32 | u64::from(self.slot);
         for (i, &note) in self.notes.iter().enumerate() {
-            n |= ((i32::from(note) - i32::from(self.root) + 12) as u64) << (2 + i * 5);
+            n |= ((i32::from(note) - i32::from(self.root) + 12) as u64) << (3 + i * 5);
         }
         n
     }
@@ -78,10 +78,14 @@ pub(super) struct PadSource<'a> {
     pub(super) ratio: f32,
 }
 impl Shared {
+    pub(crate) fn tonal_source(&self, slot: usize) -> Option<usize> {
+        let word = self.tonal.load(Ordering::Acquire);
+        (slot < 4 && word != 0).then_some((word & 7) as usize)
+    }
     pub(super) fn pad_source(&self, slot: usize) -> PadSource<'_> {
         let word = self.tonal.load(Ordering::Acquire);
         let control = &self.banks[slot];
-        if word == 0 {
+        if word == 0 || slot >= 4 {
             return PadSource {
                 filters: self.filters,
                 pcm: control,
@@ -90,8 +94,8 @@ impl Shared {
         }
         PadSource {
             filters: self.filters,
-            pcm: &self.banks[(word & 3) as usize],
-            ratio: self.semitones[((word >> (2 + slot * 5)) & 31) as usize],
+            pcm: &self.banks[(word & 7) as usize],
+            ratio: self.semitones[((word >> (3 + slot * 5)) & 31) as usize],
         }
     }
     pub(crate) fn use_layout(&self, layout: Option<&Layout>) -> Result<(), String> {

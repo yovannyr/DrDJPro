@@ -1,0 +1,163 @@
+import { Slider,CheckBox,ComboBox,LineEdit } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+
+component Parameter inherits HorizontalLayout {
+    in property<string> name;
+    in property<float> low;
+    in property<float> high;
+    in property<float> current;
+    callback edit(float);
+    spacing:3px;
+    Text {text:root.name;color:DjTheme.text-secondary;vertical-alignment:center;}
+    Slider {minimum:root.low;maximum:root.high;value:root.current;accessible-label:root.name;changed=>{root.edit(self.value);}}
+    Text {width:38px;text:""+(round(root.current*10)/10);color:DjTheme.text-primary;vertical-alignment:center;}
+}
+export global MasteringDesk {
+    in-out property <int> slot;
+    in-out property <string> name;
+    in-out property <string> description;
+    in-out property <int> venue;
+    in property <[string]> names;
+    in property <float> input;
+    in property <float> output;
+    in property <float> compression;
+    in property <float> limiting;
+    in property <float> momentary;
+    in property <int> high-hz: 20000;
+    in property <int> lufs-target;
+    callback choose(int);
+    callback reset-meters();
+}
+
+component MeterBar inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> amount;
+    in property <color> fill-color: DjTheme.play-green;
+    spacing: 4px;
+    Text { text: root.label; font-size: 10px; color: DjTheme.text-secondary; vertical-alignment: center; }
+    Rectangle {
+        background: DjTheme.control-bg; height: 7px; min-width: 40px; horizontal-stretch: 1;
+        Rectangle { background: root.fill-color; width: root.amount * parent.width; }
+    }
+}
+
+export component MasteringPanel inherits VerticalLayout {
+    in property<[float]> values;
+    in property<string> meter;
+    in property<string> loudness;
+    in property<bool> overload;
+    in property<[float]> spectrum;
+    callback edit(int,float);
+    callback preset(int,bool);
+    callback reorder(int,int);
+    in property<string> order;
+    spacing:3px;
+    HorizontalLayout {
+        CheckBox {text:@tr("Mastering enabled");checked:root.values[0]>=0.5;toggled=>{root.edit(0,self.checked ? max(1,abs(root.values[0])) : -max(1,root.values[0]));}}
+        presets := ComboBox {
+            accessible-label: @tr("Mastering preset"); width: 168px;
+            current-index <=> MasteringDesk.slot;
+            selected => { MasteringDesk.choose(self.current-index); }
+            model: [@tr("Neutral"), "Club", "Festival", "Radio", "Streaming", "Lounge", "Outdoor",
+                MasteringDesk.names.length >= 1 && MasteringDesk.names[0] != "" ? "1 · " + MasteringDesk.names[0] : @tr("Custom 1"),
+                MasteringDesk.names.length >= 2 && MasteringDesk.names[1] != "" ? "2 · " + MasteringDesk.names[1] : @tr("Custom 2"),
+                MasteringDesk.names.length >= 3 && MasteringDesk.names[2] != "" ? "3 · " + MasteringDesk.names[2] : @tr("Custom 3"),
+                MasteringDesk.names.length >= 4 && MasteringDesk.names[3] != "" ? "4 · " + MasteringDesk.names[3] : @tr("Custom 4")];
+        }
+        DjButton {text:@tr("Load");accessible-label:@tr("Load mastering preset");clicked=>{root.preset(presets.current-index,false);}}
+        DjButton {text:@tr("Save");accessible-label:@tr("Save mastering preset");enabled:presets.current-index>=7;clicked=>{root.preset(presets.current-index,true);}}
+        Text {text:root.meter;color:DjTheme.text-primary;font-size:10px;vertical-alignment:center;}
+    }
+    if presets.current-index >= 7 : HorizontalLayout {
+        spacing: 6px;
+        LineEdit { text <=> MasteringDesk.name; placeholder-text: @tr("Preset name"); accessible-label: @tr("Preset name"); }
+        LineEdit { text <=> MasteringDesk.description; placeholder-text: @tr("Description"); accessible-label: @tr("Description"); horizontal-stretch: 1; }
+        ComboBox {
+            model: [@tr("Neutral"), "Club", "Festival", "Radio", "Streaming", "Lounge", "Outdoor"];
+            current-index <=> MasteringDesk.venue; accessible-label: @tr("Venue");
+        }
+    }
+    if presets.current-index < 7 : Text {
+        text: [@tr("Neutral"), @tr("Bass compression and punch"), @tr("Wide stereo and clear highs"),
+               @tr("Tight dynamics for broadcast"), @tr("Moderate compression and peak headroom"),
+               @tr("Gentle dynamics"), @tr("Focused bass for outdoor playback")][max(0,presets.current-index)];
+        color: DjTheme.text-secondary; font-size: 11px; vertical-alignment: center;
+    }
+    HorizontalLayout {
+        spacing: 7px; height: 16px;
+        MeterBar { label: "IN"; amount: MasteringDesk.input; }
+        MeterBar { label: "OUT"; amount: MasteringDesk.output; }
+        MeterBar { label: "GR Comp"; amount: MasteringDesk.compression; fill-color: DjTheme.warning; }
+        MeterBar { label: "GR Lim"; amount: MasteringDesk.limiting; fill-color: DjTheme.warning; }
+        MeterBar { label: "M −23"; amount: MasteringDesk.momentary; fill-color: DjTheme.deck-a; }
+        Text { text: "0 LUFS"; color: DjTheme.text-secondary; font-size: 10px; }
+        if MasteringDesk.lufs-target < 0 && root.values[0] > 0 : Text {
+            text: @tr("Target") + " " + MasteringDesk.lufs-target + " LUFS";
+            color: DjTheme.text-secondary; font-size: 11px;
+        }
+    }
+    HorizontalLayout {
+        page := ComboBox {accessible-label:@tr("Mastering stage");model:[@tr("Compressor and width"),@tr("Limiter"),@tr("EQ and exciter"),@tr("Low band"),@tr("Mid band"),@tr("High band")];}
+        stage := ComboBox {accessible-label:@tr("Move stage");model:[@tr("Compressor"),"EQ",@tr("Multiband"),"M/S",@tr("Exciter")];}
+        position := ComboBox {accessible-label:@tr("Stage position");model:["1","2","3","4","5"];}
+        DjButton {text:@tr("Move");clicked=>{root.reorder(stage.current-index,position.current-index);}}
+        Text {text:root.order;color:DjTheme.text-secondary;vertical-alignment:center;}
+        if page.current-index >= 3 : CheckBox {
+            text: @tr("Enable band"); checked: root.values[33 + page.current-index - 3] > 0;
+            toggled => { root.edit(33 + page.current-index - 3, self.checked ? 1 : 0); }
+        }
+    }
+    if page.current-index == 0 : HorizontalLayout {
+        Parameter {name:@tr("Threshold (dB)");low:-60;high:0;current:root.values[1];edit(v)=>{root.edit(1,v);}}
+        Parameter {name:@tr("Ratio");low:1;high:20;current:root.values[2];edit(v)=>{root.edit(2,v);}}
+        Parameter {name:@tr("Attack (ms)");low:0.1;high:100;current:root.values[3];edit(v)=>{root.edit(3,v);}}
+        Parameter {name:@tr("Release (ms)");low:5;high:1500;current:root.values[4];edit(v)=>{root.edit(4,v);}}
+    }
+    if page.current-index == 0 : HorizontalLayout {
+        Parameter {name:@tr("Knee (dB)");low:0;high:24;current:root.values[5];edit(v)=>{root.edit(5,v);}}
+        Parameter {name:@tr("Makeup (dB)");low:-12;high:24;current:root.values[6];edit(v)=>{root.edit(6,v);}}
+        Parameter {name:@tr("Width (%)");low:0;high:200;current:root.values[7];edit(v)=>{root.edit(7,v);}}
+        Parameter {name:@tr("Side gain (dB)");low:-18;high:12;current:root.values[8];edit(v)=>{root.edit(8,v);}}
+        Parameter {
+            name: @tr("Mono bass (Hz)"); low: 0; high: 250; current: root.values[32];
+            edit(v) => { root.edit(32, v < 10 ? 0 : max(20,round(v))); }
+        }
+    }
+    HorizontalLayout {
+        height:28px; spacing:3px;
+        Text {text:root.loudness;color:root.overload ? #ff765e : DjTheme.text-primary;vertical-alignment:center;}
+        if root.overload : Text {text:@tr("True peak overload");color:#ff765e;vertical-alignment:center;}
+        Text {text:"20 Hz";color:DjTheme.text-secondary;}
+        for band in root.spectrum : Rectangle {
+            background:DjTheme.panel-bg; min-width:3px;horizontal-stretch:1;
+            Rectangle {width:parent.width;height:parent.height*band;y:parent.height - self.height;background:#63ab91;}
+        }
+        Text { text: (MasteringDesk.high-hz / 1000) + " kHz"; color: DjTheme.text-secondary; }
+        DjButton { text: @tr("Reset meters"); clicked => { MasteringDesk.reset-meters(); } }
+    }
+    if page.current-index == 1 : HorizontalLayout {
+        Parameter {name:@tr("Threshold (dB)");low:-24;high:0;current:root.values[9];edit(v)=>{root.edit(9,v);}}
+        Parameter {name:@tr("Ceiling (dB)");low:-12;high:0;current:root.values[10];edit(v)=>{root.edit(10,v);}}
+        Parameter {name:@tr("Release (ms)");low:5;high:1000;current:root.values[11];edit(v)=>{root.edit(11,v);}}
+        Parameter {name:@tr("Lookahead (ms)");low:0;high:5;current:root.values[12];edit(v)=>{root.edit(12,v);}}
+    }
+    if page.current-index == 2 : HorizontalLayout {
+        Parameter {name:@tr("Low (Hz)");low:20;high:500;current:root.values[13];edit(v)=>{root.edit(13,v);}}
+        Parameter {name:@tr("Low (dB)");low:-18;high:18;current:root.values[14];edit(v)=>{root.edit(14,v);}}
+        Parameter {name:@tr("Mid (Hz)");low:100;high:10000;current:root.values[15];edit(v)=>{root.edit(15,v);}}
+        Parameter {name:@tr("Mid (dB)");low:-18;high:18;current:root.values[16];edit(v)=>{root.edit(16,v);}}
+    }
+    if page.current-index == 2 : HorizontalLayout {
+        Parameter {name:@tr("High (Hz)");low:1000;high:20000;current:root.values[17];edit(v)=>{root.edit(17,v);}}
+        Parameter {name:@tr("High (dB)");low:-18;high:18;current:root.values[18];edit(v)=>{root.edit(18,v);}}
+        Parameter {name:@tr("Exciter (%)");low:0;high:100;current:root.values[19];edit(v)=>{root.edit(19,v);}}
+    }
+    if page.current-index >= 3 : HorizontalLayout {
+        property<int> first:20+(page.current-index - 3)*4;
+        Parameter {name:@tr("Threshold (dB)");low:-60;high:0;current:root.values[parent.first];edit(v)=>{root.edit(parent.first,v);}}
+        Parameter {name:@tr("Ratio");low:1;high:20;current:root.values[parent.first+1];edit(v)=>{root.edit(parent.first+1,v);}}
+        Parameter {name:@tr("Attack (ms)");low:0.1;high:100;current:root.values[parent.first+2];edit(v)=>{root.edit(parent.first+2,v);}}
+        Parameter {name:@tr("Release (ms)");low:5;high:1500;current:root.values[parent.first+3];edit(v)=>{root.edit(parent.first+3,v);}}
+    }
+}

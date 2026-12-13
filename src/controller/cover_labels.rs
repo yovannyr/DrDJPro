@@ -94,29 +94,17 @@ impl AudioController {
             return Err("Track changed. Reopen its cover labels in Prepare.".into());
         }
         let labels = MusicLabels::parse(key, energy)?;
-        self.write_music_labels(ui, id, labels)?;
+        self.write_music_labels(id, labels)?;
         self.close_reference_editor();
         ui.set_status("Library cover labels updated".into());
         Ok(())
     }
-    pub(super) fn write_music_labels(
-        &self,
-        ui: &AppWindow,
-        id: i32,
-        labels: MusicLabels,
-    ) -> Result<(), String> {
+    pub(super) fn write_music_labels(&self, id: i32, labels: MusicLabels) -> Result<(), String> {
         if self.library.borrow_mut().set_music_labels(id, labels)? {
             self.library_changed();
-            if ui.get_table_sort_field() == 12 {
-                self.publish_library();
-                return Ok(());
-            }
-            let rows = ui.get_library_rows();
-            if let Some(model) = rows.as_any().downcast_ref::<LibraryRows>() {
-                if let Some(index) = model.rows.iter().position(|&visible| visible == id) {
-                    model.notify.row_changed(index);
-                }
-            }
+            self.schedule_metadata_sync(false, true);
+            // A correction can change ordering, filter membership and smart crates.
+            self.publish_library();
         }
         Ok(())
     }

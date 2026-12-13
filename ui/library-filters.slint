@@ -1,0 +1,72 @@
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+
+export global LibraryFilterDialog {
+    in property <string> active-expression;
+    in-out property <string> draft;
+    in property <string> error;
+    pure callback append-rule(string, int, int, string, bool) -> string;
+    callback open-editor();
+    callback apply();
+    callback dismiss();
+}
+
+export component LibraryRuleEditor inherits VerticalLayout {
+    in-out property <string> expression;
+    in property <bool> allow-or;
+    out property <bool> unfinished-rule: value.text != "";
+    callback draft-changed(bool);
+    changed unfinished-rule => { root.draft-changed(root.unfinished-rule); }
+    private property <bool> numeric: field.current-index == 0 || field.current-index == 3 || field.current-index == 4;
+    private property <int> operator-id: root.numeric && op.current-index > 0 ? op.current-index + 1 : op.current-index;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 4px;
+        field := ComboBox {
+            model: ["BPM", @tr("Key"), @tr("Genre"), @tr("Year"), @tr("Rating"), @tr("Title"), @tr("Artist"), @tr("Album"), @tr("Comments")];
+            accessible-label: @tr("Filter field");
+            changed current-index => { op.current-index = 0; }
+        }
+        op := ComboBox {
+            model: root.numeric ? [@tr("Equals"), @tr("Between"), ">", "<"] : field.current-index == 1 ? [@tr("Equals")] : [@tr("Equals"), @tr("Contains")];
+            accessible-label: @tr("Comparison");
+        }
+        value := LineEdit {
+            accessible-label: @tr("Filter value"); horizontal-stretch: 1;
+            placeholder-text: root.operator-id == 2 ? (field.current-index == 0 ? "120..130" : field.current-index == 3 ? "1990..1999" : "3..5") : field.current-index == 1 ? "8A" : field.current-index == 4 ? "0–5" : @tr("Value");
+        }
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        DjButton {
+            text: root.expression == "" ? @tr("Add rule") : @tr("Add AND rule"); enabled: value.text != "";
+            clicked => { root.expression = LibraryFilterDialog.append-rule(root.expression, field.current-index, root.operator-id, value.text, false); value.text = ""; }
+        }
+        if root.allow-or : DjButton { text: @tr("Add OR group"); enabled: root.expression != "" && value.text != "";
+            clicked => { root.expression = LibraryFilterDialog.append-rule(root.expression, field.current-index, root.operator-id, value.text, true); value.text = ""; } }
+        DjButton { text: @tr("Clear"); enabled: root.expression != ""; clicked => { root.expression = ""; } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    LineEdit { text <=> root.expression; accessible-label: @tr("Rule expression"); placeholder-text: "bpm between 120..130 and key = 8a"; }
+    Text {
+        text: root.allow-or ? @tr("AND joins conditions. OR starts another group. Rating uses 0–5 stars.") : @tr("All conditions must match. Rating uses 0–5 stars.");
+        color: DjTheme.text-secondary; wrap: word-wrap; font-size: 11px;
+    }
+}
+
+export component LibraryFilterPanel inherits Rectangle {
+    background: DjTheme.app-bg; accessible-role: groupbox; accessible-label: @tr("Library filters");
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        Text { text: @tr("Library filters"); color: DjTheme.text-primary; font-weight: 700; }
+        editor := LibraryRuleEditor { expression <=> LibraryFilterDialog.draft; }
+        Text { text: MessageText.display(LibraryFilterDialog.error); color: DjTheme.warning; wrap: word-wrap; }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            DjButton { text: @tr("Cancel"); clicked => { LibraryFilterDialog.dismiss(); } }
+            DjButton { text: @tr("Apply"); primary: true; enabled: !editor.unfinished-rule; clicked => { LibraryFilterDialog.apply(); } }
+        }
+    }
+}

@@ -1,0 +1,38 @@
+import { DjTheme } from "theme.slint";
+
+export component DvsMeter inherits Rectangle {
+    in property <string> label;
+    in property <float> value;
+    private property <float> level: min(100, max(0, root.value));
+    min-width: 154px;
+    height: 24px;
+    horizontal-stretch: 1;
+    accessible-role: text;
+    accessible-label: root.label + " " + round(root.level) + "%";
+    background: #192537;
+    border-radius: 3px;
+    Text {
+        x: 5px;
+        width: max(0px, parent.width - 53px);
+        height: 20px;
+        color: DjTheme.text-primary;
+        font-size: 12px;
+        overflow: elide;
+        text: root.label;
+    }
+    Text {
+        width: 43px;
+        x: parent.width - self.width - 5px;
+        height: 20px;
+        horizontal-alignment: right;
+        text: round(root.level) + "%";
+        font-size: 12px;
+        color: DjTheme.text-primary;
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 4px;
+        width: parent.width * root.level / 100;
+        background: root.level >= 80 ? #53d699 : root.level >= 50 ? #f3bb57 : #ed6670;
+    }
+}

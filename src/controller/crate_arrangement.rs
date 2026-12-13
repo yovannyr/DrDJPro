@@ -50,6 +50,8 @@ impl Source {
         &self.tracks[self.positions[&id]]
     }
     fn show_anchors(&self, v: &AppWindow) {
+        let first = self.fixed.iter().position(|&fixed| !fixed);
+        let last = self.fixed.iter().rposition(|&fixed| !fixed);
         v.crate_order_dialog()
             .set_anchors(ModelRc::new(VecModel::from(
                 self.tracks
@@ -58,6 +60,8 @@ impl Source {
                     .map(|(i, t)| OrderAnchorRow {
                         title: format!("{}. {}", i + 1, t.name).into(),
                         fixed: self.fixed[i],
+                        can_move_up: !self.fixed[i] && first.is_some_and(|j| i > j),
+                        can_move_down: !self.fixed[i] && last.is_some_and(|j| i < j),
                     })
                     .collect::<Vec<_>>(),
             )));
@@ -76,6 +80,7 @@ fn same_members(lib: &crate::library::Library, id: i32, ids: &[i32]) -> bool {
 enum Work {
     Loaded(Vec<i32>),
     Variants(Vec<Vec<i32>>),
+    Exported(Option<std::path::PathBuf>),
 }
 struct Session {
     view: AppWindow,
@@ -85,6 +90,7 @@ struct Session {
     source: Option<Source>,
     variants: Vec<Vec<i32>>,
     variant: Option<usize>,
+    manual_variant: Option<usize>,
     hard: Vec<usize>,
     transition: Option<usize>,
 }
@@ -92,6 +98,7 @@ impl Session {
     fn clear_variants(&mut self) {
         self.variants.clear();
         self.variant = None;
+        self.manual_variant = None;
         self.hard.clear();
         self.transition = None;
         self.view
@@ -166,6 +173,7 @@ impl Session {
 }
 
 type SavedView = Option<Vec<i32>>;
+type TrackMoveRequest = (u64, i32, i32, Receiver<Result<Vec<i32>, String>>);
 struct Save {
     rx: Receiver<Result<(), String>>,
     selected: Vec<i32>,
@@ -179,6 +187,8 @@ pub(super) struct State {
     saving: Option<Save>,
     browse_scope: Option<(u64, i32)>,
     browse: Lane<SavedView>,
+    track_move: Option<TrackMoveRequest>,
+    export: Lane<Option<std::path::PathBuf>>,
 }
 impl State {
     fn stop(&mut self) {
@@ -199,7 +209,78 @@ impl State {
 }
 
 impl AudioController {
+    pub(super) fn prepare_playlist_apply(&self) -> Result<(), String> {
+        let mut state = self.arrangement.borrow_mut();
+        if state.session.is_some() || state.track_move.is_some() || state.saving.is_some() {
+            return Err("Finish editing the playlist before applying cloud changes.".into());
+        }
+        state.browse.cancel();
+        state.browse_scope = None;
+        Ok(())
+    }
+
     pub(super) fn wire_crate_arrangement(self: &Rc<Self>, ui: &AppWindow) {
+        let weak = Rc::downgrade(self);
+        ui.on_move_playlist_track(move |up| {
+            let Some(c) = weak.upgrade() else { return };
+            let Some(view) = c.ui.upgrade() else { return };
+            let lib = c.library.borrow();
+            let mut state = c.arrangement.borrow_mut();
+            if !c.storage_ready.get() || state.track_move.is_some() {
+                return;
+            }
+            if lib.has_changes() || c.saving.get() {
+                view.set_status(
+                    "Library changes are being saved. Apply again when saving finishes.".into(),
+                );
+                return;
+            }
+            let id = lib.active_crate();
+            let track = lib.selected_id();
+            if id <= 0 || track <= 0 || track != view.get_selected_track() {
+                return;
+            }
+            let Some(store) = c.persistence.borrow().as_ref().map(|w| w.crate_orders()) else {
+                return;
+            };
+            match store.begin_move_track(id, track, up) {
+                Ok(rx) => {
+                    state.track_move = Some((c.library_generation.get(), id, track, rx));
+                    view.set_playlist_move_busy(true);
+                }
+                Err(e) => view.set_status(e.into()),
+            }
+        });
+        let weak = Rc::downgrade(self);
+        ui.on_export_crate(move |pls| {
+            let Some(controller) = weak.upgrade() else {
+                return;
+            };
+            let Some(view) = controller.ui.upgrade() else {
+                return;
+            };
+            let library = controller.library.borrow();
+            if library.active_crate() <= 0 || view.get_crate_export_busy() {
+                return;
+            }
+            let projection = library.search_projection();
+            let mut spec = library.search_spec(controller.library_generation.get());
+            // Export the entire selected crate using its current library sort order.
+            spec.query.clear();
+            spec.filters = Default::default();
+            let picker = view.file_dialog();
+            view.set_crate_export_busy(true);
+            controller
+                .arrangement
+                .borrow_mut()
+                .export
+                .submit(Box::new(move |cancel| {
+                    cancel.check()?;
+                    let entries = projection.playlist_entries(&spec);
+                    crate::playlist_export::Format::from_pls(pls)
+                        .choose_and_write(picker, entries, cancel)
+                }));
+        });
         let weak = Rc::downgrade(self);
         ui.on_open_crate_order(move || {
             if let Some(c) = weak.upgrade() {
@@ -236,9 +317,11 @@ impl AudioController {
         wire!(on_toggle_anchor, toggle_order_anchor, i);
         wire!(on_generate_order, generate_order, seed);
         wire!(on_choose_variant, choose_order_variant, i);
+        wire!(on_move_track, move_order_track, index, up);
         wire!(on_choose_transition, choose_order_transition, i);
         wire!(on_audition, audition_order);
         wire!(on_apply_order, apply_order);
+        wire!(on_export_playlist, export_order, pls);
         let weak = Rc::downgrade(self);
         v.crate_order_dialog().on_stop_audition(move || {
             if let Some(c) = weak.upgrade() {
@@ -260,6 +343,7 @@ impl AudioController {
             source: None,
             variants: Vec::new(),
             variant: None,
+            manual_variant: None,
             hard: Vec::new(),
             transition: None,
         });
@@ -337,6 +421,51 @@ impl AudioController {
         }));
         Ok(())
     }
+    fn export_order(&self, pls: bool) -> Result<(), String> {
+        use crate::playlist_export::{Entry, Format};
+        let mut st = self.arrangement.borrow_mut();
+        let session = st.session.as_ref().ok_or("Setlist window closed.")?;
+        let panel = session.view.crate_order_dialog();
+        if panel.get_busy() || st.saving.is_some() {
+            return Ok(());
+        }
+        let lib = self.library.borrow();
+        let source = session
+            .source
+            .as_ref()
+            .ok_or("Reload the crate before exporting.")?;
+        if session.generation != self.library_generation.get()
+            || session.revision != lib.revision()
+            || !same_members(&lib, session.crate_id, &source.ids)
+        {
+            return Err("The crate membership changed. Reload the crate.".into());
+        }
+        let ids = session
+            .variant
+            .and_then(|i| session.variants.get(i))
+            .unwrap_or(&source.ids);
+        let entries = ids
+            .iter()
+            .map(|&id| {
+                let track = lib.track_by_id(id).ok_or("Track no longer exists")?;
+                Ok::<_, String>(Entry {
+                    path: track.path.clone(),
+                    title: track.display_title().to_owned(),
+                    duration_ms: track.metadata.duration_ms,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let format = Format::from_pls(pls);
+        let picker = session.view.file_dialog();
+        panel.set_busy(true);
+        st.work.submit(Box::new(move |cancel| {
+            format
+                .choose_and_save(picker, &entries, cancel)
+                .map(Work::Exported)
+        }));
+        Ok(())
+    }
+
     fn toggle_order_anchor(&self, index: i32) -> Result<(), String> {
         let mut st = self.arrangement.borrow_mut();
         if st.saving.is_some() {
@@ -389,6 +518,56 @@ impl AudioController {
         }));
         Ok(())
     }
+    fn move_order_track(&self, index: i32, up: bool) -> Result<(), String> {
+        let mut state = self.arrangement.borrow_mut();
+        if state.saving.is_some() {
+            return Ok(());
+        }
+        state.stop();
+        let session = state.session.as_mut().ok_or("Setlist window closed.")?;
+        let panel = session.view.crate_order_dialog();
+        if panel.get_busy() {
+            return Ok(());
+        }
+        let source = session.source.as_ref().ok_or("Reload the crate first.")?;
+        let i = usize::try_from(index).map_err(|_| "Choose an existing position.")?;
+        if source.fixed.get(i) != Some(&false) {
+            return Ok(());
+        }
+        let destination = if up {
+            (0..i).rev().find(|&j| !source.fixed[j])
+        } else {
+            (i + 1..source.fixed.len()).find(|&j| !source.fixed[j])
+        };
+        let Some(j) = destination else { return Ok(()) };
+        let manual = match (session.manual_variant, session.variant) {
+            (Some(manual), Some(selected)) if manual == selected => manual,
+            (existing, selected) => {
+                let order = selected
+                    .map(|k| &session.variants[k])
+                    .unwrap_or(&source.ids)
+                    .clone();
+                if let Some(k) = existing {
+                    session.variants[k] = order;
+                    k
+                } else {
+                    let k = session.variants.len();
+                    session.variants.push(order);
+                    session.manual_variant = Some(k);
+                    panel.set_variants(strings(
+                        (1..=k)
+                            .map(|i| format!("Variant {i}"))
+                            .chain(std::iter::once(crate::message_text::native("Manual order"))),
+                    ));
+                    k
+                }
+            }
+        };
+        session.variants[manual].swap(i, j);
+        session.choose(manual);
+        Ok(())
+    }
+
     fn choose_order_variant(&self, i: i32) -> Result<(), String> {
         let mut st = self.arrangement.borrow_mut();
         if st.saving.is_some() {
@@ -585,8 +764,60 @@ impl AudioController {
     }
 
     pub(super) fn poll_crate_arrangement(&self) {
+        {
+            let mut st = self.arrangement.borrow_mut();
+            if let Some(&(generation, id, track, ref rx)) = st.track_move.as_ref() {
+                let result = match rx.try_recv() {
+                    Ok(result) => Some(result),
+                    Err(TryRecvError::Disconnected) => {
+                        Some(Err("Storage stopped before replying.".into()))
+                    }
+                    Err(TryRecvError::Empty) => None,
+                };
+                if let Some(result) = result {
+                    if result.is_ok() && generation == self.library_generation.get() {
+                        self.library.borrow_mut().playlist_order_committed();
+                    }
+                    let current = generation == self.library_generation.get()
+                        && id == self.library.borrow().active_crate();
+                    st.track_move = None;
+                    if let Some(view) = self.ui.upgrade() {
+                        view.set_playlist_move_busy(false);
+                        if current {
+                            match result {
+                                Ok(order) => {
+                                    st.browse.cancel();
+                                    st.browse_scope = Some((generation, id));
+                                    drop(st);
+                                    let mut library = self.library.borrow_mut();
+                                    library.use_playlist_order();
+                                    library.set_saved_order(id, Some(&order));
+                                    if library.selected_id() == track {
+                                        self.playlist_reveal.set(Some((generation, id, track)));
+                                    }
+                                    drop(library);
+                                    self.publish_library();
+                                }
+                                Err(e) => view.set_status(e.into()),
+                            }
+                        }
+                    }
+                }
+            }
+        }
         self.poll_saved_order_view();
         let mut st = self.arrangement.borrow_mut();
+        if let Some(result) = st.export.poll() {
+            if let Some(view) = self.ui.upgrade() {
+                view.set_crate_export_busy(false);
+                view.set_status(
+                    result
+                        .map(crate::playlist_export::export_status)
+                        .unwrap_or_else(|error| error)
+                        .into(),
+                );
+            }
+        }
         let Some(s) = &st.session else {
             return;
         };
@@ -609,9 +840,10 @@ impl AudioController {
                     st.browse_scope = None;
                     st.dismiss();
                     drop(st);
-                    self.library
-                        .borrow_mut()
-                        .set_saved_order(id, Some(&save.selected));
+                    let mut library = self.library.borrow_mut();
+                    library.playlist_order_committed();
+                    library.set_saved_order(id, Some(&save.selected));
+                    drop(library);
                     self.publish_library();
                     if let Some(ui) = self.ui.upgrade() {
                         ui.set_status("Saved the new crate setlist order.".into());
@@ -673,6 +905,10 @@ impl AudioController {
             s.view.crate_order_dialog().set_busy(false);
             let result=result.and_then(|r|{
                 match r{
+                    Work::Exported(path) => {
+                        let status = crate::playlist_export::export_status(path);
+                        s.view.crate_order_dialog().set_status(status.into());
+                    }
                     Work::Loaded(ids)=>{
                         let source=Source::from_library(&lib,s.crate_id,ids)?;
                         source.show_anchors(&s.view);

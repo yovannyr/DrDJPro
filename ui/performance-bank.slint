@@ -1,0 +1,86 @@
+import { ComboBox } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { NudgeHold } from "controls.slint";
+import { DjTheme, HotCueRow, SavedLoopRow, SamplerRow } from "theme.slint";
+
+export component PerformanceBank inherits HorizontalLayout {
+    in property <string> deck;
+    in property <bool> ready;
+    in property <bool> audio;
+    in property <[HotCueRow]> cues;
+    in property <[SavedLoopRow]> loops;
+    in property <int> active-loop: -1;
+    in property <int> pending-loop: -1;
+    in property <int> token;
+    in-out property <int> selected-mode;
+    in property <[SamplerRow]> samples;
+    callback trigger(int,int,bool);
+    callback clear-pad(int,int);
+    callback cancel-bank();
+    property <int> active-mode: -1;
+    property <int> active-slot: -1;
+    function release-pad() {
+        if root.active-mode >= 4 {
+            root.trigger(root.active-mode,root.active-slot,false);
+            root.active-mode=-1; root.active-slot=-1;
+        }
+    }
+    spacing: 3px;
+    Text { text:root.deck; color:DjTheme.text-primary; vertical-alignment:center; }
+    mode := ComboBox {
+        current-index <=> root.selected-mode;
+        model:[@tr("Hot Cue"),@tr("Beat Jump"),@tr("Sampler"),@tr("Saved Loop"),@tr("Roll"),@tr("Slicer")];
+        accessible-label:root.deck+" "+@tr("Pad mode");
+        selected(_) => { root.release-pad(); root.cancel-bank(); }
+    }
+    if mode.current-index < 4 : HorizontalLayout {
+    spacing:3px;
+    for label[index] in ["−32","−16","−8","−4","+4","+8","+16","+32"]: DjButton {
+        text:mode.current-index == 1 ? label :
+            mode.current-index == 3 && root.pending-loop == index ? @tr("OUT") :
+            mode.current-index == 3 && !root.loops[index].occupied ? "+" + (index + 1) : "" + (index + 1);
+        horizontal-stretch:1;
+        accessible-label:root.deck+" "+mode.current-value+" "+self.text + " "
+            + (mode.current-index == 0 ? root.cues[index].description : mode.current-index == 2 ? root.samples[index].name :
+            mode.current-index == 3 ? root.loops[index].description : "");
+        enabled:root.audio && (mode.current-index == 2 ? root.samples[index].loaded && !root.samples[index].busy
+            : root.ready);
+        primary:mode.current-index == 0 ? root.cues[index].occupied :
+            mode.current-index == 2 ? root.samples[index].playing : mode.current-index == 3 && root.active-loop == index;
+        clicked=>{ root.trigger(mode.current-index,index,true); }
+        secondary-clicked=>{
+            if (mode.current-index == 0 && root.cues[index].occupied)
+                || (mode.current-index == 3 && (root.loops[index].occupied || root.pending-loop == index)) {
+                root.clear-pad(mode.current-index,index);
+            }
+        }
+        Rectangle {
+            x: 3px; width: max(0px, parent.width - 6px); height: 3px; y: parent.height - 4px;
+            border-radius: 1px;
+            background: mode.current-index == 0 && root.cues[index].occupied ? root.cues[index].tint :
+                mode.current-index == 1 ? (index < 4 ? #f3b35a : #59cbe8) :
+                mode.current-index == 2 && root.samples[index].loaded ? (root.samples[index].playing ? #5ce4ac : #729ab5) :
+                mode.current-index == 3 && root.pending-loop == index ? #f3b35a :
+                mode.current-index == 3 && root.loops[index].occupied ? (root.active-loop == index ? #67e9ae : #b08cf0) : transparent;
+        }
+    }
+    }
+    if mode.current-index >= 4 : HorizontalLayout {
+        spacing:3px;
+        for length[index] in ["1/16","1/8","1/4","1/2","1","2","4","8"] : NudgeHold {
+            enabled:root.ready && root.audio;
+            background: root.token == index + (mode.current-index == 4 ? 1 : 9)
+                ? (mode.current-index == 4 ? #206989 : #7748aa) : DjTheme.control-bg;
+            text: mode.current-index == 4 ? length : "" + (index + 1);
+            label:root.deck+" "+mode.current-value+" "+self.text;
+            held(down)=>{
+                if down {
+                    root.release-pad();
+                    root.active-mode=mode.current-index;root.active-slot=index;
+                    root.trigger(mode.current-index,index,true);
+                } else if root.active-slot == index { root.release-pad(); }
+            }
+            cancel=>{ if root.active-slot == index {root.release-pad();} }
+        }
+    }
+}

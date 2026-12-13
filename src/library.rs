@@ -1,11 +1,15 @@
 //! Session library state. File inspection runs on the control worker, not the UI/audio thread.
 pub(crate) mod gigs;
+pub(crate) mod cloud_tracks;
+use cloud_tracks::Document as CloudDocument;
 pub(crate) mod import_review;
 mod planning;
+pub(crate) mod rules;
+mod search_text;
 pub(crate) use planning::PlanningCatalog;
 pub mod protobuf;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
@@ -53,6 +57,8 @@ pub struct SavedTrack {
     pub saved_loops: crate::saved_loops::SavedLoops,
 }
 pub struct CatalogDelta {
+    pub(crate) edit_times: Vec<(CloudDocument, i64)>,
+    pub(crate) cloud_edit: Option<cloud_tracks::Edit>,
     pub gigs: gigs::GigDelta,
     pub prep_queue: Option<Vec<i32>>,
     pub revision: u64,
@@ -65,6 +71,7 @@ pub type CrateDeltaEntry = (i32, Option<String>, Option<i32>, Option<String>);
 pub struct CrateDelta {
     pub last_id: i32,
     pub entries: Vec<CrateDeltaEntry>,
+    pub(crate) orders: Vec<(i32, Vec<i32>)>,
 }
 impl Catalog {
     pub fn validate(&self) -> Result<(), String> {
@@ -88,7 +95,7 @@ impl Catalog {
                 return Err("Invalid or duplicate library identity/path".into());
             }
         }
-        if self.history.len() > MAX_HISTORY {
+        if self.history.len() > self.tracks.len() {
             return Err("Playback history limit exceeded".into());
         }
         let mut history_ids = HashSet::new();
@@ -339,6 +346,12 @@ pub(crate) fn inspect_directory_cancellable(
 
 #[derive(Default)]
 struct TrackSearch {
+    genre_folded: Option<Box<str>>,
+    year_text: Box<str>,
+    comment_text: Box<str>,
+    extra: Box<str>,
+    moods: Box<str>,
+    genre: Box<str>,
     title: String,
     artist: String,
     album: String,
@@ -384,13 +397,7 @@ impl SearchIndex {
         }
         let word = index / 64;
         debug_assert!(word < SEARCH_WORDS);
-        for value in [
-            &search.title,
-            &search.artist,
-            &search.album,
-            &search.name,
-            &search.path,
-        ] {
+        for value in search.fields() {
             for gram in value.as_bytes().windows(3) {
                 let bucket = &mut self.buckets[Self::bucket(gram)];
                 if bucket.len() <= word {
@@ -442,6 +449,56 @@ impl SearchIndex {
 }
 
 impl Track {
+    /// Catalog tempo in display priority. A missing analysis estimate (0 BPM)
+    /// must not mask a valid tempo from a synchronized track.
+    pub(crate) fn catalog_bpm(&self) -> Option<f64> {
+        fn valid(bpm: f64) -> Option<f64> {
+            (bpm.is_finite() && bpm > 0.0).then_some(bpm)
+        }
+        self.grid
+            .as_ref()
+            .and_then(|grid| valid(grid.bpm()))
+            .or_else(|| {
+                let analysis = self.metadata.analysis.as_ref().filter(|a| !a.is_corrupt)?;
+                valid(f64::from(analysis.bpm))
+            })
+            .or_else(|| valid(self.metadata.remote.as_ref()?.bpm?))
+    }
+
+    pub(crate) fn effective_tempo_class(&self) -> Option<&'static str> {
+        if self.grid.is_none() && self.metadata.remote.is_none() {
+            return self.metadata.analysis.as_ref()?.tempo_class();
+        }
+        crate::audio_analyzer::TrackAnalysisResult::classify_tempo(self.catalog_bpm()?)
+    }
+
+    /// Keep the source estimate independent from a DJ's confirmation.
+    pub(crate) fn detected_key(
+        &self,
+    ) -> Option<(drdjpro_ui_spike::analysis::keys::CamelotKey, Option<u8>)> {
+        use drdjpro_ui_spike::analysis::keys::CamelotKey;
+        if let Some(analysis) = self.metadata.analysis.as_ref().filter(|a| !a.is_corrupt) {
+            if let Some(key) = CamelotKey::parse(&analysis.musical_key) {
+                return Some((key, analysis.key_confidence_percent));
+            }
+        }
+        let remote = self.metadata.remote.as_ref()?.detected_key.as_deref()?;
+        CamelotKey::parse(remote).map(|key| (key, None))
+    }
+
+    pub(crate) fn effective_key(&self) -> Option<drdjpro_ui_spike::analysis::keys::CamelotKey> {
+        self.metadata.music_labels.key().or_else(|| self.detected_key().map(|(key, _)| key))
+    }
+
+    /// A confirmed key is authoritative until reset. Never overwrite the measured score.
+    pub(crate) fn effective_key_confidence(&self) -> Option<u8> {
+        if self.metadata.music_labels.key().is_some() {
+            Some(100)
+        } else {
+            self.detected_key()?.1
+        }
+    }
+
     pub(crate) fn estimated_energy(&self) -> Option<u8> {
         self.metadata
             .analysis
@@ -450,7 +507,7 @@ impl Track {
             .estimated_energy
     }
 
-    fn refresh_search(&mut self) {
+    fn refresh_search(&mut self, history: Option<&HistoryEntry>) {
         let path = self.path.to_string_lossy().to_lowercase();
         let title = self.metadata.title.to_lowercase();
         let name = self.name.to_lowercase();
@@ -458,6 +515,15 @@ impl Track {
         let planning_title =
             (normalized != self.display_title()).then(|| self.display_title().into());
         self.search = Arc::new(TrackSearch {
+            genre_folded: {
+                let folded = self.metadata.genre.to_lowercase();
+                (folded != self.metadata.genre).then(|| folded.into_boxed_str())
+            },
+            year_text: self.metadata.year.as_str().into(),
+            comment_text: self.metadata.comments.to_lowercase().into_boxed_str(),
+            extra: search_text::metadata(self, history),
+            moods: self.metadata.moods.as_str().into(),
+            genre: self.metadata.genre.as_str().into(),
             title,
             artist: self.metadata.artist.to_lowercase(),
             album: self.metadata.album.to_lowercase(),
@@ -470,11 +536,25 @@ impl Track {
     }
 
     fn matches_query(&self, query: &str) -> bool {
-        self.search.title.contains(query)
-            || self.search.artist.contains(query)
-            || self.search.album.contains(query)
-            || self.search.name.contains(query)
-            || self.search.path.contains(query)
+        self.search.matches(query)
+    }
+}
+
+impl TrackSearch {
+    /// Hash of the searchable text fields, used to detect text changes without
+    /// comparing every field. Collisions only delay index reuse; correctness
+    /// still comes from matches_query.
+    fn text_key(&self) -> u64 {
+        let mut hash = 1469598103934665603_u64;
+        for value in self.fields() {
+            for byte in value.as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(1099511628211);
+            }
+            hash ^= 0xff;
+            hash = hash.wrapping_mul(1099511628211);
+        }
+        hash
     }
 }
 
@@ -482,6 +562,10 @@ impl Track {
 // with the library and remains valid when a newer metadata revision arrives.
 #[derive(Clone)]
 struct SearchRecord {
+    added_ms: Option<i64>,
+    color_rgb: Option<u32>,
+    play_count: u32,
+    last_played_ms: u64,
     id: i32,
     search: Arc<TrackSearch>,
     has_title: bool,
@@ -526,34 +610,85 @@ impl ImportCatalog {
 }
 
 pub(crate) struct SearchProjection {
+    scope_summary: OnceLock<(usize, usize, String)>,
     tracks: SearchRecordChunks,
     count: usize,
     members: Option<Arc<Vec<u64>>>,
     history_order: Option<Arc<HashMap<i32, usize>>>,
     index: Arc<OnceLock<SearchIndex>>,
-    text_revision: u64,
+    text_key: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SearchSpec {
     pub generation: u64,
     pub revision: u64,
+    pub analysis_revision: u64,
     pub scope: i32,
     pub query: String,
-    pub smart_query: String,
+    pub smart_query: rules::Filter,
+    pub filters: rules::Filter,
     pub field: i32,
     pub descending: bool,
     pub page_index: usize,
+    pub reveal_track: Option<i32>,
 }
 
 impl SearchProjection {
+    /// The immutable projection belongs to one crate revision. Filtering the table
+    /// or moving between pages must keep the whole crate's duration visible.
+    pub(crate) fn scope_summary(&self, spec: &SearchSpec) -> &(usize, usize, String) {
+        self.scope_summary.get_or_init(|| {
+            let mut milliseconds = 0_u128;
+            let mut known = 0_usize;
+            let mut total = 0_usize;
+            let mut missing = 0_usize;
+            for (index, track) in self
+                .tracks
+                .iter()
+                .flat_map(|chunk| chunk.iter())
+                .enumerate()
+            {
+                if self.in_scope(index) && spec.smart_query.matches(track) {
+                    total += 1;
+                    missing += usize::from(track.analysis_status == 2);
+                    if let Some(duration) = track.duration.filter(|ms| *ms > 0) {
+                        milliseconds += u128::from(duration);
+                        known += 1;
+                    }
+                }
+            }
+            let seconds = milliseconds / 1000;
+            let time = format!(
+                "{}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            );
+            let duration = if spec.scope <= 0 {
+                String::new()
+            } else if known == 0 && total > 0 {
+                "Playlist duration unavailable".into()
+            } else if known == total {
+                format!("Playlist duration: {time}")
+            } else {
+                format!("Known duration: {time} ({known}/{total})")
+            };
+            (total, missing, duration)
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn shares_index_with(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.index, &other.index)
     }
 
     pub(crate) fn share_index_from(&mut self, previous: &Self) {
-        if self.text_revision == previous.text_revision {
+        // The trigram index covers searchable text, which analysis results can
+        // change (BPM/key/analyzed date) without bumping search_revision. Share
+        // only when the searchable text content is unchanged; availability or
+        // ordering changes keep the text identical and allow sharing.
+        if self.count == previous.count && self.text_key == previous.text_key {
             self.index = Arc::clone(&previous.index);
         }
     }
@@ -566,9 +701,46 @@ impl SearchProjection {
     }
 
     pub(crate) fn search(&self, spec: &SearchSpec) -> Vec<i32> {
+        self.sorted_records(spec)
+            .into_iter()
+            .map(|track| track.id)
+            .collect()
+    }
+
+    pub(crate) fn playlist_entries(
+        &self,
+        spec: &SearchSpec,
+    ) -> impl ExactSizeIterator<Item = crate::playlist_export::EntryRef<'_>> {
+        self.sorted_records(spec).into_iter().map(|record| {
+            let text = &record.search;
+            crate::playlist_export::EntryRef {
+                path: text
+                    .native_path
+                    .as_deref()
+                    .unwrap_or_else(|| Path::new(&text.path)),
+                title: text
+                    .planning_title
+                    .as_deref()
+                    .unwrap_or(if record.has_title {
+                        &text.title
+                    } else {
+                        &text.name
+                    }),
+                duration_ms: record.duration,
+            }
+        })
+    }
+
+    fn sorted_records(&self, spec: &SearchSpec) -> Vec<&SearchRecord> {
         // Build the snapshot index only when the background search needs it.
         // Short queries cannot use trigrams and do not pay for construction.
-        let candidates = if spec.query.len() < 3 {
+        let literal = spec.smart_query.indexed_literal();
+        let candidate_query = if spec.query.len() >= literal.len() {
+            &spec.query
+        } else {
+            literal
+        };
+        let candidates = if candidate_query.len() < 3 {
             None
         } else {
             self.index
@@ -584,14 +756,16 @@ impl SearchProjection {
                     }
                     index
                 })
-                .candidates(&spec.query, self.count)
+                .candidates(candidate_query, self.count)
         };
         let mut matches: Vec<&SearchRecord> = match candidates {
             Some(indices) => indices
                 .into_iter()
                 .filter(|&i| self.in_scope(i))
                 .map(|i| &self.tracks[i / SEARCH_RECORD_CHUNK][i % SEARCH_RECORD_CHUNK])
-                .filter(|t| t.matches(&spec.query) && t.matches(&spec.smart_query))
+                .filter(|t| {
+                    t.matches(&spec.query) && spec.smart_query.matches(t) && spec.filters.matches(t)
+                })
                 .collect(),
             None => self
                 .tracks
@@ -600,7 +774,9 @@ impl SearchProjection {
                 .enumerate()
                 .filter(|(i, _)| self.in_scope(*i))
                 .map(|(_, track)| track)
-                .filter(|t| t.matches(&spec.query) && t.matches(&spec.smart_query))
+                .filter(|t| {
+                    t.matches(&spec.query) && spec.smart_query.matches(t) && spec.filters.matches(t)
+                })
                 .collect(),
         };
         if let Some(history_order) = self.history_order.as_ref().filter(|_| spec.field == -1) {
@@ -613,7 +789,7 @@ impl SearchProjection {
         } else {
             matches.sort_by(|a, b| a.compare(b, spec.field, spec.descending));
         }
-        matches.into_iter().map(|track| track.id).collect()
+        matches
     }
 }
 
@@ -640,6 +816,42 @@ impl SearchRecord {
             }
         }
         let order = match field {
+            21 => optional(self.added_ms, other.added_ms, descending, |a, b| a.cmp(&b)),
+            20 => optional(self.color_rgb, other.color_rgb, descending, |a, b| {
+                a.cmp(&b)
+            }),
+            18 => optional(
+                (self.play_count > 0).then_some(self.play_count),
+                (other.play_count > 0).then_some(other.play_count),
+                descending,
+                |a, b| a.cmp(&b),
+            ),
+            19 => optional(
+                (self.play_count > 0).then_some(self.last_played_ms),
+                (other.play_count > 0).then_some(other.last_played_ms),
+                descending,
+                |a, b| a.cmp(&b),
+            ),
+            13 | 15..=17 => {
+                let (a, b): (&str, &str) = match field {
+                    13 => (self.search.normalized_genre(), other.search.normalized_genre()),
+                    15 => (&self.search.moods, &other.search.moods),
+                    16 => (&self.search.year_text, &other.search.year_text),
+                    _ => (&self.search.comment_text, &other.search.comment_text),
+                };
+                optional(
+                    (!a.is_empty()).then_some(a),
+                    (!b.is_empty()).then_some(b),
+                    descending,
+                    |a, b| a.cmp(b),
+                )
+            }
+            14 => optional(
+                self.planning.rating_percent,
+                other.planning.rating_percent,
+                descending,
+                |a, b| a.cmp(&b),
+            ),
             12 => optional(self.energy, other.energy, descending, |a, b| a.cmp(&b)),
             5 => optional(self.duration, other.duration, descending, |a, b| a.cmp(&b)),
             7 => optional(self.bpm, other.bpm, descending, |a, b| a.total_cmp(&b)),
@@ -680,12 +892,7 @@ impl SearchRecord {
         })
     }
     fn matches(&self, query: &str) -> bool {
-        query.is_empty()
-            || self.search.title.contains(query)
-            || self.search.artist.contains(query)
-            || self.search.album.contains(query)
-            || self.search.name.contains(query)
-            || self.search.path.contains(query)
+        self.search.matches(query)
     }
     fn sort_key(&self, field: i32) -> (&str, Option<u64>, i32) {
         let key = match field {
@@ -753,12 +960,18 @@ impl Track {
             saved_loops: Default::default(),
             search: Arc::new(TrackSearch::default()),
         };
-        track.refresh_search();
+        track.refresh_search(None);
         track
     }
 }
 #[derive(Default)]
 pub struct Library {
+    edit_clock: cloud_tracks::EditClock,
+    cloud_edit: Option<(u64, cloud_tracks::Edit)>,
+    key_counts: [usize; 24],
+    scope_count_cache: std::cell::Cell<Option<(u64, i32, usize)>>,
+    active_rule: rules::Filter,
+    filters: rules::Filter,
     gig_book: gigs::GigBook,
     gig_dirty: gigs::GigChanges,
     prep_queue: Vec<i32>,
@@ -768,9 +981,11 @@ pub struct Library {
     search_revision: u64,
     changed_tracks: BTreeMap<usize, u64>,
     changed_crates: BTreeMap<i32, u64>,
+    sync_orders: BTreeMap<i32, (u64, Vec<i32>)>,
     changed_memberships: BTreeMap<(i32, i32), (u64, bool)>,
     changed_history: BTreeMap<i32, (u64, Option<HistoryEntry>)>,
     history: HashMap<i32, HistoryEntry>,
+    recent_plays: BTreeSet<(u64, i32)>,
     tracks: Vec<Track>,
     search_records: SearchRecordChunks,
     scope_bits: HashMap<i32, Arc<Vec<u64>>>,
@@ -787,6 +1002,7 @@ pub struct Library {
     crate_column_sort: bool,
     saved_order: Option<Arc<HashMap<i32, usize>>>,
     analysis_revision: u64,
+    search_text_revision: u64,
     descending: bool,
     crates: crate::crates::CrateCatalog,
     active_crate: i32,
@@ -803,30 +1019,65 @@ pub(crate) fn identity(path: &Path) -> PathBuf {
     }
 }
 impl Library {
+    /// Effective keys across the whole catalog, including user corrections.
+    pub(crate) fn key_distribution(&self) -> ([usize; 24], usize) {
+        (self.key_counts, self.tracks.len())
+    }
+
+    fn refresh_track_search(&mut self, index: usize) {
+        let previous_text = self.tracks[index].search.text_key();
+        let track = &mut self.tracks[index];
+        track.refresh_search(self.history.get(&track.id));
+        // refresh_search always rebuilds the text, so compare the searchable
+        // content: only real text changes may invalidate the trigram index.
+        // Availability or ordering-only refreshes keep the same text, keeping
+        // the index valid and shareable across projections.
+        if previous_text != track.search.text_key() {
+            self.search_text_revision = self
+                .search_text_revision
+                .checked_add(1)
+                .expect("Search text revision overflow");
+        }
+        #[cfg(test)]
+        self.search_index.add(index, &track.search);
+        // The worker always sees new analysis data. Reuse an already displayed
+        // page only if this record still belongs to the same scope and result.
+        let before = self.search_membership(index);
+        self.update_search_record(index);
+        self.missing_cache.set(None);
+        if matches!(self.sort_field, 7..=10 | 12) || before != self.search_membership(index) {
+            self.scope_count_cache.set(None);
+            *self.view_cache.get_mut() = None;
+        }
+    }
+
+    fn search_membership(&self, index: usize) -> (bool, bool) {
+        let row = &self.search_records[index / SEARCH_RECORD_CHUNK][index % SEARCH_RECORD_CHUNK];
+        let in_rule = self.active_rule.matches(row);
+        (in_rule, in_rule && row.matches(&self.query) && self.filters.matches(row))
+    }
+
     fn update_search_record(&mut self, index: usize) {
         let track = &self.tracks[index];
+        let history = self.history.get(&track.id);
+        let planning = planning::PlanningData::from_track(track);
         let record = SearchRecord {
+            added_ms: track.metadata.added_ms,
+            color_rgb: track.metadata.color_rgb,
+            play_count: history.map_or(0, |h| h.play_count),
+            last_played_ms: history.map_or(0, |h| h.last_played_ms),
             id: track.id,
-            planning: planning::PlanningData::from_track(track),
+            planning,
             search: Arc::clone(&track.search),
             has_title: !track.metadata.title.is_empty(),
             format: track.format.clone(),
             duration: track.metadata.duration_ms,
-            bpm: track
-                .metadata
-                .analysis
-                .as_ref()
-                .and_then(|a| (a.bpm > 0.).then_some(a.bpm)),
-            key: track.metadata.analysis.as_ref().and_then(|a| {
-                (1..=12).find_map(|n| {
-                    if a.musical_key == format!("{n}A") {
-                        Some((n, false))
-                    } else if a.musical_key == format!("{n}B") {
-                        Some((n, true))
-                    } else {
-                        None
-                    }
-                })
+            bpm: (planning.bpm > 0.).then_some(planning.bpm),
+            key: planning.key.map(|key| {
+                (
+                    key.number,
+                    key.mode == drdjpro_ui_spike::analysis::keys::KeyMode::Major,
+                )
             }),
             gain: track.metadata.analysis.as_ref().map(|a| a.gain),
             energy: track
@@ -851,6 +1102,15 @@ impl Library {
         }
         let chunk = Arc::make_mut(&mut chunks[chunk_index]);
         let offset = index % SEARCH_RECORD_CHUNK;
+        let previous = chunk.get(offset).and_then(|row| row.planning.key);
+        if previous != record.planning.key {
+            if let Some(i) = previous.and_then(|key| key.wheel_index()) {
+                self.key_counts[i] -= 1;
+            }
+            if let Some(i) = record.planning.key.and_then(|key| key.wheel_index()) {
+                self.key_counts[i] += 1;
+            }
+        }
         if offset == chunk.len() {
             chunk.push(record);
         } else {
@@ -859,6 +1119,9 @@ impl Library {
     }
     fn mark_search_track(&mut self, index: usize) {
         self.update_search_record(index);
+        self.bump_search_revision();
+    }
+    fn bump_search_revision(&mut self) {
         self.search_revision = self
             .search_revision
             .checked_add(1)
@@ -877,6 +1140,12 @@ impl Library {
         self.changed_tracks.insert(index, self.revision);
     }
     fn mark_crate(&mut self, id: i32) {
+        self.mark_crate_row(id);
+        self.edit_clock.record(CloudDocument::Playlist(id), self.revision);
+    }
+
+    // The local folder hierarchy is not part of a cloud playlist.
+    fn mark_crate_row(&mut self, id: i32) {
         self.missing_cache.set(None);
         self.revision = self
             .revision
@@ -901,6 +1170,10 @@ impl Library {
             .search_revision
             .checked_add(1)
             .expect("Search revision overflow");
+        let mut tracks = tracks.into_iter().peekable();
+        if tracks.peek().is_some() {
+            self.edit_clock.record(CloudDocument::Playlist(crate_id), self.revision);
+        }
         for track_id in tracks {
             let index = self.id_indices[&track_id];
             let words = Arc::make_mut(self.scope_bits.entry(crate_id).or_default());
@@ -922,8 +1195,16 @@ impl Library {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// Monotonic counter that advances only when a track's stored analysis
+    /// (including its detected beats) changes. Beat-grid edits, metadata edits
+    /// and crate operations bump [`Self::revision`] but leave this untouched, so
+    /// consumers that render source-derived beat markers can rebuild exactly
+    /// when the analysis changed instead of on every library mutation.
+    pub fn analysis_revision(&self) -> u64 {
+        self.analysis_revision
+    }
     pub fn has_changes(&self) -> bool {
-        self.gig_dirty.has_changes()
+        self.cloud_edit.is_some() || self.gig_dirty.has_changes()
             || self.changed_prep.is_some()
             || !self.changed_tracks.is_empty()
             || !self.changed_crates.is_empty()
@@ -931,6 +1212,10 @@ impl Library {
             || !self.changed_history.is_empty()
     }
     pub fn acknowledge(&mut self, revision: u64) {
+        self.edit_clock.acknowledge(revision);
+        if self.cloud_edit.as_ref().is_some_and(|(v, _)| *v <= revision) {
+            self.cloud_edit = None;
+        }
         self.gig_dirty.acknowledge(revision);
         if self.changed_prep.is_some_and(|changed| changed <= revision) {
             self.changed_prep = None;
@@ -939,11 +1224,14 @@ impl Library {
         self.changed_memberships
             .retain(|_, (changed, _)| *changed > revision);
         self.changed_crates.retain(|_, changed| *changed > revision);
+        self.sync_orders.retain(|_, (changed, _)| *changed > revision);
         self.changed_history
             .retain(|_, (changed, _)| *changed > revision);
     }
     pub fn changes(&self) -> CatalogDelta {
         CatalogDelta {
+            edit_times: self.edit_clock.snapshot(),
+            cloud_edit: self.cloud_edit.as_ref().map(|(_, edit)| edit.clone()),
             gigs: self.gig_dirty.delta(&self.gig_book),
             prep_queue: self.changed_prep.map(|_| self.prep_queue.clone()),
             revision: self.revision,
@@ -954,6 +1242,11 @@ impl Library {
                 .collect(),
             crates: (!self.changed_crates.is_empty()).then(|| CrateDelta {
                 last_id: self.crates.last_id,
+                orders: self
+                    .sync_orders
+                    .iter()
+                    .map(|(&id, (_, order))| (id, order.clone()))
+                    .collect(),
                 entries: self
                     .changed_crates
                     .keys()
@@ -982,16 +1275,12 @@ impl Library {
     }
 
     fn mark_history(&mut self, id: i32, entry: Option<HistoryEntry>) {
-        self.missing_cache.set(None);
-        *self.view_cache.get_mut() = None;
+        self.refresh_track_search(self.id_indices[&id]);
+        self.bump_search_revision();
         self.revision = self
             .revision
             .checked_add(1)
             .expect("Library revision overflow");
-        self.search_revision = self
-            .search_revision
-            .checked_add(1)
-            .expect("Search revision overflow");
         self.changed_history.insert(id, (self.revision, entry));
     }
 
@@ -1007,29 +1296,35 @@ impl Library {
         if !self.id_indices.contains_key(&track_id) {
             return Ok(false);
         }
+        let previous = self.history.get(&track_id);
+        if let Some(old) = previous {
+            self.recent_plays.remove(&(old.last_played_ms, track_id));
+        }
+        let latest = previous.filter(|old| old.last_played_ms > played_at_ms);
         let entry = HistoryEntry {
             track_id,
-            last_played_ms: played_at_ms,
-            play_count: self
-                .history
-                .get(&track_id)
-                .map_or(1, |previous| previous.play_count.saturating_add(1)),
-            last_deck: deck,
+            last_played_ms: latest.map_or(played_at_ms, |old| old.last_played_ms),
+            play_count: previous.map_or(1, |old| old.play_count.saturating_add(1)),
+            last_deck: latest.map_or(deck, |old| old.last_deck),
         };
+        Self::index_recent_play(&mut self.recent_plays, &entry);
         self.history.insert(track_id, entry.clone());
         self.mark_history(track_id, Some(entry));
         self.fulfill_gig(track_id, played_at_ms);
-        if self.history.len() > MAX_HISTORY {
-            let oldest = self
-                .history
-                .values()
-                .min_by_key(|entry| (entry.last_played_ms, entry.track_id))
-                .map(|entry| entry.track_id)
-                .expect("non-empty history");
-            self.history.remove(&oldest);
-            self.mark_history(oldest, None);
-        }
         Ok(true)
+    }
+
+    fn index_recent_play(recent: &mut BTreeSet<(u64, i32)>, entry: &HistoryEntry) {
+        recent.insert((entry.last_played_ms, entry.track_id));
+        if recent.len() > MAX_HISTORY {
+            recent.pop_first();
+        }
+    }
+
+    fn in_recent_history(&self, id: i32) -> bool {
+        self.history
+            .get(&id)
+            .is_some_and(|entry| self.recent_plays.contains(&(entry.last_played_ms, id)))
     }
 
     pub fn record_play_for_path(
@@ -1061,7 +1356,17 @@ impl Library {
             .get(&identity(path))
             .ok_or("Track is not in the library")?;
         let index = *index;
+        let old = self.tracks[index]
+            .saved_loops
+            .slots()
+            .get(slot)
+            .and_then(Option::as_ref);
+        let name_changed = old.map(|v| v.name()) != value.as_ref().map(|v| v.name());
         self.tracks[index].saved_loops.set(slot, value)?;
+        if name_changed {
+            self.refresh_track_search(index);
+            self.bump_search_revision();
+        }
         self.mark_track(index);
         Ok(())
     }
@@ -1215,9 +1520,24 @@ impl Library {
             .get(&identity(path))
             .ok_or("Track is not in the library")?;
         let index = *index;
+        let old = self.tracks[index]
+            .hot_cues
+            .slots()
+            .get(slot)
+            .and_then(Option::as_ref);
+        let name_changed = old.map(|v| v.name()) != cue.as_ref().map(|v| v.name());
+        let changed = old != cue.as_ref();
         self.tracks[index].hot_cues.set(slot, cue)?;
-        self.update_planning_record(index);
+        if name_changed {
+            self.refresh_track_search(index);
+            self.bump_search_revision();
+        } else {
+            self.update_planning_record(index);
+        }
         self.mark_track(index);
+        if changed {
+            self.edit_clock.record(CloudDocument::Cues(self.tracks[index].id), self.revision);
+        }
         Ok(())
     }
 
@@ -1243,9 +1563,23 @@ impl Library {
         {
             return Err("Beatgrid is locked; unlock it in Prepare".into());
         }
+        let changed = self.tracks[index].grid != grid;
+        let bpm_changed = self.tracks[index].grid.map(|g| g.bpm()) != grid.map(|g| g.bpm());
         self.tracks[index].grid = grid;
-        self.update_planning_record(index);
+        if bpm_changed {
+            self.refresh_track_search(index);
+            self.bump_search_revision();
+        } else {
+            self.update_planning_record(index);
+        }
         self.mark_track(index);
+        let id = self.tracks[index].id;
+        if changed {
+            self.edit_clock.record(CloudDocument::Grid(id), self.revision);
+        }
+        if bpm_changed {
+            self.edit_clock.record(CloudDocument::Library(id), self.revision);
+        }
         Ok(())
     }
     /// Reflect an explicitly saved change of the grid lock in the catalog.
@@ -1270,6 +1604,11 @@ impl Library {
         self.active_crate
     }
     /// A saved setlist orders the normal search projection, including filtered pages.
+    pub(crate) fn use_playlist_order(&mut self) {
+        self.crate_column_sort = false;
+        *self.view_cache.get_mut() = None;
+    }
+
     pub(crate) fn set_saved_order(&mut self, id: i32, order: Option<&[i32]>) -> bool {
         if id <= 0 || self.active_crate != id {
             return false;
@@ -1359,6 +1698,13 @@ impl Library {
             return Err("Crate no longer exists".into());
         }
         if self.active_crate != id {
+            self.active_rule = rules::Filter::saved(
+                self.crates
+                    .entries
+                    .iter()
+                    .find(|c| c.id == id)
+                    .and_then(|c| c.smart_query.as_deref()),
+            )?;
             self.active_crate = id;
             self.saved_order = None;
             self.crate_column_sort = false;
@@ -1372,6 +1718,75 @@ impl Library {
         let id = self.crates.create(name)?;
         self.mark_crate(id);
         Ok(id)
+    }
+
+    /// Direct SQLite reorder commands do not produce a catalog delta, but must
+    /// invalidate any cloud snapshot prepared before the order was committed.
+    pub(crate) fn playlist_order_committed(&mut self) {
+        self.revision = self.revision.checked_add(1).expect("Library revision overflow");
+    }
+
+    /// Apply a resolved playlist as one catalog change, preserving its local
+    /// identity and hierarchy. Persist order and membership in the same delta.
+    pub(crate) fn apply_synced_crate(
+        &mut self,
+        target: Option<i32>,
+        name: &str,
+        query: Option<&str>,
+        ids: Vec<i32>,
+    ) -> Result<(), String> {
+        let members: HashSet<_> = ids.iter().copied().collect();
+        if members.len() != ids.len()
+            || (query.is_some() && !members.is_empty())
+            || members.iter().any(|id| !self.id_indices.contains_key(id))
+        {
+            return Err("Missing or repeated playlist tracks. Sync again.".into());
+        }
+        let others: usize = self
+            .crates
+            .entries
+            .iter()
+            .filter(|entry| Some(entry.id) != target)
+            .map(|entry| entry.tracks.len())
+            .sum();
+        if others + members.len() > crate::crates::MAX_MEMBERSHIPS {
+            return Err("Crate membership limit exceeded".into());
+        }
+        let (id, index, old) = if let Some(id) = target {
+            let index = self
+                .crates
+                .entries
+                .iter()
+                .position(|entry| entry.id == id)
+                .ok_or("The local playlist no longer exists")?;
+            // A manual playlist may be replaced by a smart rule. The editor
+            // accepts that conversion only after all manual members are gone.
+            let old = std::mem::take(&mut self.crates.entries[index].tracks);
+            if let Err(error) = self.edit_crate(id, name, query) {
+                self.crates.entries[index].tracks = old;
+                return Err(error);
+            }
+            (id, index, old)
+        } else {
+            let index = self.crates.entries.len();
+            let id = match query {
+                Some(rule) => self.create_smart_crate(name, rule)?,
+                None => self.create_crate(name)?,
+            };
+            (id, index, HashSet::new())
+        };
+        if old != members {
+            self.mark_memberships(id, old.difference(&members).copied(), false);
+            self.mark_memberships(id, members.difference(&old).copied(), true);
+        }
+        self.crates.entries[index].tracks = members;
+        if self.active_crate == id {
+            self.use_playlist_order();
+            self.set_saved_order(id, query.is_none().then_some(ids.as_slice()));
+            self.set_query(self.query.clone());
+        }
+        self.sync_orders.insert(id, (self.revision, ids));
+        Ok(())
     }
     pub fn create_crate_under(
         &mut self,
@@ -1387,9 +1802,28 @@ impl Library {
         self.mark_crate(id);
         Ok(id)
     }
-    pub fn rename_crate(&mut self, id: i32, name: &str) -> Result<(), String> {
-        self.crates.rename(id, name)?;
+    pub fn move_crate(&mut self, id: i32, parent: Option<i32>) -> Result<(), String> {
+        self.crates.move_under(id, parent)?;
+        self.mark_crate_row(id);
+        Ok(())
+    }
+
+    fn crate_name_changes(&self, id: i32, name: &str) -> bool {
+        self.crates.entries.iter().find(|entry| entry.id == id)
+            .is_some_and(|entry| crate::crates::name_key(&entry.name) != crate::crates::name_key(name))
+    }
+
+    fn mark_crate_edit(&mut self, id: i32, renamed: bool) {
         self.mark_crate(id);
+        if renamed {
+            self.edit_clock.record(CloudDocument::PlaylistName(id), self.revision);
+        }
+    }
+
+    pub fn rename_crate(&mut self, id: i32, name: &str) -> Result<(), String> {
+        let renamed = self.crate_name_changes(id, name);
+        self.crates.rename(id, name)?;
+        self.mark_crate_edit(id, renamed);
         Ok(())
     }
     pub fn edit_crate(
@@ -1398,8 +1832,19 @@ impl Library {
         name: &str,
         smart_query: Option<&str>,
     ) -> Result<(), String> {
+        let renamed = self.crate_name_changes(id, name);
         self.crates.edit(id, name, smart_query)?;
-        self.mark_crate(id);
+        if self.active_crate == id {
+            let next = rules::Filter::saved(self.active_smart_query())?;
+            if self.active_rule != next {
+                self.active_rule = next;
+                self.search_revision = self
+                    .search_revision
+                    .checked_add(1)
+                    .expect("Search revision overflow");
+            }
+        }
+        self.mark_crate_edit(id, renamed);
         Ok(())
     }
     pub fn delete_crate(&mut self, id: i32) -> Result<(), String> {
@@ -1418,8 +1863,9 @@ impl Library {
             .map(|entry| entry.id)
             .collect();
         self.crates.delete(id)?;
+        self.sync_orders.remove(&id);
         for child_id in children {
-            self.mark_crate(child_id);
+            self.mark_crate_row(child_id);
         }
         self.scope_bits.remove(&id);
         self.changed_memberships
@@ -1468,6 +1914,44 @@ impl Library {
         self.set_query(self.query.clone());
         Ok(removed)
     }
+
+    pub(crate) fn edit_crate_memberships(
+        &mut self,
+        crate_id: i32,
+        ids: &HashSet<i32>,
+        add: bool,
+    ) -> Result<usize, String> {
+        if ids.iter().any(|id| !self.id_indices.contains_key(id)) {
+            return Err("A marked track left the library.".into());
+        }
+        let entry = self
+            .crates
+            .entries
+            .iter_mut()
+            .find(|c| c.id == crate_id)
+            .ok_or("Crate no longer exists")?;
+        if entry.smart_query.is_some() {
+            return Err("Smart crates use a saved query, not manual memberships".into());
+        }
+        let changed: Vec<_> = if add {
+            let added = ids.difference(&entry.tracks).copied().collect();
+            self.crates.add_many(crate_id, ids)?;
+            added
+        } else {
+            ids.iter()
+                .copied()
+                .filter(|id| entry.tracks.remove(id))
+                .collect()
+        };
+        let count = changed.len();
+        if count > 0 {
+            self.mark_memberships(crate_id, changed, add);
+            if !add {
+                self.set_query(self.query.clone());
+            }
+        }
+        Ok(count)
+    }
     /// Update user-owned musical labels without changing the source or analysis.
     pub fn set_music_labels(
         &mut self,
@@ -1481,20 +1965,93 @@ impl Library {
         if self.tracks[index].metadata.music_labels == labels {
             return Ok(false);
         }
+        let key_changed = self.tracks[index].metadata.music_labels.key() != labels.key();
         let energy_changed = self.tracks[index].metadata.music_labels.energy() != labels.energy();
         self.tracks[index].metadata.music_labels = labels;
+        self.refresh_track_search(index);
         if energy_changed {
-            self.update_search_record(index);
             self.analysis_revision += 1;
-            if self.sort_field == 12 {
-                *self.view_cache.get_mut() = None;
-            }
-        } else {
-            self.update_planning_record(index);
         }
-        self.mark_track_dirty(index);
+        // A confirmed key can change a filter, smart membership or sort order
+        // even when neither the analysis nor the energy changed.
+        self.bump_search_revision();
+        self.mark_track(index);
+        if key_changed {
+            self.edit_clock.record(CloudDocument::Library(id), self.revision);
+        }
         Ok(true)
     }
+    /// Apply a committed field edit without overwriting a concurrent analysis, cue or tag refresh.
+    pub(crate) fn apply_prepare_tags(
+        &mut self,
+        id: i32,
+        path: &Path,
+        expected: &crate::track_metadata::EditableTags,
+        edited: &crate::track_metadata::EditableTags,
+    ) -> Result<(), String> {
+        let index = *self.id_indices.get(&id).ok_or("Track no longer exists")?;
+        let track = &mut self.tracks[index];
+        if track.path != path {
+            return Err("Track changed. Reopen its metadata editor.".into());
+        }
+        let mask = edited.changed_fields(expected)?;
+        if mask == 0 {
+            return Ok(());
+        }
+        track
+            .metadata
+            .apply_fields(edited.values(), (mask & 127) as u8);
+        if mask & 256 != 0 {
+            track.metadata.rating_percent = edited.rating_percent;
+            track.metadata.rating_manual = true;
+        }
+        if mask & 128 != 0 {
+            track.metadata.color_rgb = edited.color_rgb;
+        }
+        self.refresh_track_search(index);
+        self.bump_search_revision();
+        self.mark_track(index);
+        Ok(())
+    }
+
+    /// Fill values omitted by older iTunes imports while retaining ownership of DJ-edited fields.
+    pub(crate) fn fill_imported_playlist_details(
+        &mut self,
+        path: &Path,
+        genre: &str,
+        rating: Option<u8>,
+    ) -> bool {
+        let Some(&index) = self.keys.get(&identity(path)) else {
+            return false;
+        };
+        let metadata = &mut self.tracks[index].metadata;
+        if !metadata.prefer_imported_tags {
+            return false;
+        }
+        let genre = if metadata.manual_fields & 8 == 0 && metadata.genre.is_empty() {
+            crate::track_metadata::text(genre)
+        } else {
+            String::new()
+        };
+        let fill_rating = !metadata.rating_manual
+            && metadata.rating_percent.is_none()
+            && rating.is_some_and(|r| r <= 100);
+        if genre.is_empty() && !fill_rating {
+            return false;
+        }
+        let genre_changed = !genre.is_empty();
+        if genre_changed {
+            metadata.genre = genre;
+        }
+        if fill_rating {
+            metadata.rating_percent = rating;
+        }
+        self.refresh_track_search(index);
+        self.bump_search_revision();
+        self.mark_track(index);
+        true
+    }
+
     pub fn set_metadata(
         &mut self,
         path: &Path,
@@ -1508,12 +2065,16 @@ impl Library {
                 metadata.analysis = self.tracks[index].metadata.analysis.clone();
             }
             if self.tracks[index].metadata != metadata {
+                let old = &self.tracks[index].metadata;
+                let tags_changed = old.title != metadata.title || old.artist != metadata.artist
+                    || old.album != metadata.album || old.duration_ms != metadata.duration_ms;
                 self.tracks[index].metadata = metadata;
-                self.tracks[index].refresh_search();
-                self.mark_search_track(index);
-                #[cfg(test)]
-                self.search_index.add(index, &self.tracks[index].search);
+                self.refresh_track_search(index);
+                self.bump_search_revision();
                 self.mark_track(index);
+                if tags_changed {
+                    self.edit_clock.record(CloudDocument::Library(self.tracks[index].id), self.revision);
+                }
             }
         }
     }
@@ -1533,16 +2094,29 @@ impl Library {
         {
             return Err("Analysis track location changed or result is invalid".into());
         }
-        if self.tracks[index].metadata.analysis.as_ref() == Some(&analysis) {
+        if self.tracks[index].metadata.analysis.as_ref() == Some(&analysis)
+            && self.tracks[index].metadata.remote_beats.is_none()
+        {
             return Ok(false);
         }
+        let track = &self.tracks[index];
+        let old = track.metadata.analysis.as_ref();
+        let beats_changed = track.metadata.remote_beats.is_some()
+            || old.and_then(|a| a.detected_beats.as_ref()) != analysis.detected_beats.as_ref();
+        let tags_changed = old.is_none_or(|a| a.is_corrupt != analysis.is_corrupt
+            || a.musical_key != analysis.musical_key
+            || (track.grid.is_none() && a.bpm != analysis.bpm));
+        self.tracks[index].metadata.remote_beats = None;
         self.tracks[index].metadata.analysis = Some(analysis);
-        self.update_search_record(index);
+        self.refresh_track_search(index);
         self.analysis_revision += 1;
-        if matches!(self.sort_field, 7..=10 | 12) {
-            *self.view_cache.get_mut() = None;
-        }
         self.mark_track_dirty(index);
+        if beats_changed {
+            self.edit_clock.record(CloudDocument::Grid(track_id), self.revision);
+        }
+        if tags_changed {
+            self.edit_clock.record(CloudDocument::Library(track_id), self.revision);
+        }
         Ok(true)
     }
     pub fn relocate_track(
@@ -1572,6 +2146,11 @@ impl Library {
         }
         let track = &self.tracks[index];
         metadata.music_labels = track.metadata.music_labels;
+        metadata.added_ms = track.metadata.added_ms;
+        metadata.remote.clone_from(&track.metadata.remote);
+        metadata.remote_beats.clone_from(&track.metadata.remote_beats);
+        metadata.retain_manual_fields(&track.metadata);
+        metadata.rating_percent = track.metadata.rating_percent;
         if track.path == path && track.available && track.metadata == metadata {
             return Ok(false);
         }
@@ -1592,18 +2171,26 @@ impl Library {
         track.path = path;
         track.available = true;
         track.metadata = metadata;
-        track.refresh_search();
-        self.mark_search_track(index);
-        #[cfg(test)]
-        self.search_index.add(index, &self.tracks[index].search);
+        self.refresh_track_search(index);
+        self.bump_search_revision();
         self.mark_track(index);
+        self.edit_clock.record(CloudDocument::Library(track_id), self.revision);
         Ok(true)
     }
     /// Called by the storage worker: availability checks never run in the UI tick.
     pub fn restore(catalog: Catalog) -> Result<Self, String> {
         catalog.validate()?;
-        let history = catalog.history;
+        let mut recent_plays = BTreeSet::new();
+        for entry in &catalog.history {
+            Self::index_recent_play(&mut recent_plays, entry);
+        }
         let mut library = Self {
+            recent_plays,
+            history: catalog
+                .history
+                .into_iter()
+                .map(|entry| (entry.track_id, entry))
+                .collect(),
             gig_book: catalog.gigs,
             prep_members: catalog.prep_queue.iter().copied().collect(),
             prep_queue: catalog.prep_queue,
@@ -1628,10 +2215,10 @@ impl Library {
             let mut track = Track::new(saved.id, saved.path, available);
             let changed = enriched && metadata.scanned;
             track.metadata = metadata;
-            track.refresh_search();
             track.grid = saved.grid;
             track.hot_cues = saved.hot_cues;
             track.saved_loops = saved.saved_loops;
+            track.refresh_search(library.history.get(&track.id));
             library.id_indices.insert(track.id, library.tracks.len());
             library.tracks.push(track);
             #[cfg(test)]
@@ -1657,9 +2244,6 @@ impl Library {
                 words[word] |= 1_u64 << (index % 64);
             }
             library.scope_bits.insert(entry.id, Arc::new(words));
-        }
-        for entry in history {
-            library.history.insert(entry.track_id, entry);
         }
         Ok(library)
     }
@@ -1695,16 +2279,22 @@ impl Library {
             .map(|c| &c.tracks)
     }
     pub fn scope_len(&self) -> usize {
+        if let Some((revision, scope, count)) = self.scope_count_cache.get() {
+            if self.revision == revision && self.active_crate == scope {
+                return count;
+            }
+        }
         if self.active_crate == PREP_SCOPE {
             self.prep_queue.len()
         } else if self.active_crate == HISTORY_SCOPE {
-            self.history.len()
+            self.recent_plays.len()
         } else if self.active_crate == 0 {
             self.len()
-        } else if let Some(query) = self.active_smart_query() {
-            self.tracks
+        } else if self.active_rule != rules::Filter::All {
+            self.search_records
                 .iter()
-                .filter(|track| track.matches_query(query))
+                .flat_map(|chunk| chunk.iter())
+                .filter(|record| self.active_rule.matches(record))
                 .count()
         } else {
             self.scope_members().map_or(0, HashSet::len)
@@ -1714,11 +2304,11 @@ impl Library {
         if self.active_crate == PREP_SCOPE {
             self.prep_members.contains(&track.id)
         } else if self.active_crate == HISTORY_SCOPE {
-            self.history.contains_key(&track.id)
+            self.in_recent_history(track.id)
         } else if self.active_crate == 0 {
             true
-        } else if let Some(query) = self.active_smart_query() {
-            track.matches_query(query)
+        } else if self.active_rule != rules::Filter::All {
+            self.active_rule.matches(self.record_for(track))
         } else {
             self.scope_members()
                 .is_some_and(|members| members.contains(&track.id))
@@ -1727,15 +2317,15 @@ impl Library {
     /// Paths must already be inspected/canonicalized by the worker.
     pub fn insert(&mut self, paths: impl IntoIterator<Item = PathBuf>) -> usize {
         let before = self.tracks.len();
+        let added_ms = chrono::Utc::now().timestamp_millis();
         for path in paths {
             if let Some(&index) = self.keys.get(&identity(&path)) {
                 if !self.tracks[index].available {
                     self.tracks[index].available = true;
                     self.update_search_record(index);
                     self.analysis_revision += 1;
-                    if matches!(self.sort_field, 7..=10 | 12) {
-                        *self.view_cache.get_mut() = None;
-                    }
+                    self.scope_count_cache.set(None);
+                    *self.view_cache.get_mut() = None;
                 }
                 self.missing_cache.set(None);
                 continue;
@@ -1749,12 +2339,16 @@ impl Library {
             self.last_id = id;
             self.keys.insert(identity(&path), self.tracks.len());
             self.id_indices.insert(id, self.tracks.len());
-            self.tracks.push(Track::new(id, path, true));
+            let mut track = Track::new(id, path, true);
+            track.metadata.added_ms = Some(added_ms);
+            track.refresh_search(None);
+            self.tracks.push(track);
             let index = self.tracks.len() - 1;
             self.mark_search_track(index);
             #[cfg(test)]
             self.search_index.add(index, &self.tracks[index].search);
             self.mark_track(index);
+            self.edit_clock.record(CloudDocument::Library(id), self.revision);
         }
         self.tracks.len() - before
     }
@@ -1856,11 +2450,23 @@ impl Library {
             self.selected = None;
         }
     }
+    pub(crate) fn table_sort(&self) -> (i32, bool) {
+        (self.sort_field, self.descending)
+    }
+
+    pub(crate) fn restore_table_sort(&mut self, sort: (i32, bool)) {
+        (self.sort_field, self.descending) = sort;
+        // History and ordered crates open in their own sequence.
+        self.sort_requested = false;
+        self.crate_column_sort = false;
+        *self.view_cache.get_mut() = None;
+    }
+
     pub fn sort(&mut self, field: i32) {
         self.sort_requested = true;
         self.crate_column_sort = self.active_crate > 0;
         *self.view_cache.get_mut() = None;
-        let field = if field == 12 {
+        let field = if (12..crate::table_columns::COLUMN_COUNT as i32).contains(&field) {
             field
         } else {
             field.clamp(0, 10)
@@ -1873,11 +2479,10 @@ impl Library {
         }
     }
     pub(crate) fn search_spec(&self, generation: u64) -> SearchSpec {
-        let smart_query = self
-            .active_smart_query()
-            .map_or_else(String::new, str::to_owned);
         SearchSpec {
             generation,
+            // Ordering and snapshot freshness are independent under title sort.
+            analysis_revision: self.analysis_revision,
             revision: self.search_revision
                 + if matches!(self.sort_field, 7..=10 | 12) {
                     self.analysis_revision
@@ -1886,7 +2491,8 @@ impl Library {
                 },
             scope: self.active_crate,
             query: self.query.clone(),
-            smart_query,
+            smart_query: self.active_rule.clone(),
+            filters: self.filters.clone(),
             field: if self.active_crate == PREP_SCOPE
                 || (self.saved_order.is_some() && !self.crate_column_sort)
                 || (self.active_crate == HISTORY_SCOPE && !self.sort_requested)
@@ -1897,6 +2503,7 @@ impl Library {
             },
             descending: self.descending,
             page_index: 0,
+            reveal_track: None,
         }
     }
 
@@ -1922,8 +2529,12 @@ impl Library {
             (Some(Arc::new(words)), Some(Arc::new(order)))
         } else if self.active_crate == HISTORY_SCOPE {
             let mut words = Vec::new();
-            let mut order = HashMap::with_capacity(self.history.len());
-            let mut history: Vec<_> = self.history.values().collect();
+            let mut order = HashMap::with_capacity(self.recent_plays.len());
+            let mut history: Vec<_> = self
+                .recent_plays
+                .iter()
+                .map(|(_, id)| &self.history[id])
+                .collect();
             history.sort_by_key(|entry| (std::cmp::Reverse(entry.last_played_ms), entry.track_id));
             for (rank, entry) in history.into_iter().enumerate() {
                 order.insert(entry.track_id, rank);
@@ -1948,7 +2559,8 @@ impl Library {
             )
         };
         SearchProjection {
-            text_revision: self.search_revision,
+            scope_summary: OnceLock::new(),
+            text_key: self.search_text_revision,
             tracks: Arc::clone(&self.search_records),
             count: self.tracks.len(),
             members,
@@ -1959,6 +2571,16 @@ impl Library {
 
     pub(crate) fn install_search_result(&mut self, ids: &[i32]) {
         *self.view_cache.get_mut() = Some(ids.iter().map(|id| self.id_indices[id]).collect());
+    }
+
+    pub(crate) fn install_scope_counts(&self, total: usize, missing: usize) {
+        self.scope_count_cache
+            .set(Some((self.revision, self.active_crate, total)));
+        self.missing_cache.set(Some(missing));
+    }
+
+    pub(crate) fn track_history(&self, id: i32) -> Option<&HistoryEntry> {
+        self.history.get(&id)
     }
 
     pub fn track_by_id(&self, id: i32) -> Option<&Track> {
@@ -2047,12 +2669,34 @@ impl Library {
     fn matches_visible(&self, track: &Track, members: Option<&HashSet<i32>>) -> bool {
         (self.active_crate == 0
             || (self.active_crate == PREP_SCOPE && self.prep_members.contains(&track.id))
-            || (self.active_crate == HISTORY_SCOPE && self.history.contains_key(&track.id))
-            || self
-                .active_smart_query()
-                .is_some_and(|query| track.matches_query(query))
+            || (self.active_crate == HISTORY_SCOPE && self.in_recent_history(track.id))
+            || (self.active_rule != rules::Filter::All
+                && self.active_rule.matches(self.record_for(track)))
             || members.is_some_and(|set| set.contains(&track.id)))
             && (self.query.is_empty() || track.matches_query(&self.query))
+            && (self.filters == rules::Filter::All || self.filters.matches(self.record_for(track)))
+    }
+
+    fn record_for(&self, track: &Track) -> &SearchRecord {
+        let i = self.id_indices[&track.id];
+        &self.search_records[i / SEARCH_RECORD_CHUNK][i % SEARCH_RECORD_CHUNK]
+    }
+
+    pub(crate) fn filter_expression(&self) -> &str {
+        self.filters.expression()
+    }
+
+    pub(crate) fn set_filters(&mut self, value: &str) -> Result<(), String> {
+        self.filters = if value.trim().is_empty() {
+            rules::Filter::All
+        } else {
+            rules::Filter::parse(value, false)?
+        };
+        *self.view_cache.get_mut() = None;
+        if self.selected.is_some_and(|id| !self.is_visible_id(id)) {
+            self.selected = None;
+        }
+        Ok(())
     }
 
     fn active_smart_query(&self) -> Option<&str> {
@@ -2276,6 +2920,73 @@ mod tests {
     }
 
     #[test]
+    fn spec13_combined_filters_and_live_smart_rules() {
+        use crate::track_metadata::{MusicLabels, TrackMetadata};
+        let mut library = Library::default();
+        let paths = [PathBuf::from("a.wav"), PathBuf::from("b.wav")];
+        library.insert(paths.clone());
+        let tags = |rating| TrackMetadata {
+            genre: "House".into(),
+            year: "2020".into(),
+            rating_percent: Some(rating),
+            prefer_imported_tags: true,
+            ..Default::default()
+        };
+        library.set_metadata(&paths[0], tags(80));
+        library.set_music_labels(1, MusicLabels::parse("8A", "").unwrap()).unwrap();
+        let grid = crate::beatgrid::BeatGrid::new(120., std::time::Duration::ZERO).unwrap();
+        library.set_grid(&paths[0], Some(grid)).unwrap();
+        let results = |lib: &Library| lib.search_projection().search(&lib.search_spec(1));
+        library
+            .set_filters("bpm between 120..130 and genre = house and year = 2020 and rating = 4 and key = 8A")
+            .unwrap();
+        assert_eq!(results(&library), vec![1]);
+        library.set_filters("").unwrap();
+        assert_eq!(results(&library).len(), 2);
+
+        let rule = format!("{}genre = house and year = 2021 or rating = 4", crate::library::rules::PREFIX);
+        let id = library.create_smart_crate("Test", &rule).unwrap();
+        library.select_crate(id).unwrap();
+        assert_eq!(results(&library), vec![1]);
+        library.set_metadata(&paths[0], tags(60));
+        assert!(results(&library).is_empty());
+    }
+
+    #[test]
+    fn spec13_date_added_survives_refresh_and_sorts_unknowns_last() {
+        use chrono::{Local, TimeZone};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.mp3", "b.mp3", "c.mp3"].map(|name| dir.path().join(name));
+        for path in &paths {
+            std::fs::write(path, []).unwrap();
+        }
+        let mut library = Library::default();
+        library.insert(paths.clone());
+        let mut catalog = library.catalog();
+        assert!(catalog.tracks.iter().all(|t| t.metadata.added_ms.is_some()));
+        let later = Local.with_ymd_and_hms(2024, 3, 15, 0, 30, 0).unwrap();
+        let earlier = Local.with_ymd_and_hms(2019, 1, 2, 23, 30, 0).unwrap();
+        catalog.tracks[0].metadata.added_ms = Some(later.timestamp_millis());
+        catalog.tracks[1].metadata.added_ms = Some(earlier.timestamp_millis());
+        catalog.tracks[2].metadata.added_ms = None;
+        let mut library = Library::restore(catalog).unwrap();
+        library.set_metadata(&paths[0], Default::default());
+        assert_eq!(
+            library.track_by_id(1).unwrap().metadata.added_ms,
+            Some(later.timestamp_millis())
+        );
+        let results = |lib: &Library| lib.search_projection().search(&lib.search_spec(1));
+        library.sort(21);
+        assert_eq!(results(&library), vec![2, 1, 3]);
+        library.sort(21);
+        assert_eq!(results(&library), vec![1, 2, 3]);
+        library.set_query("2019-01-02".into());
+        assert_eq!(results(&library), vec![2]);
+        library.set_query("2024-03-15".into());
+        assert_eq!(results(&library), vec![1]);
+    }
+
+    #[test]
     fn all_table_columns_sort_numeric_values_unknowns_and_analysis_snapshots() {
         let dir = tempfile::tempdir().unwrap();
         let paths = [
@@ -2311,6 +3022,13 @@ mod tests {
                         beat_anchor_ms: None,
                         analyzed_ms: None,
                         estimated_energy: Some(6),
+                        key_confidence_percent: None,
+                        pitch_class_profile: None,
+                        energy_percent: None,
+                        analyzed_at: None,
+                        bpm_confidence_percent: None,
+                        detected_beats: None,
+                        detected_meter: None,
                         phrase_boundaries_ms: vec![],
                         file_path: path.to_string_lossy().into_owned(),
                         bpm: if index == 0 { 100. } else { 90. },
@@ -2325,7 +3043,7 @@ mod tests {
         library
             .set_music_labels(
                 2,
-                crate::track_metadata::MusicLabels::parse("", "10").unwrap(),
+                crate::track_metadata::MusicLabels::parse("12A", "10").unwrap(),
             )
             .unwrap();
         for (field, ascending, descending) in [
@@ -2336,8 +3054,10 @@ mod tests {
             (4, vec![2, 1, 3], vec![3, 1, 2]),
             (5, vec![2, 1, 3], vec![1, 2, 3]),
             (6, vec![1, 2, 3], vec![3, 2, 1]),
-            (7, vec![2, 1, 3], vec![1, 2, 3]),
-            (8, vec![2, 1, 3], vec![1, 2, 3]),
+            // BPM/Key/Gain now compare via Option so unknown values sink to
+            // the bottom in both directions (None last, tie-break by id).
+            (7, vec![1, 2, 3], vec![1, 3, 2]),
+            (8, vec![1, 2, 3], vec![2, 1, 3]),
             (9, vec![2, 1, 3], vec![1, 2, 3]),
             (10, vec![1, 2, 3], vec![3, 2, 1]),
             (12, vec![1, 2, 3], vec![2, 1, 3]),
@@ -2365,7 +3085,7 @@ mod tests {
         }
         let previous = library.search_projection();
         let spec = library.search_spec(1);
-        assert_eq!(previous.search(&spec), vec![2, 1, 3]);
+        assert_eq!(previous.search(&spec), vec![1, 2, 3]);
         let mut analysis = library
             .track_by_id(1)
             .unwrap()
@@ -2377,11 +3097,14 @@ mod tests {
         library.set_analysis(1, &paths[0], analysis).unwrap();
         let mut current = library.search_projection();
         current.share_index_from(&previous);
-        assert!(current.shares_index_with(&previous));
+        assert!(
+            !current.shares_index_with(&previous),
+            "searchable BPM changed"
+        );
         assert_ne!(library.search_spec(1).revision, spec.revision);
         assert_eq!(
             previous.search(&spec),
-            vec![2, 1, 3],
+            vec![1, 2, 3],
             "in-flight snapshot remains immutable"
         );
         assert_eq!(current.search(&library.search_spec(1)), vec![1, 2, 3]);
@@ -2451,6 +3174,8 @@ mod tests {
             .unwrap();
         healthy.file_path = second.path().to_string_lossy().into_owned();
         healthy.is_corrupt = true;
+        // The analyzer never pairs a corrupt result with an energy estimate.
+        healthy.energy_percent = None;
         library.set_analysis(2, second.path(), healthy).unwrap();
         assert_eq!(
             library.analysis_targets(false),
@@ -2550,7 +3275,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_history_is_bounded_and_oldest_play_is_removed() {
+    fn recent_history_is_bounded_and_track_counts_survive_eviction_and_restore() {
         let mut library = Library::default();
         let dir = tempfile::tempdir().unwrap();
         let paths: Vec<_> = (0..=MAX_HISTORY)
@@ -2562,14 +3287,16 @@ mod tests {
                 .record_play_for_path(path, index as u64 + 1, 0)
                 .unwrap();
         }
-        assert_eq!(library.history.len(), MAX_HISTORY);
-        assert!(!library.history.contains_key(&1));
-        assert!(library.history.contains_key(&(MAX_HISTORY as i32 + 1)));
-        assert!(library
-            .changes()
-            .history
-            .iter()
-            .any(|(id, entry)| *id == 1 && entry.is_none()));
+        assert_eq!(library.recent_plays.len(), MAX_HISTORY);
+        assert!(!library.in_recent_history(1));
+        assert!(library.in_recent_history(MAX_HISTORY as i32 + 1));
+        let mut restored = Library::restore(library.catalog()).unwrap();
+        assert!(!restored.in_recent_history(1));
+        assert_eq!(restored.track_history(1).unwrap().play_count, 1);
+        restored.record_play(1, MAX_HISTORY as u64 + 2, 1).unwrap();
+        assert!(restored.in_recent_history(1));
+        assert!(!restored.in_recent_history(2));
+        assert_eq!(restored.track_history(1).unwrap().play_count, 2);
     }
 
     #[test]

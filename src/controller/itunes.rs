@@ -31,6 +31,8 @@ impl AudioController {
                 title: row.track.title.clone(),
                 artist: row.track.artist.clone(),
                 album: row.track.album.clone(),
+                genre: crate::track_metadata::text(&row.track.genre),
+                rating_percent: row.track.rating,
                 duration_ms: row.track.duration_ms,
                 scanned: true,
                 ..Default::default()
@@ -38,12 +40,14 @@ impl AudioController {
         } else {
             Default::default()
         };
-        let changed = self.library.borrow_mut().import_source_track(
-            path,
-            row.file.available,
-            metadata,
-            overwrite,
-        )?;
+        let mut library = self.library.borrow_mut();
+        let mut changed =
+            library.import_source_track(path.clone(), row.file.available, metadata, overwrite)?;
+        if !overwrite {
+            changed |=
+                library.fill_imported_playlist_details(&path, &row.track.genre, row.track.rating);
+        }
+        drop(library);
         if changed {
             self.library_changed();
         }

@@ -1,7 +1,7 @@
 //! Worker-only local key estimation. Source-time sections have no dependency on beatgrid or tags.
 mod sections;
 mod spectrum;
-pub(crate) use spectrum::peak_chroma;
+pub(crate) use spectrum::{peak_chroma, KEY_PEAK_CONCENTRATION};
 #[cfg(test)]
 mod tests;
 

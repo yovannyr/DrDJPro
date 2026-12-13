@@ -471,6 +471,26 @@ impl SessionRecord {
         transition_duration: Duration,
         phrase_aligned: bool,
     ) -> QualityScore {
+        Self::measured_quality_score(
+            bpm_difference,
+            key_compatibility,
+            transition_duration,
+            Some(phrase_aligned),
+            None,
+            None,
+        )
+    }
+
+    /// Rates a handoff using its observed tempo difference, harmonic relationship
+    /// and duration. Optional evidence contributes only when available.
+    pub fn measured_quality_score(
+        bpm_difference: f64,
+        key_compatibility: f32,
+        transition_duration: Duration,
+        phrase_aligned: Option<bool>,
+        levels_overloaded: Option<bool>,
+        balance_difference_db: Option<f32>,
+    ) -> QualityScore {
         let mut score = 100.0f64;
 
         // Beat matching accuracy: ±2 BPM = max score, deductions for larger differences
@@ -505,14 +525,15 @@ impl SessionRecord {
 
         // Phrase alignment bonus
         // FR-023-004: Phrase alignment (if available)
-        if phrase_aligned {
+        if phrase_aligned == Some(true) {
             score += 5.0;
         }
 
-        // EQ/volume balance: modeled via key compatibility correlation
-        // FR-023-004: EQ and volume balance
-        if key_compatibility >= 0.7 {
-            score += 1.0; // Likely good EQ balance
+        if levels_overloaded == Some(true) {
+            score -= 8.0;
+        }
+        if let Some(db) = balance_difference_db.filter(|v| v.is_finite()) {
+            score -= f64::from((db.abs() - 3.0).clamp(0.0, 12.0));
         }
 
         // Clamp to 0-100

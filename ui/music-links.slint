@@ -1,0 +1,120 @@
+import {ComboBox, LineEdit, ListView} from "std-widgets.slint";
+import {DjButton} from "dj-button.slint";
+import {DjTheme} from "theme.slint";
+export struct MusicLinkRow {
+    id:int, service:string, title:string, artist:string, detail:string, url:string,
+    artwork:image, preview:bool, blocked:bool,
+}
+export global MusicLinks {
+    in property <[MusicLinkRow]> rows;
+    in property <[string]> accounts;
+    in property <[bool]> connected;
+    in property <[string]> playlists;
+    in-out property <int> playlist-index: -1;
+    in-out property <int> confirm-disconnect: -1;
+    in property <bool> online-view;
+    in property <bool> online-more;
+    in property <bool> has-accounts;
+    in property <bool> signing-in;
+    in property <bool> separate-spotify;
+    in property <bool> busy;
+    in property <bool> prev;
+    in property <bool> more;
+    in property <string> counter;
+    in property <string> status;
+    in-out property <int> source;
+    in-out property <string> query;
+    in-out property <string> genre;
+    in-out property <string> lower;
+    in-out property <string> upper;
+    in-out property <string> key-filter;
+    callback open-editor();
+    callback dismiss();
+    callback action(int,int);
+}
+export component MusicLinksPanel inherits Rectangle {
+    background: DjTheme.panel-bg;
+    VerticalLayout {
+        padding: 12px; spacing: 6px;
+        HorizontalLayout {
+            Text { text: @tr("Music services and links"); color: DjTheme.text-primary; horizontal-stretch: 1; }
+            if MusicLinks.online-view : DjButton { text: @tr("Imported links"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(16,0); } }
+            DjButton { text: @tr("Import playlist"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(1,0); } }
+            DjButton { text: @tr("Clear"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(7,0); } }
+            DjButton { text: @tr("Close"); clicked => { MusicLinks.dismiss(); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            for label[i] in MusicLinks.accounts : VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: label; accessible-role: text; accessible-label: self.text;
+                    color: MusicLinks.connected[i] ? DjTheme.deck-a : DjTheme.text-secondary; overflow: elide; }
+                DjButton {
+                    text: MusicLinks.connected[i] ? @tr("Disconnect") : @tr("Connect");
+                    accessible-label: self.text + " " + label;
+                    enabled: !MusicLinks.busy && MusicLinks.confirm-disconnect < 0;
+                    clicked => { MusicLinks.action(10,i); }
+                }
+            }
+        }
+        if MusicLinks.confirm-disconnect >= 0 : HorizontalLayout {
+            Text { text: @tr("Disconnect {} and remove the saved sign-in?", MusicLinks.accounts[MusicLinks.confirm-disconnect]);
+                horizontal-stretch: 1; color: DjTheme.text-primary; overflow: elide; }
+            DjButton { text: @tr("Disconnect"); clicked => { MusicLinks.action(11,MusicLinks.confirm-disconnect); } }
+            DjButton { text: @tr("Cancel"); clicked => { MusicLinks.confirm-disconnect = -1; } }
+        }
+        if MusicLinks.signing-in : DjButton {
+            text: @tr("Cancel sign-in"); clicked => { MusicLinks.action(17,0); }
+        }
+        Text { text: MusicLinks.separate-spotify
+            ? @tr("Select Spotify separately to search its catalog. Playback opens in the service.")
+            : @tr("Playback opens in the music service. For mixing, find your own audio in the library.");
+            color: DjTheme.text-secondary; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            ComboBox { model: [@tr("All services"),"Spotify","SoundCloud","TIDAL"]; current-index <=> MusicLinks.source;
+                enabled: !MusicLinks.busy; accessible-label: @tr("All services");
+                selected(_) => { MusicLinks.action(MusicLinks.online-view ? 16 : 2,0); } }
+            LineEdit { text <=> MusicLinks.query; placeholder-text: @tr("Search"); accessible-label: @tr("Search"); enabled: !MusicLinks.busy;
+                accepted => { MusicLinks.action(MusicLinks.has-accounts ? 12 : 2,0); } }
+            DjButton { text: @tr("Search online"); enabled: MusicLinks.has-accounts && !MusicLinks.busy; clicked => { MusicLinks.action(12,0); } }
+            DjButton { text: @tr("My playlists"); enabled: MusicLinks.has-accounts && !MusicLinks.busy; clicked => { MusicLinks.action(13,0); } }
+        }
+        if MusicLinks.playlists.length > 0 : HorizontalLayout {
+            ComboBox { model: MusicLinks.playlists; current-index <=> MusicLinks.playlist-index;
+                accessible-label: @tr("My playlists"); enabled: !MusicLinks.busy; horizontal-stretch: 1; }
+            DjButton { text: @tr("Show tracks"); enabled: !MusicLinks.busy && MusicLinks.playlist-index >= 0;
+                clicked => { MusicLinks.action(14,MusicLinks.playlist-index); } }
+        }
+        HorizontalLayout {
+            LineEdit { width: 110px; enabled: !MusicLinks.busy; text <=> MusicLinks.genre; placeholder-text: @tr("Genre"); accessible-label: @tr("Genre"); }
+            LineEdit { width: 83px; enabled: !MusicLinks.busy; text <=> MusicLinks.lower; placeholder-text: @tr("Min BPM"); accessible-label: @tr("Min BPM"); }
+            LineEdit { width: 83px; enabled: !MusicLinks.busy; text <=> MusicLinks.upper; placeholder-text: @tr("Max BPM"); accessible-label: @tr("Max BPM"); }
+            LineEdit { width: 70px; enabled: !MusicLinks.busy; text <=> MusicLinks.key-filter; placeholder-text: @tr("Key"); accessible-label: @tr("Key"); }
+            DjButton { text: MusicLinks.online-view ? @tr("Apply filters") : @tr("Search"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(2,0); } }
+            if MusicLinks.online-more : DjButton { text: @tr("Fetch more"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(15,0); } }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row in MusicLinks.rows : HorizontalLayout {
+                height: 56px; spacing: 6px;
+                if MusicLinks.online-view : Image { width: 52px; height: 52px; source: row.artwork; image-fit: contain; }
+                Text { text: row.service; width: 92px; color: DjTheme.deck-a; vertical-alignment: center; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: row.title + (row.artist == "" ? "" : " · " + row.artist); color: DjTheme.text-primary; overflow: elide; }
+                    Text { text: row.detail; color: row.blocked ? #ff9090 : row.preview ? #f5c46a : DjTheme.text-secondary; overflow: elide; }
+                    Text { text: row.url; color: DjTheme.text-secondary; font-size: 11px; overflow: elide; }
+                }
+                DjButton { text: @tr("Search library"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(6,row.id); } }
+                DjButton { text: @tr("Open in browser"); enabled: !MusicLinks.busy; clicked => { MusicLinks.action(5,row.id); } }
+            }
+        }
+        HorizontalLayout {
+            Text { text: MusicLinks.busy ? @tr("Loading…") : MusicLinks.status;
+                horizontal-stretch: 1; color: DjTheme.text-secondary; wrap: word-wrap; }
+            DjButton { text: @tr("Previous"); enabled: MusicLinks.prev && !MusicLinks.busy; clicked => { MusicLinks.action(3,0); } }
+            Text { text: MusicLinks.counter; color: DjTheme.text-primary; vertical-alignment: center; }
+            DjButton { text: @tr("Next"); enabled: MusicLinks.more && !MusicLinks.busy; clicked => { MusicLinks.action(4,0); } }
+        }
+    }
+}

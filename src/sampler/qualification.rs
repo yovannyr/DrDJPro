@@ -147,12 +147,12 @@ fn a04_tune_live_voice_preserves_phase_and_original_file() {
     bank.play(0).unwrap();
     let mut voice = Voice::default();
     for _ in 0..2000 {
-        voice.render(&bank, 0, 240, true, None);
+        voice.render(&bank, 0, 240, None);
     }
     let old = voice.phase;
     bank.set_pitch(0, -25).unwrap();
     let values: Vec<f32> = (0..12_000)
-        .map(|_| voice.render(&bank, 0, 240, true, None)[0])
+        .map(|_| voice.render(&bank, 0, 240, None)[0])
         .collect();
     assert_eq!(voice.phase, old + 12_000 * voice.increment);
     let down: Vec<f32> = values
@@ -244,7 +244,7 @@ fn upward_pitch_filters_18khz_alias_on_live_and_headphone_routes() {
         bank.play(0).unwrap();
         let mut voice = Voice::default();
         let live: Vec<_> = (0..3000)
-            .map(|_| voice.render(&bank, 0, 240, false, None)[0])
+            .map(|_| voice.render(&bank, 0, 240, None)[0])
             .collect();
         let pfl = bank
             .scale_clip(&layout, bank.source_token(0).unwrap(), &cancel)

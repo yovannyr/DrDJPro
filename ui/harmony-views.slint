@@ -1,0 +1,109 @@
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { KeyRelationStyle, KeyRelationView, KeyRating } from "key-relation.slint";
+
+export struct KeyBin { index: int, code: string, count: string, share: string, fraction: float, tint: color }
+export global HarmonyViews {
+    in-out property <int> mode;
+    in property <[KeyBin]> bins;
+    in property <[KeyBin]> leaders;
+    in property <string> coverage;
+    in property <string> unknown;
+    in property <string> balance;
+    in property <int> balance-score: -1;
+    in property <string> deck-a;
+    in property <string> deck-b;
+    in property <string> bpm-a;
+    in property <string> bpm-b;
+    in property <int> key-a: -1;
+    in property <int> key-b: -1;
+    in property <bool> playing-a;
+    in property <bool> playing-b;
+    in property <KeyRelationView> pair;
+    callback navigate(int);
+    callback find-key(int);
+}
+
+export component HarmonyTabs inherits HorizontalLayout {
+    spacing: 5px;
+    for label[idx] in [@tr("Camelot wheel"), @tr("Mixing assistant"), @tr("Key distribution")] : DjButton {
+        text: label; primary: HarmonyViews.mode == idx;
+        clicked => { HarmonyViews.navigate(idx); }
+    }
+}
+
+export component HarmonyDecks inherits VerticalLayout {
+    spacing: 3px;
+    HorizontalLayout {
+        spacing: 6px;
+        for deck[i] in [HarmonyViews.deck-a, HarmonyViews.deck-b] : Text {
+            private property <int> idx: i == 0 ? HarmonyViews.key-a : HarmonyViews.key-b;
+            private property <bool> playing: i == 0 ? HarmonyViews.playing-a : HarmonyViews.playing-b;
+            horizontal-stretch: 1;
+            text: (self.playing ? "▶ " : "") + (i == 0 ? "A · " : "B · ")
+                + (idx < 0 ? "—" : (mod(idx, 12) + 1) + (idx < 12 ? "A" : "B")) + " · "
+                + (i == 0 ? HarmonyViews.bpm-a : HarmonyViews.bpm-b) + " · " + deck;
+            color: i == 0 ? #3b82f6 : #f97316; overflow: elide;
+            accessible-role: text; accessible-label: self.text;
+        }
+    }
+    Text {
+        text: "A → B · " + KeyRelationStyle.transition(HarmonyViews.pair)
+            + (HarmonyViews.pair.rating == KeyRating.unknown ? "" : " · " + KeyRelationStyle.detail(HarmonyViews.pair));
+        color: KeyRelationStyle.transition-tint(HarmonyViews.pair);
+        horizontal-alignment: center; wrap: word-wrap;
+        accessible-role: text; accessible-label: self.text;
+        accessible-description: KeyRelationStyle.guidance(HarmonyViews.pair);
+    }
+}
+
+export component KeyDistribution inherits VerticalLayout {
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Known keys") + " · " + HarmonyViews.coverage
+                + "     " + @tr("Key unknown") + " · " + HarmonyViews.unknown;
+            color: DjTheme.text-primary; horizontal-stretch: 1; wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Balance") + " · " + HarmonyViews.balance
+                + (HarmonyViews.balance-score < 0 ? "" : " · " + (HarmonyViews.balance-score >= 90 ? @tr("Well balanced")
+                : HarmonyViews.balance-score >= 70 ? @tr("Uneven distribution") : @tr("Concentrated in few keys")));
+            color: HarmonyViews.balance-score < 0 ? DjTheme.text-secondary
+                : HarmonyViews.balance-score >= 90 ? DjTheme.play-green : DjTheme.warning;
+            accessible-role: text; accessible-label: self.text; wrap: word-wrap;
+        }
+    }
+    Text { text: HarmonyViews.balance-score < 0 ? @tr("No known keys") : @tr("Evenness of known keys: 0 = one key, 100 = all 24 equally frequent.");
+        color: DjTheme.text-secondary; wrap: word-wrap; }
+    for row in [0,1,2,3] : HorizontalLayout {
+        spacing: 4px;
+        for col in [0,1,2,3,4,5] : cell := DjButton {
+            private property <KeyBin> bin: HarmonyViews.bins[row * 6 + col];
+            horizontal-stretch: 1; vertical-stretch: 1; min-height: 46px; border-color: bin.tint;
+            text: bin.code + "\n" + bin.count + " · " + bin.share;
+            border-width: 2px;
+            accessible-description: @tr("Find tracks for this key");
+            clicked => { HarmonyViews.find-key(bin.index); }
+            Rectangle {
+                x: 5px; y: parent.height - 10px; height: 5px; width: cell.width - 10px;
+                background: DjTheme.panel-dark; border-radius: 2px;
+                Rectangle {
+                    height: parent.height; border-radius: 2px;
+                    width: cell.bin.fraction == 0 ? 0px : max(1px, parent.width * cell.bin.fraction);
+                    background: cell.bin.tint;
+                }
+            }
+        }
+    }
+    if HarmonyViews.leaders.length > 0 : Text { text: @tr("Most frequent keys"); color: DjTheme.text-primary; }
+    HorizontalLayout {
+        spacing: 4px;
+        for bin[i] in HarmonyViews.leaders : DjButton {
+            text: (i + 1) + ". " + bin.code + "\n" + bin.count + " · " + bin.share;
+            border-color: bin.tint; min-height: 42px; horizontal-stretch: 1;
+            accessible-description: @tr("Find tracks for this key");
+            clicked => { HarmonyViews.find-key(bin.index); } }
+    }
+}

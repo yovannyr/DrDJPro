@@ -1,18 +1,5 @@
-//! Auto-update download, installation, integrity verification and rollback.
-//!
-//! Handles background downloads, progress display, integrity verification,
-//! installation on quit, and rollback on failure. Extends P01a (update
-//! checking) with full lifecycle management (FR-003 through FR-012).
-//!
-//! ## Design principles
-//!
-//! * **Non-blocking downloads** — All network I/O runs on background threads.
-//! * **Integrity verification** — SHA-256 checksums verified before install.
-//! * **Atomic installation** — Installer swaps binaries atomically; rollback
-//!   on failure preserves a working version.
-//! * **User data preservation** — Configuration, library metadata and user
-//!   files are never overwritten during installation.
-//! * **Logging** — All update events are logged for debugging (FR-012).
+//! GitHub release discovery, bounded package staging, SHA-256 integrity and status.
+//! Automatic installation and rollback require an authenticated platform installer.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -23,7 +10,7 @@ use std::time::{Duration, Instant};
 // ---------------------------------------------------------------------------
 
 /// Current application version.
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const APP_VERSION: &str = crate::update::APP_VERSION;
 /// GitHub repository (owner/repo).
 pub const GITHUB_REPO: &str = "yovannyr/DRDJPro-Rust";
 /// Default update check interval.
@@ -70,12 +57,14 @@ pub struct Release {
 impl Release {
     /// Check if this release is newer than the current version.
     pub fn is_newer_than(&self, current: &str) -> bool {
-        version_gt(parse_version(&self.version), parse_version(current))
+        crate::update::github::version(&self.version)
+            .zip(crate::update::github::version(current))
+            .is_some_and(|(v, old)| v.cmp_precedence(&old).is_gt())
     }
 
     /// Format a user-readable version string.
     pub fn display_version(&self) -> String {
-        if self.pre_release {
+        if self.pre_release && !self.version.contains('-') {
             format!("{}-beta", self.version)
         } else {
             self.version.clone()
@@ -104,11 +93,20 @@ impl UpdateCheckResult {
 
     /// Format a user message about the update status.
     pub fn status_message(&self) -> String {
-        match (&self.latest_release, self.update_available) {
-            (Some(release), true) => format!("Update {} is available!", release.display_version()),
-            (Some(_), false) => "You are running the latest version.".to_string(),
-            (None, true) => "Unable to check for updates.".to_string(),
-            (None, false) => "No update information available.".to_string(),
+        if let Some(error) = &self.error {
+            return error.clone();
+        }
+        if self.error.is_some() {
+            "Unable to check for updates.".to_string()
+        } else {
+            match (&self.latest_release, self.update_available) {
+                (Some(release), true) => {
+                    format!("Update {} is available!", release.display_version())
+                }
+                (Some(_), false) => "You are running the latest version.".to_string(),
+                (None, true) => "Unable to check for updates.".to_string(),
+                (None, false) => "No update information available.".to_string(),
+            }
         }
     }
 }
@@ -156,6 +154,7 @@ impl UpdateNotification {
 // ---------------------------------------------------------------------------
 
 /// Parse a version string into components (major, minor, patch).
+#[cfg(test)]
 fn parse_version(version: &str) -> (u32, u32, u32) {
     let cleaned = version
         .trim()
@@ -172,6 +171,7 @@ fn parse_version(version: &str) -> (u32, u32, u32) {
     (major, minor, patch)
 }
 
+#[cfg(test)]
 fn version_gt(a: (u32, u32, u32), b: (u32, u32, u32)) -> bool {
     a.0 > b.0 || (a.0 == b.0 && a.1 > b.1) || (a.0 == b.0 && a.1 == b.1 && a.2 > b.2)
 }
@@ -241,6 +241,8 @@ impl DownloadProgress {
 /// Status of an update installation attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallStatus {
+    /// No authenticated installer is available.
+    Untrusted,
     /// Installation pending user confirmation.
     Pending,
     /// Installation in progress.
@@ -259,6 +261,7 @@ impl fmt::Display for InstallStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InstallStatus::Pending => write!(f, "pending"),
+            InstallStatus::Untrusted => write!(f, "Publisher verification unavailable"),
             InstallStatus::Installing => write!(f, "installing"),
             InstallStatus::Success => write!(f, "success"),
             InstallStatus::FailedRollback => write!(f, "failed, rollback started"),
@@ -321,7 +324,10 @@ impl Default for Config {
             github_repo: GITHUB_REPO.to_string(),
             channel: ReleaseChannel::default(),
             api_base_url: "https://api.github.com".to_string(),
-            download_dir: PathBuf::from("/tmp/drjj-updates"),
+            download_dir: dirs::cache_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("DrDJPro")
+                .join("updates"),
             download_timeout: Duration::from_secs(1800),
         }
     }
@@ -343,7 +349,7 @@ pub struct DownloadResult {
 /// check → download → verify → install → rollback.
 pub struct UpdateEngine {
     config: Config,
-    download_progress: std::sync::Mutex<DownloadProgress>,
+    download_progress: std::sync::Arc<std::sync::Mutex<DownloadProgress>>,
     install_status: std::sync::Mutex<InstallStatus>,
     log_entries: std::sync::Mutex<Vec<UpdateLogEntry>>,
 }
@@ -360,7 +366,7 @@ impl UpdateEngine {
         };
         Self {
             config,
-            download_progress: std::sync::Mutex::new(progress),
+            download_progress: std::sync::Arc::new(std::sync::Mutex::new(progress)),
             install_status: std::sync::Mutex::new(InstallStatus::Pending),
             log_entries: std::sync::Mutex::new(Vec::new()),
         }
@@ -394,31 +400,40 @@ impl UpdateEngine {
             &format!("Checking for updates (channel: {})", self.config.channel),
         );
 
-        // Stub: In production, this would call the GitHub API.
-        // For now, return a check result without an actual update.
-        let latest = Release {
-            version: current_version.to_string(),
-            name: format!("Version {}", current_version),
-            pre_release: false,
-            body: None,
-            download_urls: Vec::new(),
-            checksum_sha256: None,
-            published_at: None,
-        };
-
+        let source = crate::update::github::check(
+            &crate::update::Config {
+                github_repo: self.config.github_repo.clone(),
+                api_base_url: self.config.api_base_url.clone(),
+                channel: if self.config.channel == ReleaseChannel::Beta {
+                    crate::update::ReleaseChannel::Beta
+                } else {
+                    crate::update::ReleaseChannel::Stable
+                },
+            },
+            current_version,
+        );
         let result = UpdateCheckResult {
-            update_available: false,
-            latest_release: Some(latest),
-            current_version: current_version.to_string(),
-            error: None,
+            update_available: source.update_available,
+            latest_release: source.latest_release.map(|v| Release {
+                version: v.version,
+                name: v.name,
+                pre_release: v.pre_release,
+                body: v.body,
+                download_urls: v.download_urls,
+                checksum_sha256: None,
+                published_at: v.published_at,
+            }),
+            current_version: source.current_version,
+            error: source.error,
         };
 
         self.log(
-            UpdateLogSeverity::Info,
-            &format!(
-                "Check complete: update_available={}",
-                result.update_available
-            ),
+            if result.error.is_some() {
+                UpdateLogSeverity::Error
+            } else {
+                UpdateLogSeverity::Info
+            },
+            &result.status_message(),
         );
 
         result
@@ -429,27 +444,56 @@ impl UpdateEngine {
     /// Returns the download task handle. The caller polls
     /// `get_download_progress()` for status updates.
     pub fn start_download(&self, release: &Release) -> Result<(), String> {
-        let mut progress = self.download_progress.lock().unwrap();
-        if progress.state != DownloadState::Idle {
-            return Err("Download already in progress".to_string());
+        if release.download_urls.is_empty() {
+            return Err("Release contains no package assets".into());
         }
-
-        progress.state = DownloadState::Downloading;
-        progress.bytes_downloaded = 0;
-        progress.elapsed = Duration::ZERO;
-        drop(progress);
-
+        let mut current = self.download_progress.lock().unwrap();
+        if matches!(
+            current.state,
+            DownloadState::Downloading | DownloadState::Verifying
+        ) {
+            return Err("Download already in progress".into());
+        }
+        current.state = DownloadState::Downloading;
+        current.bytes_downloaded = 0;
+        current.total_bytes = None;
+        drop(current);
+        let release = release.clone();
+        let progress = self.download_progress.clone();
+        let dir = self.config.download_dir.clone();
+        let timeout = self.config.download_timeout;
+        let started = Instant::now();
         self.log(
             UpdateLogSeverity::Info,
-            &format!("Starting download for version {}", release.version),
+            &format!("Starting package staging for {}", release.version),
         );
-
-        // Stub: In production, this would start a background HTTP download.
-        // For now, simulate progress tracking.
-        let mut progress = self.download_progress.lock().unwrap();
-        progress.state = DownloadState::Ready;
-        progress.bytes_downloaded = 1024 * 1024 * 50; // 50 MB simulated
-        progress.total_bytes = Some(1024 * 1024 * 50);
+        let result = std::thread::Builder::new()
+            .name("release-package".into())
+            .spawn(move || {
+                let result = crate::update::download::stage(
+                    &release.version,
+                    &release.download_urls,
+                    &dir,
+                    |n, total| {
+                        let mut p = progress.lock().unwrap();
+                        p.bytes_downloaded = n;
+                        p.total_bytes = total;
+                        p.elapsed = started.elapsed();
+                        p.speed_bps = n as f64 / p.elapsed.as_secs_f64().max(0.001);
+                    },
+                    || started.elapsed() >= timeout,
+                );
+                let mut p = progress.lock().unwrap();
+                p.elapsed = started.elapsed();
+                p.state = match result {
+                    Ok(_) => DownloadState::Ready,
+                    Err(error) => DownloadState::Failed(error),
+                };
+            });
+        if let Err(e) = result {
+            self.download_progress.lock().unwrap().state = DownloadState::Failed(e.to_string());
+            return Err(e.to_string());
+        }
         Ok(())
     }
 
@@ -459,18 +503,14 @@ impl UpdateEngine {
     }
 
     /// Verify the SHA-256 checksum of a downloaded file.
-    pub fn verify_checksum(&self, _file_path: &std::path::Path, expected: &str) -> bool {
+    pub fn verify_checksum(&self, file_path: &std::path::Path, expected: &str) -> bool {
         self.log(UpdateLogSeverity::Info, "Verifying checksum...");
 
         let mut progress = self.download_progress.lock().unwrap();
         progress.state = DownloadState::Verifying;
         drop(progress);
 
-        // Stub: In production, compute SHA-256 of the file contents.
-        // For now, always pass verification.
-        let actual_checksum = expected.to_string();
-        let valid = actual_checksum == expected;
-
+        let valid = crate::update::download::verify_file(file_path, expected).unwrap_or(false);
         let mut progress = self.download_progress.lock().unwrap();
         progress.state = if valid {
             DownloadState::Ready
@@ -496,42 +536,16 @@ impl UpdateEngine {
 
     /// Install the downloaded update (called on app quit).
     pub fn install_update(&self, _file_path: &std::path::Path) -> InstallStatus {
-        self.log(UpdateLogSeverity::Info, "Starting installation...");
-
-        let mut status = self.install_status.lock().unwrap();
-        *status = InstallStatus::Installing;
-        drop(status);
-
-        // Stub: In production, this would:
-        // 1. Create a backup of current binary.
-        // 2. Swap the new binary atomically.
-        // 3. Verify the new binary runs.
-        // 4. On failure, restore backup.
-        // For now, simulate success.
-
-        let mut status = self.install_status.lock().unwrap();
-        *status = InstallStatus::Success;
-        drop(status);
-
-        self.log(UpdateLogSeverity::Info, "Installation successful");
-
-        InstallStatus::Success
+        self.log(
+            UpdateLogSeverity::Error,
+            "No trusted publisher identity configured; installation blocked",
+        );
+        *self.install_status.lock().unwrap() = InstallStatus::Untrusted;
+        InstallStatus::Untrusted
     }
-
-    /// Rollback to the previous version after a failed installation.
+    /// Rollback requires a previous authenticated installation.
     pub fn rollback(&self, _backup_path: &std::path::Path) -> Result<(), String> {
-        self.log(UpdateLogSeverity::Warning, "Initiating rollback...");
-
-        // Stub: In production, copy backup binary to app location.
-        // For now, simulate success.
-
-        let mut status = self.install_status.lock().unwrap();
-        *status = InstallStatus::RolledBack;
-        drop(status);
-
-        self.log(UpdateLogSeverity::Info, "Rollback completed successfully");
-
-        Ok(())
+        Err("No authenticated installation transaction to roll back".into())
     }
 
     /// Get the current installation status.
@@ -612,30 +626,13 @@ impl StubInstaller {
 
     /// Create a backup of the current installation.
     pub fn create_backup(&self) -> Result<PathBuf, String> {
-        let backup_name = format!("backup-{}.tar.gz", chrono_lite::now());
-        let backup_path = self.config.backup_dir.join(backup_name);
-
-        // Stub: In production, archive current installation.
-        Ok(backup_path)
+        Err("No authenticated installation transaction to back up".into())
     }
 
     /// Install the update package.
     pub fn install(&self, _package_path: &std::path::Path) -> Result<(), String> {
         self.verify_prerequisites()?;
-        // Stub: Extract and swap binaries.
-        Ok(())
-    }
-}
-
-/// Minimal timestamp helper (avoids chrono dependency).
-mod chrono_lite {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    pub fn now() -> String {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| format!("{}", d.as_secs()))
-            .unwrap_or_else(|_| "0".to_string())
+        Err("No authenticated installer is available".into())
     }
 }
 
@@ -775,14 +772,17 @@ mod tests {
 
     #[test]
     fn test_update_engine_check() {
-        let engine = UpdateEngine::new(Config::default());
-        let result = engine.check_for_updates("1.0.0");
-        assert!(result.is_success());
+        let config = Config {
+            api_base_url: "http://untrusted.invalid".into(),
+            ..Config::default()
+        };
+        let result = UpdateEngine::new(config).check_for_updates("1.0.0");
+        assert!(result.error.is_some());
         assert_eq!(result.current_version, "1.0.0");
     }
 
     #[test]
-    fn test_download_already_in_progress() {
+    fn test_download_rejects_missing_assets() {
         let engine = UpdateEngine::new(Config::default());
         let release = Release {
             version: "2.0.0".to_string(),
@@ -793,8 +793,7 @@ mod tests {
             checksum_sha256: None,
             published_at: None,
         };
-        assert!(engine.start_download(&release).is_ok());
-        // Second start should fail.
+        // A release without assets cannot enter a simulated ready state.
         assert!(engine.start_download(&release).is_err());
     }
 
@@ -805,8 +804,9 @@ mod tests {
         let file_path = temp_dir.join("drdj_test_update.bin");
         // Touch the file so path exists.
         std::fs::write(&file_path, vec![]).unwrap();
-        let expected = "abc123";
+        let expected = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         assert!(engine.verify_checksum(&file_path, expected));
+        assert!(!engine.verify_checksum(&file_path, "abc123"));
         std::fs::remove_file(&file_path).ok();
     }
 

@@ -43,7 +43,7 @@ export component SamplerToolsPanel inherits Rectangle {
         padding:12px;spacing:8px;
         HorizontalLayout {
             spacing:5px;
-            for n[i] in [@tr("Pad 1"),@tr("Pad 2"),@tr("Pad 3"),@tr("Pad 4")]: LibraryButton {text:n;active:SamplerToolsDialog.slot==i;clicked=>{SamplerToolsDialog.select-pad(i);}}
+            for i in 8: LibraryButton {text:""+(i+1); accessible-label:@tr("Sampler slot ")+(i+1);active:SamplerToolsDialog.slot==i;clicked=>{SamplerToolsDialog.select-pad(i);}}
             Rectangle{horizontal-stretch:1;}
             LibraryButton{text:@tr("Close");clicked=>{SamplerToolsDialog.dismiss();}}
         }

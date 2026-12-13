@@ -3,6 +3,37 @@
 pub const OVERVIEW_BINS: usize = 256;
 const DETAIL_FRAMES_PER_PEAK: usize = 256;
 
+/// Read a single envelope block under the pointer, independent of zoom.
+/// Squaring channels separately preserves energy even for opposite-phase audio.
+pub(crate) fn hover_readout(
+    pcm: &[f32],
+    channels: usize,
+    rate: u32,
+    fraction: f32,
+) -> Option<(String, i32, i32)> {
+    let frames = pcm.len().checked_div(channels)?;
+    if frames == 0 || rate == 0 || !(0.0..=1.0).contains(&fraction) {
+        return None;
+    }
+    let cursor = f64::from(fraction) * frames as f64;
+    let block = DETAIL_FRAMES_PER_PEAK;
+    let first = (cursor as usize).min(frames - 1) / block * block;
+    let samples = &pcm[first * channels..(first + block).min(frames) * channels];
+    let mut squares = 0.0;
+    let mut peak = 0.0_f32;
+    for &sample in samples {
+        squares += f64::from(sample).powi(2);
+        peak = peak.max(sample.abs());
+    }
+    let rms = (squares / samples.len() as f64).sqrt();
+    let ms = (cursor * 1000.0 / f64::from(rate)).round() as u64;
+    Some((
+        format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000),
+        (100.0 * rms).round() as i32,
+        (100.0 * peak).round() as i32,
+    ))
+}
+
 /// A bounded high-resolution envelope, built by the loading worker.
 /// Peak and band energy data together retain at most 7 MiB per mono track at the PCM limit.
 pub struct DetailPeaks {
@@ -81,6 +112,30 @@ impl DetailPeaks {
 
     pub fn overview_colors(&self) -> &[crate::waveform_color::Rgb] {
         &self.bands.overview
+    }
+
+    /// Combine cached block peaks with the partial blocks at either end of a source interval.
+    pub(crate) fn interval_peak(
+        &self,
+        pcm: &[f32],
+        channels: usize,
+        start: usize,
+        end: usize,
+    ) -> f32 {
+        let block = DETAIL_FRAMES_PER_PEAK;
+        let first = start.div_ceil(block);
+        let last = end / block;
+        let partial = |a: usize, b: usize| {
+            pcm[a * channels..b * channels]
+                .iter()
+                .fold(0.0f32, |v, s| v.max(s.abs()))
+        };
+        if first >= last {
+            return partial(start, end);
+        }
+        let core = self.peaks[first..last].iter().copied().fold(0.0, f32::max);
+        core.max(partial(start, first * block))
+            .max(partial(last * block, end))
     }
 
     pub fn render_colors(&self, range: DetailRange) -> Vec<crate::waveform_color::Rgb> {

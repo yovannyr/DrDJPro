@@ -2,6 +2,46 @@
 
 Fortführung: [Implementierungsplan für alle 25 Specs](IMPLEMENTATION_PLAN.md) mit [vollständigem FR-/SC-Register](SPEC_REQUIREMENTS_MATRIX.md).
 
+## Aktualisierter Live-Bestand — 09.12.2026
+
+Dieser Abschnitt ersetzt kein Einzelmessprotokoll. Er trennt zusätzliche
+Quellmodule, die seit dem statischen Altstand hinzugekommen sind, von
+belegbarer Desktop-Funktion.
+
+**Vorhandene, aber nicht vollständig abgenommen:**
+
+- `src/automix.rs` und `src/automix_override.rs` enthalten Scores,
+  Crossfade-Zustände, Mixpläne, Overrides und Lern-Daten.
+- `src/smart_playlist.rs` enthält Playlist-, Generator- und Mock-Track-Verträge.
+- `src/tap_tempo.rs` enthält `BatchAnalysisScheduler`; die Batch-Verarbeitung
+  ist als Simulation implementiert. Der Implementierungsplan verweist für G04
+  auf `src/analysis_scheduler.rs`, diese Datei existiert jedoch nicht.
+- `src/harmonie_wheel.rs` und `src/harmony_wheel_ui.rs` enthalten harmonische
+  Daten- und UI-Bausteine.
+- Die Library-, Sampler-, Mixer-, Cue-, Beatgrid- und Wiedergabemodule besitzen
+  weiter ausgebaute Kontroll- und Unit-Testpfade.
+
+**Nicht als End-to-End-Abnahme anzusehen:**
+
+- Quellmodule ohne Aufruf aus dem Desktop-Controller oder der Slint-GUI.
+- Mock-/Stub-Trackdaten, isolierte Engine-APIs und Unit-Tests ohne
+  Persistenz-, Worker-, UI- und Echtzeitkopplung.
+- Zeitversprechen ohne Release-Build, Plattform, Hardware, Referenzdaten und
+  dokumentierte Rohwerte.
+- Nutzerquoten und subjektive Qualitätsziele ohne Nutzerstudie.
+- Controller-, DVS-, Hör-, Lautsprecher- und Liveprovider-Abnahmen ohne die
+  dafür benötigten Systeme.
+
+**Verbindlicher Status für diesen Plan:**
+
+1. Ein FR bleibt offen, bis Quellpfad, Persistenz, UI/Controller, Recovery und
+   relevante Tests für alle Unterpunkte belegt sind.
+2. Ein SC bleibt offen, bis die unveränderte Zielgrenze mit reproduzierbaren
+   Daten, Plattform und Stichprobe gemessen wurde.
+3. Externe und native Gates werden als getrennte Blocker ausgewiesen.
+4. Kein Test- oder Modulstatus wird als Feature-, Nutzer- oder
+   Hardwareabnahme umgemeldet.
+
 Stand: 08.11.2026; statischer Quellcodeabgleich gegen Git-HEAD `72ecf5e` und den vorgefundenen Arbeitsbaum. Die Specs stammen aus einer älteren Implementierung; ihre Statusangaben sind kein Nachweis für Rust. Diese Bestandsaufnahme dient einem späteren Implementierungsplan, legt aber keine Prioritäten oder Übernahme aller Anforderungen fest.
 
 **Bewertung:** „Teilweise“ bedeutet vorhandene relevante Bausteine mit wesentlichen Lücken oder unbelegter Vollständigkeit. „Nicht gefunden“ bedeutet, dass bei der Quellcode- und UI-Recherche keine entsprechende End-to-End-Funktion nachgewiesen wurde; dies ist kein mathematischer Negativbeweis. Mehrteilige FR gelten erst bei Nachweis aller Teilanforderungen als erfüllt. Bei Specs 22–25 sind die FR-Nummern um die jeweilige Spec-Nummer ergänzt. Tests wurden für diesen Dokumentationsabgleich nicht neu ausgeführt. Quantitative Erfolgsziele und native Hardware-/Hörakzeptanz sind ohne passende Messungen nicht nachgewiesen.
@@ -11,7 +51,7 @@ Stand: 08.11.2026; statischer Quellcodeabgleich gegen Git-HEAD `72ecf5e` und den
 | Nr. | Spec | Status |
 |---:|---|---|
 | 1 | [Auto-Updates](1-auto-updates/spec.md) | Nicht gefunden |
-| 2 | [Cloud-Sync](2-cloud-sync/spec.md) | Nicht gefunden |
+| 2 | [Cloud-Sync](2-cloud-sync/spec.md) | Desktop und Server-Skript lokal implementiert, Abnahme offen |
 | 3 | [BPM Detection](3-bpm-detection/spec.md) | Teilweise |
 | 4 | [MIDI Controller](4-midi-controller/spec.md) | Teilweise |
 | 5 | [Streaming Integration](5-streaming-integration/spec.md) | Nicht gefunden |
@@ -46,37 +86,33 @@ Stand: 08.11.2026; statischer Quellcodeabgleich gegen Git-HEAD `72ecf5e` und den
 
 **Quellnachweise:** [Cargo.toml](../../Cargo.toml), [src/main.rs](../../src/main.rs).
 
-### 2. [Cloud-Sync](2-cloud-sync/spec.md) — Nicht gefunden
+### 2. [Cloud-Sync](2-cloud-sync/spec.md) — Lokaler Implementierungsstand
 
-**Vorhanden:** Lokale SQLite-Persistenz ist vorhanden, aber keine Cloud-Synchronisation.
+**P02a** Im Cloud-Dialog meldet sich der Nutzer per E-Mail-Code an und wählt die Kategorien. Die Supabase-Funktionen ordnen Daten dem angemeldeten Konto zu. Der Desktop verwaltet Gerätekennung und letzten Abgleich. Manuelle und zeitgesteuerte Übertragung nutzen denselben Hintergrunddienst.
 
-**Lücken und Prüfbedarf:** FR-001–017: Konten, Authentifizierung, Nutzerisolation, Gerätekennung, Kategorien, Offline-Queue, Konfliktlösung und Status.
+**P02b** Die lokale Warteschlange erfasst Änderungen pro Konto und Kategorie. Automatische Wiederholungen, Status und Zähler begleiten den Abgleich. Bei Konflikten entscheiden Änderungszeit und Gerätekennung. Eine Löschung hat Vorrang vor einer überholten Änderung. Die Übernahme in die lokale Bibliothek erfolgt ausdrücklich. Audio bleibt lokal. Titel ohne passende Datei erscheinen als fehlend und lassen sich später zuordnen. Die App öffnet keine vom anderen Gerät gelieferten Pfade.
 
-**Quellnachweise:** [src/library_store.rs](../../src/library_store.rs), [Cargo.toml](../../Cargo.toml).
+**Betrieb** Für die Einrichtung sind die [Mixer-](2-cloud-sync/supabase-mixer.sql), [Set-](2-cloud-sync/supabase-playlists.sql) und [Katalogfunktionen](2-cloud-sync/supabase-catalog.sql) im eigenen Supabase-Projekt erforderlich. Der Stand vom 12.12.2026 ist lokal und ungeprüft. [Desktopanbindung](../../src/controller/cloud_sync.rs) · [Katalog](../../src/controller/cloud_sync/local/catalog.rs) · [Einstellungen](../../src/library_store/cloud_settings.rs)
 
-### 3. [BPM Detection](3-bpm-detection/spec.md) — Teilweise
+### 3. [BPM Detection](3-bpm-detection/spec.md) — Lokal implementiert, Abnahme offen
 
-**Vorhanden:** Offline-BPM-Analyse und gespeicherte Werte sowie manuell bearbeitbares Grid. Hauptanalyse sucht 70–180 BPM; separater Tempovorschlag 40–240 BPM. Oktavfehler sind weiterhin möglich.
+**P03a** Die [Dateianalyse](../../src/audio_analyzer.rs) sucht zwischen 40 und 240 BPM. Sie vergleicht den Puls mit seinen Unterteilungen und gleicht ihn mit [Bass- und Breitbandhistogrammen](../../src/audio_analyzer/tempo_histogram.rs) ab. Der Basspfad nutzt einen 200-Hz-Tiefpass. Die [Beatmarken](../../src/audio_analyzer/beat_events.rs) folgen gemessenen Anschlägen. Bei ausreichender Übereinstimmung der Abstände passt sich die Suche abschnittsweise dem lokalen Tempo an. Eine fehlende oder mehrdeutige Pulsphase kann Lücken lassen. Die Schätzung umfasst Tempoklasse, Taktart und eine unkalibrierte Konfidenz.
 
-**Lücken und Prüfbedarf:** FR-001, 007–008, 010–013 und 015 nur teilweise. Batch-Fortschritt als Anzahl verarbeiteter Tracks und eine Onset-Stärke sind vorhanden; Prozent-/Einzeltrackfortschritt und vollständige Beatfindung sind damit nicht belegt. Offen/nicht belegt: FR-002–006, 009, 014, 016–017: individuelle Beats, Confidence, Taktarterkennung, Track-Tap, Varianz und spezifizierte Filter-/Histogrammverfahren. FX-Tap ist kein Track-Tap. Synthetische Tests belegen keine Musikgenauigkeit. Der [Einzelabgleich](G01_SPEC03_BPM_AUDIT.md) enthält Befunde für alle 17 FR und acht SC.
+**P03b** In [Prepare](../../ui/library.slint) lassen sich Titel markieren und nacheinander analysieren. Die Anzeige nennt Titelnummer, Einzel- und Gesamtfortschritt, geschätzte Restzeit sowie Erfolge und Fehler. Die Bibliothek speichert die Analyse getrennt von der manuellen BPM-Korrektur im Beatgrid. Die Korrektur gilt beim nächsten Laden. Für geladene Decks gibt es [Track-Tap](../../src/controller/track_tap.rs) ab vier gleichmäßigen Taps. Nach fünf Sekunden Pause beginnt die Zählung neu.
 
-**Quellnachweise:** [src/audio_analyzer.rs](../../src/audio_analyzer.rs), [src/tempo.rs](../../src/tempo.rs), [src/beatgrid.rs](../../src/beatgrid.rs), [src/fx_timing.rs](../../src/fx_timing.rs).
+**Stand vom 12.12.2026** Die Implementierung ist lokal. Die Messziele für Erkennungsqualität, Laufzeit und Stabilität bleiben bis zur gemeinsamen Abnahme offen. Der [frühere Einzelabgleich](G01_SPEC03_BPM_AUDIT.md) beschreibt einen älteren Quellstand.
 
-### 4. [MIDI Controller](4-midi-controller/spec.md) — Teilweise
+### 4. [MIDI Controller](4-midi-controller/spec.md) — Lokal implementiert, Abnahme offen
 
-**Vorhanden:** MC4000-Ein-/Ausgabe, Steuerung, LEDs und Wiederverbindung vorhanden; FR-001–004 und 015 nur teilweise.
+Der [MIDI-Editor](../../ui/midi-mapping.slint) unterstützt Learn mit zehn Sekunden Wartezeit und direkte Zuweisungen für Noten, CC und Pitch Bend. [Profile](../../src/controller/midi_mapping/profile.rs) enthalten Deck-, Mixer- und Pad-Belegungen für DDJ-400, DDJ-SB3 und Party Mix. Eigene Belegungen haben Vorrang. Die LED-Ausgabe folgt dem aktuellen Mapping und ist für unbekannte Geräte zunächst aus. Die [Portverwaltung](../../src/controller/midi_mapping/ports.rs) verarbeitet bis zu 16 eindeutig benannte Eingänge separat. Der MC4000 behält seine eigene Anbindung. Gleichnamige, nicht eindeutig unterscheidbare Anschlüsse, physische LED-Zustände und Durchsatz bleiben bei der Abnahme zu berücksichtigen.
 
-**Lücken und Prüfbedarf:** FR-005–014, 016–018: genannte Pioneer-/Numark-Presets, generisches Mapping, MIDI-Learn, frei editierbare Mappings/Kurven, Aktivitätsanzeige, mehrere Geräte und 1000 Nachrichten/s. Physische MC4000-Qualifikation einschließlich Pitch bleibt offen.
+Die MIDI-Adressen stammen aus den Tabellen zum [DDJ-400](https://downloads.support.alphatheta.com/software_info/dj-controllers/DDJ-400/DDJ-400_MIDI_Message_List_E1.pdf), [DDJ-SB3](https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-sb3/ddj-sb3_midi_message_list_j2.pdf) und dem [Party-Mix-Profil](https://sources.debian.org/src/mixxx/2.5.0%2Bdfsg-3/res/controllers/Numark-Party-Mix.midi.xml).
 
-**Quellnachweise:** [src/mc4000.rs](../../src/mc4000.rs), [src/controller.rs](../../src/controller.rs), [docs/GUI_COMPONENTS.md](../../docs/GUI_COMPONENTS.md).
+### 5. [Streaming Integration](5-streaming-integration/spec.md) — Katalog lokal umgesetzt, Deck-Audio offen
 
-### 5. [Streaming Integration](5-streaming-integration/spec.md) — Nicht gefunden
+Der [Katalog](../../src/controller/stream_catalog/online.rs) verbindet Spotify, SoundCloud und TIDAL per OAuth mit PKCE. Er verwendet den verschlüsselten Tresor, erneuert Tokens und unterstützt Abmeldung, parallele Abfragen, persönliche Playlists, Metadaten, Cover, Filter, Folgeseiten, Verfügbarkeitshinweise und begrenzte Zwischenspeicherung. Spotify wird bei mehreren verbundenen Diensten ohne Freigabe zur gemeinsamen Katalogsuche separat ausgewählt.
 
-**Vorhanden:** Lokale Audio-Decoder sind keine Musikprovider-Integration.
-
-**Lücken und Prüfbedarf:** FR-001–017: OAuth, sichere Tokens, Spotify/SoundCloud/TIDAL-Suche, Playlists, Streaming-Wiedergabe, Qualität, Verfügbarkeit und Fehler. Providerrechte und aktuelle API-Bedingungen vor Planung prüfen.
-
-**Quellnachweise:** [src/media_input.rs](../../src/media_input.rs), [Cargo.toml](../../Cargo.toml).
+**Grenzen** Die [Einrichtung](5-streaming-integration/Einrichtung.md) beschreibt App-Registrierungen und Rücksprungadressen. Die Titelseite öffnet sich beim Anbieter. Für FR-007, FR-010 und den Wiedergabeteil von FR-011 fehlen die freigegebenen Partnerzugänge und die native Audioanbindung. Keine Laufzeit- oder Providerabnahme am 12.12.2026.
 
 ### 6. [Key Detection](6-key-detection/spec.md) — Teilweise
 

@@ -27,6 +27,17 @@ impl PlaybackSpeed {
         Self::new(base, rate)?;
         Self::new(base * (1. + f64::from(direction) * 0.02), rate)
     }
+    /// Temporary jog correction in signed basis points. One button nudge is 2%.
+    pub(crate) fn bent(base: f64, bps: i32, rate: u32) -> Result<Self, String> {
+        match bps {
+            0 | 200 | -200 => Self::nudged(base, bps / 200, rate),
+            -5000..=5000 => {
+                Self::new(base, rate)?;
+                Self::new(base * (1. + f64::from(bps) / 10_000.), rate)
+            }
+            _ => Err("Jog bend exceeds 50%".into()),
+        }
+    }
     pub fn output_rate(self) -> NonZeroU32 {
         self.output
     }

@@ -1,4 +1,5 @@
-//! Fixed four-voice one-shot bus. Decode/install is worker-only; rendering never allocates or locks.
+//! Fixed eight-voice one-shot bus. Decode/install is worker-only; rendering never allocates or locks.
+pub(crate) mod info;
 pub(crate) mod phrase;
 #[cfg(test)]
 pub(crate) mod qualification;
@@ -16,17 +17,61 @@ use std::{
     time::Duration,
 };
 
+pub(crate) const SLOT_COUNT: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PadSettings {
+    pub volume: u8,
+    pub looping: bool,
+}
+impl Default for PadSettings {
+    fn default() -> Self {
+        Self {
+            volume: 100,
+            looping: false,
+        }
+    }
+}
+impl PadSettings {
+    fn control_word(self) -> u32 {
+        u32::from(self.volume) | (u32::from(self.looping) << 8)
+    }
+}
+
+// Legacy sampler profiles stored exactly four entries per field.
+fn read_slots<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[Option<T>; SLOT_COUNT], D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Slots<T> {
+        Current([Option<T>; SLOT_COUNT]),
+        Legacy([Option<T>; 4]),
+    }
+    Ok(match Slots::deserialize(deserializer)? {
+        Slots::Current(slots) => slots,
+        Slots::Legacy(slots) => {
+            let mut entries = slots.into_iter();
+            std::array::from_fn(|_| entries.next().flatten())
+        }
+    })
+}
+
 pub(crate) const MAX_FRAMES: usize = 480_000;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Preferences {
     pub version: u8,
     pub gain: f32,
-    pub paths: [Option<PathBuf>; 4],
     #[serde(default)]
-    pub tuning: [Option<tools::Tuning>; 4],
-    #[serde(default)]
-    pub layers: [Option<tools::LayerPair>; 4],
+    pub pads: [PadSettings; SLOT_COUNT],
+    #[serde(deserialize_with = "read_slots")]
+    pub paths: [Option<PathBuf>; SLOT_COUNT],
+    #[serde(default, deserialize_with = "read_slots")]
+    pub tuning: [Option<tools::Tuning>; SLOT_COUNT],
+    #[serde(default, deserialize_with = "read_slots")]
+    pub layers: [Option<tools::LayerPair>; SLOT_COUNT],
     #[serde(default)]
     pub tonal: Option<tonal::Layout>,
 }
@@ -35,6 +80,7 @@ impl Default for Preferences {
         Self {
             version: 1,
             gain: 0.5,
+            pads: Default::default(),
             paths: Default::default(),
             tuning: Default::default(),
             layers: Default::default(),
@@ -46,6 +92,9 @@ impl Preferences {
     pub fn validate(&self) -> Result<(), String> {
         if self.version != 1 || !self.gain.is_finite() || !(0. ..=1.).contains(&self.gain) {
             return Err("Invalid sampler preferences".into());
+        }
+        if self.pads.iter().any(|pad| pad.volume > 100) {
+            return Err("Sampler pad level must be between 0 and 100%".into());
         }
         for (slot, entry) in self.tuning.iter().enumerate() {
             if let Some(tuning) = entry {
@@ -141,16 +190,29 @@ impl StereoFrame {
     }
 }
 
+// Low byte carries the gate and velocity. Bit 8 selects the generation written
+// by the group publisher, so a racing individual trigger keeps its own token.
+const GROUP_TRIGGER: u64 = 1 << 8;
+const COMMAND_STEP: u64 = 1 << 9;
+
+fn next_command(old: u64, playing: bool, velocity: u8) -> u64 {
+    (old & !(COMMAND_STEP - 1)).wrapping_add(COMMAND_STEP)
+        | (u64::from(velocity) << 1)
+        | u64::from(playing)
+}
+
 struct Bank {
     pcm: Vec<StereoFrame>,
     sequence: AtomicU64,
     frames: AtomicU32,
     rate: AtomicU32,
     pitch: AtomicU32,
+    settings: AtomicU32,
     requested: AtomicU64,
     published: AtomicU64,
     command: AtomicU64,
     play_generation: AtomicU64,
+    group_generation: AtomicU64,
     active: AtomicBool,
 }
 impl Bank {
@@ -165,12 +227,23 @@ impl Bank {
             frames: AtomicU32::new(0),
             rate: AtomicU32::new(48000),
             pitch: AtomicU32::new(1_f32.to_bits()),
+            settings: AtomicU32::new(PadSettings::default().control_word()),
             requested: AtomicU64::new(0),
             published: AtomicU64::new(0),
             command: AtomicU64::new(0),
             play_generation: AtomicU64::new(0),
+            group_generation: AtomicU64::new(0),
             active: AtomicBool::new(false),
         })
+    }
+    fn live_trigger(&self) -> (u64, u64) {
+        let command = self.command.load(Ordering::SeqCst);
+        let generation = if command & GROUP_TRIGGER != 0 {
+            &self.group_generation
+        } else {
+            &self.play_generation
+        };
+        (command, generation.load(Ordering::SeqCst))
     }
     fn ready(&self) -> bool {
         self.sequence.load(Ordering::SeqCst).is_multiple_of(2)
@@ -181,12 +254,12 @@ impl Bank {
 pub(crate) struct Shared {
     filters: &'static resample::Filters,
     pub(crate) pattern: phrase::Transport,
-    banks: [Bank; 4],
+    banks: [Bank; SLOT_COUNT],
     live_epoch: AtomicU64,
+    group_epoch: AtomicU64,
     tonal: AtomicU64,
     semitones: [f32; 25],
     gain: AtomicU32,
-    loop_mode: AtomicBool,
     output_rate: u32,
 }
 impl Shared {
@@ -197,14 +270,31 @@ impl Shared {
         Ok(Arc::new(Self {
             filters: resample::filters(),
             pattern: Default::default(),
-            banks: [Bank::new()?, Bank::new()?, Bank::new()?, Bank::new()?],
+            banks: [
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+                Bank::new()?,
+            ],
             live_epoch: AtomicU64::new(0),
+            group_epoch: AtomicU64::new(0),
             tonal: AtomicU64::new(0),
             semitones: std::array::from_fn(|i| 2_f32.powf((i as f32 - 12.) / 12.)),
             gain: AtomicU32::new(0.5f32.to_bits()),
-            loop_mode: AtomicBool::new(false),
             output_rate,
         }))
+    }
+    pub(crate) fn set_pad(&self, slot: usize, pad: PadSettings) -> Result<(), String> {
+        let bank = self.banks.get(slot).ok_or("Invalid sampler pad")?;
+        if pad.volume > 100 {
+            return Err("Sampler pad level must be between 0 and 100%".into());
+        }
+        bank.settings.store(pad.control_word(), Ordering::Relaxed);
+        Ok(())
     }
     pub fn set_gain(&self, gain: f32) -> Result<(), String> {
         if !gain.is_finite() || !(0. ..=1.).contains(&gain) {
@@ -223,7 +313,7 @@ impl Shared {
         Ok(())
     }
     pub fn ready(&self, slot: usize) -> bool {
-        slot < 4 && self.pad_source(slot).pcm.ready()
+        slot < SLOT_COUNT && self.pad_source(slot).pcm.ready()
     }
     pub fn active(&self, slot: usize) -> bool {
         self.banks.get(slot).is_some_and(|b| {
@@ -231,10 +321,13 @@ impl Shared {
         })
     }
     fn command(&self, b: &Bank, playing: bool) {
+        self.command_velocity(b, playing, 127);
+    }
+    fn command_velocity(&self, b: &Bank, playing: bool, velocity: u8) {
         // Loading jobs and the UI can both command this pad.
         let mut old = b.command.load(Ordering::SeqCst);
         loop {
-            let next = (old & !1).wrapping_add(2) | u64::from(playing);
+            let next = next_command(old, playing, velocity);
             match b
                 .command
                 .compare_exchange_weak(old, next, Ordering::SeqCst, Ordering::SeqCst)
@@ -247,14 +340,70 @@ impl Shared {
         self.live_epoch.fetch_add(1, Ordering::Release);
     }
     pub fn play(&self, slot: usize) -> Result<(), String> {
-        let b = self.banks.get(slot).ok_or("Sampler slot must be1-4")?;
+        self.play_velocity(slot, 127)
+    }
+    pub fn play_velocity(&self, slot: usize, velocity: u8) -> Result<(), String> {
+        if !(1..=127).contains(&velocity) {
+            return Err("Invalid sampler note velocity".into());
+        }
+        let b = self.banks.get(slot).ok_or("Sampler slot must be 1–8")?;
         let source = self.pad_source(slot).pcm;
         if !source.ready() {
             return Err("Load a sample and finish preparation first".into());
         }
         b.play_generation
             .store(source.published.load(Ordering::SeqCst), Ordering::SeqCst);
-        self.command(b, true);
+        self.command_velocity(b, true, velocity);
+        Ok(())
+    }
+    /// Restart the selected loop pads on one output frame. Each voice then
+    /// advances at its own rate, including any tonal transposition.
+    pub(crate) fn play_together(&self, mask: u8) -> Result<(), String> {
+        const INVALID_SELECTION: &str = "Select at least two loaded loop pads";
+        if mask.count_ones() < 2 {
+            return Err(INVALID_SELECTION.into());
+        }
+        let group = self.group_epoch.load(Ordering::SeqCst);
+        let epoch = self.live_epoch.load(Ordering::Acquire);
+        let mut triggers = [(0, 0); SLOT_COUNT];
+        for (slot, control) in self.banks.iter().enumerate() {
+            if mask & (1 << slot) == 0 {
+                continue;
+            }
+            let command = control.command.load(Ordering::SeqCst);
+            let source = self.pad_source(slot).pcm;
+            let generation = source.published.load(Ordering::SeqCst);
+            if control.settings.load(Ordering::Relaxed) & 0x100 == 0 || !source.ready() {
+                return Err(INVALID_SELECTION.into());
+            }
+            triggers[slot] = (command, generation);
+        }
+        if !group.is_multiple_of(2)
+            || self.live_epoch.load(Ordering::Acquire) != epoch
+            || self
+                .group_epoch
+                .compare_exchange(group, group | 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+        {
+            return Err("Sampler source changed".into());
+        }
+        for (slot, (command, generation)) in triggers.into_iter().enumerate() {
+            if mask & (1 << slot) == 0 {
+                continue;
+            }
+            let control = &self.banks[slot];
+            control.group_generation.store(generation, Ordering::SeqCst);
+            let next = next_command(command, true, 127) | GROUP_TRIGGER;
+            // A newer individual trigger, stop or replacement wins this pad.
+            let _ = control.command.compare_exchange(
+                command,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            );
+        }
+        self.group_epoch.store(group.wrapping_add(2), Ordering::SeqCst);
+        self.live_epoch.fetch_add(1, Ordering::Release);
         Ok(())
     }
     pub fn stop(&self, slot: usize) {
@@ -264,7 +413,7 @@ impl Shared {
     }
     pub fn stop_all(&self) {
         self.pattern.stop();
-        for i in 0..4 {
+        for i in 0..SLOT_COUNT {
             self.stop(i);
         }
     }
@@ -275,7 +424,7 @@ impl Shared {
         }
     }
     pub fn begin_load(&self, slot: usize) -> Result<(u64, u64), String> {
-        let b = self.banks.get(slot).ok_or("Sampler slot must be1-4")?;
+        let b = self.banks.get(slot).ok_or("Sampler slot must be 1–8")?;
         self.command(b, false);
         let previous = b.requested.fetch_add(1, Ordering::SeqCst);
         Ok((previous.wrapping_add(1), previous))
@@ -363,6 +512,7 @@ impl Shared {
 }
 #[derive(Default)]
 struct Voice {
+    velocity_gain: f32,
     command: u64,
     increment: u64,
     filter_band: usize,
@@ -375,6 +525,10 @@ struct Voice {
     offset: [f32; 2],
     fade: u32,
     fade_total: u32,
+    level: f32,
+    target_level: f32,
+    level_step: f32,
+    level_remaining: u32,
 }
 impl Voice {
     // Private pattern/PFL voices have their own trigger generation and leave pad LEDs alone.
@@ -383,14 +537,43 @@ impl Voice {
         bank: &Shared,
         slot: usize,
         ramp: u32,
-        looping: bool,
         trigger: Option<(u64, u64)>,
     ) -> [f32; 2] {
+        let private = trigger.is_some();
+        let trigger = trigger.unwrap_or_else(|| bank.banks[slot].live_trigger());
+        self.render_trigger(bank, slot, ramp, trigger, private)
+    }
+    fn render_trigger(
+        &mut self,
+        bank: &Shared,
+        slot: usize,
+        ramp: u32,
+        (command, play_generation): (u64, u64),
+        private: bool,
+    ) -> [f32; 2] {
         let control = &bank.banks[slot];
-        let command = trigger.map_or_else(|| control.command.load(Ordering::SeqCst), |t| t.0);
         if command == self.command && !self.playing && self.fade == 0 {
             self.last = [0.; 2];
             return [0.; 2];
+        }
+        let settings = control.settings.load(Ordering::Relaxed);
+        let target = (settings & 0xff) as f32 * 0.01;
+        if !self.playing && self.fade == 0 {
+            self.level = target;
+            self.target_level = target;
+            self.level_remaining = 0;
+        } else if target != self.target_level {
+            self.target_level = target;
+            self.level_remaining = ramp;
+            self.level_step = (target - self.level) / ramp as f32;
+        }
+        if self.level_remaining > 0 {
+            self.level_remaining -= 1;
+            self.level = if self.level_remaining == 0 {
+                self.target_level
+            } else {
+                self.level + self.level_step
+            };
         }
         let source = bank.pad_source(slot);
         let b = source.pcm;
@@ -417,13 +600,15 @@ impl Voice {
             self.filter_band = resample::band(self.increment, output_rate);
         }
         if changed {
+            self.velocity_gain = if private {
+                1.
+            } else {
+                ((command >> 1) & 127) as f32 / 127.
+            };
             self.command = command;
             self.asset = sequence;
             self.phase = 0;
-            self.playing = ready
-                && command & 1 != 0
-                && trigger.map_or_else(|| control.play_generation.load(Ordering::SeqCst), |t| t.1)
-                    == generation;
+            self.playing = ready && command & 1 != 0 && play_generation == generation;
         }
         let mut value = [0.; 2];
         if ready && self.playing && self.phase < frames * u64::from(output_rate) {
@@ -435,7 +620,7 @@ impl Voice {
             value = source
                 .filters
                 .stereo(b, frames as usize, frame, fraction, self.filter_band)
-                .map(|sample| sample * envelope);
+                .map(|sample| sample * envelope * self.velocity_gain);
             if b.sequence.load(Ordering::SeqCst) != sequence
                 || b.requested.load(Ordering::SeqCst) != generation
             {
@@ -444,7 +629,7 @@ impl Voice {
             } else {
                 self.phase = self.phase.saturating_add(self.increment);
                 if self.phase >= frames * u64::from(output_rate) {
-                    if looping {
+                    if settings & 0x100 != 0 {
                         self.phase %= frames * u64::from(output_rate);
                         // Match the end ramp with a bounded fade-in at the wrap.
                         self.offset = [0.0; 2];
@@ -469,18 +654,21 @@ impl Voice {
             self.fade -= 1;
         }
         self.last = value;
-        if trigger.is_none() {
+        if !private {
             control.active.store(self.playing, Ordering::Release);
         }
-        value
+        value.map(|sample| sample * self.level)
     }
 }
 pub(crate) struct Bus {
     pattern_clock: phrase::Clock,
     shared: Arc<Shared>,
-    voices: [Voice; 4],
+    voices: [Voice; SLOT_COUNT],
     live_epoch: u64,
+    live_triggers: [(u64, u64); SLOT_COUNT],
     live_mask: u8,
+    peak_gain: f32,
+    peak_release: f32,
     channels: u16,
     rate: u32,
     channel: u16,
@@ -500,7 +688,10 @@ impl Bus {
             shared,
             voices: Default::default(),
             live_epoch: 0,
+            live_triggers: [(0, 0); SLOT_COUNT],
             live_mask: 0,
+            peak_gain: 1.,
+            peak_release: 1. / rate.div_ceil(20).max(1) as f32,
             channels,
             rate,
             channel: 0,
@@ -511,30 +702,57 @@ impl Bus {
             ramp: rate.div_ceil(200).max(1),
         }
     }
-    fn mix_live_pads(&mut self) {
+    // Take one snapshot per command change at the frame boundary. If a group
+    // overlaps the read, keep the previous frame's commands without spinning.
+    fn refresh_live_triggers(&mut self) {
         let epoch = self.shared.live_epoch.load(Ordering::Acquire);
-        if epoch != self.live_epoch {
-            self.live_epoch = epoch;
-            self.live_mask = 0b1111;
+        if epoch == self.live_epoch {
+            return;
         }
+        let group = self.shared.group_epoch.load(Ordering::SeqCst);
+        if !group.is_multiple_of(2) {
+            return;
+        }
+        let next = self.shared.banks.each_ref().map(Bank::live_trigger);
+        if self.shared.group_epoch.load(Ordering::SeqCst) != group {
+            return;
+        }
+        self.live_triggers = next;
+        self.live_epoch = epoch;
+        self.live_mask = u8::MAX;
+    }
+    fn mix_live_pads(&mut self) {
+        self.refresh_live_triggers();
         let mut pending = self.live_mask;
         if pending == 0 {
             return;
         }
-        let looping = self.shared.loop_mode.load(Ordering::Acquire);
+        let mut mix = [0.; 2];
+        let mut voices = 0_u8;
         while pending != 0 {
             let slot = pending.trailing_zeros() as usize;
             let bit = 1 << slot;
             pending &= !bit;
             let voice = &mut self.voices[slot];
-            let frame = voice.render(&self.shared, slot, self.ramp, looping, None);
-            self.frame[0] += frame[0] * 0.25 * self.gain;
-            self.frame[1] += frame[1] * 0.25 * self.gain;
+            let frame = voice.render_trigger(
+                &self.shared,
+                slot,
+                self.ramp,
+                self.live_triggers[slot],
+                false,
+            );
+            mix[0] += frame[0];
+            mix[1] += frame[1];
+            voices += u8::from(voice.playing || frame != [0.; 2]);
             // Let the first silent frame clear the last value used for retrigger crossfades.
             if !voice.playing && voice.fade == 0 && voice.last == [0.; 2] {
                 self.live_mask &= !bit;
             }
         }
+        // Preserve the established four-pad level and reserve headroom for denser mixes.
+        let gain = self.gain / f32::from(voices.max(4));
+        self.frame[0] += mix[0] * gain;
+        self.frame[1] += mix[1] * gain;
     }
 }
 impl Iterator for Bus {
@@ -555,6 +773,14 @@ impl Iterator for Bus {
                 .frame(&self.shared)
                 .map(|v| v * self.gain);
             self.mix_live_pads();
+            // The live pads and pattern voices share this stereo bus. Reduce both sides by
+            // the same amount on overload, then release over 50 ms without lookahead.
+            let peak = self.frame[0].abs().max(self.frame[1].abs());
+            let ceiling = if peak > 1. { 1. / peak } else { 1. };
+            self.peak_gain = (self.peak_gain + self.peak_release).min(ceiling);
+            if self.peak_gain < 1. {
+                self.frame = self.frame.map(|v| (v * self.peak_gain).clamp(-1., 1.));
+            }
         }
         let value = if self.channels == 1 {
             (self.frame[0] + self.frame[1]) * 0.5
@@ -661,6 +887,13 @@ impl Load {
                     sample = pair.render(sample, shared.output_rate, &stopped)?;
                 }
                 stopped.check()?;
+                let category = if pair.is_some() {
+                    String::new()
+                } else {
+                    info::Details::read(&sample.path, &stopped).category
+                };
+                stopped.check()?;
+                let info = info::PadInfo::from_prepared(&sample, category, token);
                 let correction = tuning.filter(|t| t.digest == observed.digest);
                 if keep_playing {
                     shared.banks[slot]
@@ -678,6 +911,7 @@ impl Load {
                 )?;
                 Ok(Some(tools::Loaded {
                     path: sample.path,
+                    info,
                     observed,
                     tuning: correction,
                     pair,
@@ -716,26 +950,32 @@ impl Owner {
 pub(crate) struct State {
     pub shared: Arc<Shared>,
     pub preferences: Preferences,
-    pub observed: [Option<tools::Observation>; 4],
+    pub observed: [Option<tools::Observation>; SLOT_COUNT],
+    pub info: [Option<info::PadInfo>; SLOT_COUNT],
+    pub triggered: [Option<std::time::Instant>; SLOT_COUNT],
+    pub trigger_count: [u32; SLOT_COUNT],
     pub saved: Preferences,
     pub writable: bool,
     pub saving: bool,
     pub job: Option<Load>,
     pub restore: std::collections::VecDeque<(usize, PathBuf)>,
-    pub owners: [Owner; 4],
+    pub owners: [Owner; SLOT_COUNT],
 }
 impl State {
     pub fn new(shared: Arc<Shared>) -> Self {
         Self {
             shared,
             observed: Default::default(),
+            info: Default::default(),
+            triggered: Default::default(),
+            trigger_count: Default::default(),
             preferences: Default::default(),
             saved: Default::default(),
             writable: false,
             saving: false,
             job: None,
             restore: Default::default(),
-            owners: [Owner::None; 4],
+            owners: [Owner::None; SLOT_COUNT],
         }
     }
     pub fn cancel_load(&mut self) {
@@ -865,10 +1105,10 @@ mod tests {
     }
 
     #[test]
-    fn sampler_four_voices_headroom_routes_retrigger_stop_eof_and_level() {
+    fn sampler_eight_voices_headroom_routes_retrigger_stop_eof_and_level() {
         let shared = Shared::new(48000).unwrap();
         let prepared = sample(1., 4800);
-        for slot in 0..4 {
+        for slot in 0..SLOT_COUNT {
             install(&shared, slot, &prepared);
             shared.play(slot).unwrap();
         }
@@ -881,6 +1121,9 @@ mod tests {
             assert!((0. ..=1.).contains(&a));
             assert_eq!(bus.next(), Some(0.));
             assert_eq!(bus.next(), Some(0.));
+            if frame == 250 {
+                assert!((0..SLOT_COUNT).all(|slot| shared.active(slot)));
+            }
             if (250..4500).contains(&frame) {
                 assert_eq!(a, 1.);
             }
@@ -888,7 +1131,7 @@ mod tests {
                 assert_eq!(a, 0.);
             }
         }
-        assert!((0..4).all(|i| !shared.active(i)));
+        assert!((0..SLOT_COUNT).all(|i| !shared.active(i)));
         shared.play(0).unwrap();
         bus.by_ref().take(1200).for_each(drop);
         assert_eq!(bus.next(), Some(0.25));
@@ -896,7 +1139,7 @@ mod tests {
         assert_eq!(bus.next(), Some(0.25)); // one cached complete stereo frame
         bus.by_ref().take(1200).for_each(drop);
         assert!(bus.by_ref().take(32).all(|v| v == 0.));
-        for i in 0..4 {
+        for i in 0..SLOT_COUNT {
             shared.play(i).unwrap();
         }
         bus.by_ref().take(1200).for_each(drop);
@@ -904,7 +1147,68 @@ mod tests {
         bus.by_ref().take(1200).for_each(drop);
         assert!(bus.by_ref().take(32).all(|v| v == 0.));
         assert!(shared.set_gain(f32::NAN).is_err());
-        assert!(shared.play(4).is_err());
+        assert!(shared.play(SLOT_COUNT).is_err());
+    }
+    #[test]
+    fn pad_level_ramps_while_an_independent_one_shot_ends() {
+        let bank = Shared::new(48000).unwrap();
+        bank.set_gain(1.).unwrap();
+        let clip = sample(1., 2400);
+        install(&bank, 0, &clip);
+        install(&bank, 7, &clip);
+        let mut settings = PadSettings {
+            volume: 0,
+            looping: true,
+        };
+        bank.set_pad(7, settings).unwrap();
+        bank.play(0).unwrap();
+        bank.play(7).unwrap();
+        let mut bus = Bus::new(bank.clone(), 1, 48000);
+        for _ in 0..3000 {
+            let _ = bus.next();
+        }
+        assert!(!bank.active(0) && bank.active(7));
+        assert_eq!(bus.next(), Some(0.));
+        settings.volume = 100;
+        bank.set_pad(7, settings).unwrap();
+        let first = bus.next().unwrap();
+        assert!(first > 0. && first < 0.002);
+        for _ in 0..239 {
+            let _ = bus.next();
+        }
+        assert_eq!(bus.next(), Some(0.25));
+        settings.looping = false;
+        bank.set_pad(7, settings).unwrap();
+        for _ in 0..2401 {
+            let _ = bus.next();
+        }
+        assert!(!bank.active(7));
+    }
+
+    #[test]
+    fn legacy_sampler_profile_keeps_slots_and_roundtrips_an_eighth_assignment() {
+        let path = std::env::temp_dir().join("snare.wav");
+        let raw = serde_json::json!({
+            "version": 1, "gain": 0.5, "paths": [null, &path, null, null]
+        });
+        let mut prefs: Preferences = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(prefs.paths[1].as_ref(), Some(&path));
+        assert!(prefs.paths[4..].iter().all(Option::is_none));
+        assert_eq!(prefs.pads, [PadSettings::default(); SLOT_COUNT]);
+        prefs.pads[7] = PadSettings {
+            volume: 37,
+            looping: true,
+        };
+        prefs.paths[7] = Some(path);
+        let copy: Preferences =
+            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
+        assert_eq!(copy, prefs);
+        let mut malformed = raw;
+        malformed["paths"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::Value::Null);
+        assert!(serde_json::from_value::<Preferences>(malformed).is_err());
     }
     #[test]
     fn sampler_generations_errors_clear_and_worker_publication_never_autoplay() {
@@ -1349,22 +1653,22 @@ mod tests {
     }
 
     #[test]
-    fn p19b_four_supported_pads_reject_additional_slots() {
+    fn p19b_eight_supported_pads_reject_additional_slots() {
         let shared = Shared::new(48000).unwrap();
         let prepared = sample(1., 4800);
 
-        // The active engine exposes four independent sampler slots.
-        for slot in 0..4 {
+        // The active engine exposes eight independent sampler slots (SLOT_COUNT).
+        for slot in 0..SLOT_COUNT {
             install(&shared, slot, &prepared);
         }
 
-        for i in 4..8 {
+        for i in SLOT_COUNT..SLOT_COUNT + 4 {
             assert!(shared.begin_load(i).is_err());
             assert!(shared.play(i).is_err());
             assert!(!shared.ready(i));
         }
         // All supported pads should be ready.
-        for i in 0..4 {
+        for i in 0..SLOT_COUNT {
             assert!(shared.ready(i));
         }
     }
@@ -1689,7 +1993,16 @@ mod tests {
 
     impl Shared {
         fn set_loop_mode(&self, mode: bool) {
-            self.loop_mode.store(mode, Ordering::Release);
+            for slot in 0..SLOT_COUNT {
+                self.set_pad(
+                    slot,
+                    PadSettings {
+                        looping: mode,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
         }
     }
 }

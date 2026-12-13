@@ -55,7 +55,8 @@ impl TrackEnergy {
         self.bass_power = 0.;
     }
 
-    pub(super) fn finish(mut self) -> Option<u8> {
+    /// Round the same continuous estimate separately for the DJ label and analysis percentage.
+    pub(super) fn levels(mut self) -> Option<(u8, u8)> {
         if self.frames > 0 {
             self.finish_window();
         }
@@ -64,12 +65,21 @@ impl TrackEnergy {
         }
         let mean = self.total_power / f64::from(self.windows);
         if mean < 1e-9 {
-            return Some(1);
+            return Some((1, 0));
         }
         let level = ((10. * mean.log10() + 48.) / 44.).clamp(0., 1.);
         let bass = (self.total_bass / self.total_power).clamp(0., 1.);
         let pulse = (self.changes / self.total_power).clamp(0., 1.);
-        Some(1 + (9. * (0.35 * level + 0.25 * bass + 0.4 * pulse)).round() as u8)
+        let energy = 0.35 * level + 0.25 * bass + 0.4 * pulse;
+        Some((
+            1 + (9. * energy).round() as u8,
+            (100. * energy).round() as u8,
+        ))
+    }
+
+    #[cfg(test)]
+    fn finish(self) -> Option<u8> {
+        self.levels().map(|(level, _)| level)
     }
 }
 

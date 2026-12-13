@@ -1,0 +1,29 @@
+import { CheckBox } from "std-widgets.slint";
+import { DjButton } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+
+export global MixDeleteDialog {
+    in property <string> name;
+    in property <bool> recorded;
+    in property <bool> busy;
+    in property <string> error;
+    in-out property <bool> keep-audio: true;
+    callback request(string);
+    callback resolve(bool);
+}
+
+export component MixDeletePanel inherits VerticalLayout {
+    padding: 14px; spacing: 8px;
+    Text { text: @tr("Permanently delete the mix session “{}”?",MixDeleteDialog.name); color: DjTheme.text-primary; wrap: word-wrap; }
+    if MixDeleteDialog.recorded : CheckBox { text: @tr("Keep recorded audio files"); checked <=> MixDeleteDialog.keep-audio; enabled: !MixDeleteDialog.busy; }
+    if MixDeleteDialog.recorded && !MixDeleteDialog.keep-audio : Text {
+        text: @tr("Audio segments belonging only to this session will also be deleted.") + " " + @tr("Restored sessions keep linked recordings."); color: DjTheme.warning; wrap: word-wrap;
+    }
+    if MixDeleteDialog.error != "" : Text { text: MessageText.display(MixDeleteDialog.error); color: DjTheme.warning; wrap: word-wrap; }
+    HorizontalLayout {
+        Rectangle { horizontal-stretch: 1; }
+        DjButton { text: @tr("Cancel"); primary: true; enabled: !MixDeleteDialog.busy; init => {self.focus();} clicked => {MixDeleteDialog.resolve(false);} }
+        DjButton { text: @tr("Delete"); enabled: !MixDeleteDialog.busy; clicked => {MixDeleteDialog.resolve(true);} }
+    }
+}

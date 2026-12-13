@@ -1,0 +1,8 @@
+export global MixerScale {
+    public pure function bass-mid-high(value: float) -> float {
+        return value <= 0.5 ? (value - 0.5) * 48 : (value - 0.5) * 24;
+    }
+    public pure function position(db: float) -> float {
+        return db <= 0 ? 0.5 + db / 48 : 0.5 + db / 24;
+    }
+}

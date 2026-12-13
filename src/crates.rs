@@ -1,5 +1,5 @@
 //! Hierarchical named track collections. No filesystem or audio operations.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 pub const MAX_CRATES: usize = 1024;
 pub const MAX_MEMBERSHIPS: usize = 1_000_000;
 pub const MAX_CRATE_DEPTH: usize = 16;
@@ -30,12 +30,34 @@ fn name(value: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 fn smart_query(value: &str) -> Result<String, String> {
+    if let Some(expression) = value.strip_prefix(crate::library::rules::PREFIX) {
+        let filter = crate::library::rules::Filter::parse(expression, true)?;
+        return Ok(format!(
+            "{}{}",
+            crate::library::rules::PREFIX,
+            filter.expression()
+        ));
+    }
     let value = value.trim().to_lowercase();
     if value.is_empty() || value.chars().count() > 512 || value.chars().any(char::is_control) {
         return Err("Smart crate query must contain 1–512 printable characters".into());
     }
     Ok(value)
 }
+pub(crate) fn validate_hierarchy(parents: &HashMap<i32, Option<i32>>) -> Result<(), String> {
+    for &id in parents.keys() {
+        let mut current = Some(id);
+        for _ in 0..MAX_CRATE_DEPTH {
+            let Some(node) = current else { break };
+            current = *parents.get(&node).ok_or("Crate parent no longer exists")?;
+        }
+        if current.is_some() {
+            return Err("Invalid crate hierarchy or depth limit exceeded".into());
+        }
+    }
+    Ok(())
+}
+
 impl CrateCatalog {
     pub fn validate(&self, track_ids: &HashSet<i32>) -> Result<(), String> {
         if self.entries.len() > MAX_CRATES || self.last_id < 0 || self.last_id == i32::MAX {
@@ -59,25 +81,7 @@ impl CrateCatalog {
             }
             count += entry.tracks.len();
         }
-        for entry in &self.entries {
-            let mut parent_id = entry.parent_id;
-            let mut depth = 1;
-            while let Some(id) = parent_id {
-                if id == entry.id || depth >= MAX_CRATE_DEPTH {
-                    return Err("Invalid crate hierarchy or depth limit exceeded".into());
-                }
-                let parent = self
-                    .entries
-                    .iter()
-                    .find(|candidate| candidate.id == id)
-                    .ok_or("Crate parent no longer exists")?;
-                if parent.id >= entry.id {
-                    return Err("Crate parent must precede its child".into());
-                }
-                parent_id = parent.parent_id;
-                depth += 1;
-            }
-        }
+        validate_hierarchy(&self.entries.iter().map(|c| (c.id, c.parent_id)).collect())?;
         if count > MAX_MEMBERSHIPS {
             return Err("Crate membership limit exceeded".into());
         }
@@ -206,6 +210,18 @@ impl CrateCatalog {
         }
         depth
     }
+    pub fn move_under(&mut self, id: i32, parent_id: Option<i32>) -> Result<(), String> {
+        let mut parents: HashMap<_, _> = self.entries.iter().map(|c| (c.id, c.parent_id)).collect();
+        *parents.get_mut(&id).ok_or("Crate no longer exists")? = parent_id;
+        validate_hierarchy(&parents)?;
+        self.entries
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or("Crate no longer exists")?
+            .parent_id = parent_id;
+        Ok(())
+    }
+
     pub fn rename(&mut self, id: i32, value: &str) -> Result<(), String> {
         let query = self
             .entries

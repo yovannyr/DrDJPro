@@ -1,0 +1,95 @@
+import { DjTheme } from "theme.slint";
+
+export global BeatMonitor {
+    in property <int> master: -1;
+    in property <bool> engaged;
+    in property <int> left-bar;
+    in property <int> left-beat;
+    in property <int> left-count;
+    in property <int> right-bar;
+    in property <int> right-beat;
+    in property <int> right-count;
+    in property <bool> has-phase;
+    in property <bool> aligned;
+    in property <float> phase;
+    in property <string> phase-text: "—";
+    in property <string> delta-text: "—";
+    in property <string> drift-text: "—";
+}
+
+component Readout inherits Text {
+    color: DjTheme.text-primary;
+    font-family: DjTheme.font-numeric;
+    font-size: 11px;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+    overflow: elide;
+}
+
+component BeatRow inherits HorizontalLayout {
+    in property <string> deck;
+    in property <color> accent;
+    in property <bool> leader;
+    in property <int> bar;
+    in property <int> beat;
+    in property <int> count;
+    spacing: 2px;
+    Readout { text: root.deck; width: 14px; color: root.accent; font-weight: 700; }
+    Readout {
+        width: 42px; text: root.leader ? "MASTER" : BeatMonitor.engaged ? "SYNC" : "";
+        color: root.leader ? DjTheme.cue-amber : DjTheme.play-green;
+        font-size: 10px; font-weight: 700;
+    }
+    Readout { width: 36px; text: root.count > 0 ? "" + root.bar : "—"; color: DjTheme.text-secondary; }
+    Rectangle {
+        horizontal-stretch: 1;
+        background: DjTheme.panel-dark;
+        for item[i] in root.count : Rectangle {
+            property <bool> current: i + 1 == root.beat;
+            x: parent.width * i / max(1, root.count);
+            width: max(1px, parent.width / max(1, root.count) - 1px);
+            y: 2px; height: parent.height - 4px;
+            border-radius: DjTheme.radius-small;
+            background: !self.current ? DjTheme.control-bg : i == 0 ? DjTheme.cue-amber : root.accent;
+            Readout {
+                text: "" + (i + 1);
+                font-size: root.count > 10 ? 8px : 11px;
+                font-weight: parent.current ? 700 : 500;
+                color: parent.current ? DjTheme.panel-dark : i == 0 ? DjTheme.cue-amber : DjTheme.text-secondary;
+            }
+        }
+    }
+}
+
+export component BeatMonitorStrip inherits Rectangle {
+    min-width: 820px;
+    height: 24px;
+    background: DjTheme.panel-bg;
+    HorizontalLayout {
+        spacing: 4px;
+        BeatRow {
+            horizontal-stretch: 1; deck: "A"; accent: DjTheme.deck-a;
+            leader: BeatMonitor.master == 0;
+            bar: BeatMonitor.left-bar; beat: BeatMonitor.left-beat; count: BeatMonitor.left-count;
+        }
+        Readout { width: 92px; text: "Δ " + BeatMonitor.delta-text + " BPM"; }
+        Rectangle {
+            width: 78px; height: 10px; background: DjTheme.panel-dark;
+            Rectangle { width: 1px; x: (parent.width - self.width) / 2; background: DjTheme.text-secondary; }
+            if BeatMonitor.has-phase : Rectangle {
+                width: 4px; x: (parent.width - self.width) * (0.5 + BeatMonitor.phase);
+                background: BeatMonitor.aligned ? DjTheme.play-green : DjTheme.warning;
+            }
+        }
+        Readout {
+            width: 42px; text: BeatMonitor.phase-text;
+            color: BeatMonitor.aligned ? DjTheme.play-green : DjTheme.text-primary;
+        }
+        Readout { width: 110px; text: BeatMonitor.drift-text + " ms/min"; color: DjTheme.text-secondary; }
+        BeatRow {
+            horizontal-stretch: 1; deck: "B"; accent: DjTheme.deck-b;
+            leader: BeatMonitor.master == 1;
+            bar: BeatMonitor.right-bar; beat: BeatMonitor.right-beat; count: BeatMonitor.right-count;
+        }
+    }
+}

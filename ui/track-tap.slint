@@ -1,0 +1,22 @@
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+export global TrackTap {
+    callback open-track(int); callback tap(); callback dismiss();
+    in property <bool> active; in property <int> count; in property <string> bpm;
+    in property <string> title; in property <string> status;
+}
+export component TrackTapPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    VerticalLayout {
+        padding: 14px; spacing: 8px;
+        Text { text: @tr("Track tap tempo") + " · " + TrackTap.title; color: DjTheme.text-primary; overflow: elide; }
+        Text { text: @tr("Tap four steady beats with Space to save the tempo. For a new grid, the first tap marks bar 1."); color: DjTheme.text-secondary; wrap: word-wrap; }
+        Text { text: @tr("Taps") + "  " + TrackTap.count + (TrackTap.bpm == "" ? "" : "    " + TrackTap.bpm + " BPM"); color: DjTheme.text-primary; }
+        Text { text: MessageText.display(TrackTap.status); color: DjTheme.text-secondary; wrap: word-wrap; }
+        HorizontalLayout { spacing: 8px;
+            Button { text: @tr("TAP"); enabled: TrackTap.active; clicked => { TrackTap.tap(); } }
+            Button { text: @tr("Close"); clicked => { TrackTap.dismiss(); } }
+        }
+    }
+}

@@ -7,7 +7,7 @@ pub(super) fn schema(db: &Connection) -> Result<(), String> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS imported_sets(name TEXT PRIMARY KEY,project TEXT NOT NULL CHECK(length(CAST(project AS BLOB))<=8388608)) STRICT;").map_err(|e|e.to_string())
 }
 #[derive(Clone)]
-pub(crate) struct Sets(SyncSender<Command>);
+pub(crate) struct Sets(pub(super) SyncSender<Command>);
 impl Worker {
     pub(crate) fn portable_sets(&self) -> Sets {
         Sets(self.tx.clone())

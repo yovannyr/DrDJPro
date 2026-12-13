@@ -1,4 +1,4 @@
-use super::{Complex, CHROMA_FFT_SIZE, CHROMA_HOP};
+use super::{CHROMA_FFT_SIZE, CHROMA_HOP};
 
 const BANDS: usize = 8;
 type Profile = [f32; BANDS];
@@ -26,7 +26,7 @@ impl PhraseSpectrum {
         }
     }
 
-    pub(super) fn push(&mut self, fft: Option<&[Complex<f32>]>) {
+    pub(super) fn push(&mut self, power_spectrum: Option<&[f32]>) {
         if self.rate < 16_000 {
             return;
         }
@@ -39,9 +39,7 @@ impl PhraseSpectrum {
         let mut profile = [0.; BANDS];
         let mut start = 1; // exclude DC
         for (level, &end) in profile.iter_mut().zip(&self.band_ends) {
-            let power = fft.map_or(0., |bins| {
-                bins[start..end].iter().map(|z| z.norm_sqr()).sum()
-            });
+            let power = power_spectrum.map_or(0., |bins| bins[start..end].iter().sum());
             *level = 10. * (power / (CHROMA_FFT_SIZE as f32).powi(2)).max(1e-7).log10();
             start = end;
         }
@@ -123,8 +121,8 @@ mod tests {
         for rate in [16_000, 48_000] {
             let mut history = PhraseSpectrum::new(rate);
             let tone = |hz: usize| {
-                let mut bins = vec![Complex::default(); CHROMA_FFT_SIZE];
-                bins[hz * CHROMA_FFT_SIZE / rate as usize].re = 1000.;
+                let mut bins = vec![0.; CHROMA_FFT_SIZE / 2 + 1];
+                bins[hz * CHROMA_FFT_SIZE / rate as usize] = 1_000_000.;
                 bins
             };
             let low = tone(120);

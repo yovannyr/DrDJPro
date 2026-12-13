@@ -2,6 +2,21 @@
 mod handbook;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=GITHUB_REF_NAME");
+    println!("cargo:rerun-if-env-changed=GITHUB_REF_TYPE");
+    if let Some(tag) = std::env::var("GITHUB_REF_NAME")
+        .ok()
+        .filter(|_| std::env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag"))
+        .and_then(|tag| tag.strip_prefix("desktop-preview-").map(str::to_owned))
+    {
+        if !tag.is_empty()
+            && tag
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c))
+        {
+            println!("cargo:rustc-env=DRDJ_BUILD_RELEASE_VERSION={tag}");
+        }
+    }
     handbook::generate();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // Nested Slint window constructors exceed the default 1 MiB main stack

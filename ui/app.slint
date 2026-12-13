@@ -1,20 +1,60 @@
+import { MixerScale } from "mixer-scale.slint";
+import { PerformanceBank } from "performance-bank.slint";
+import { MasteringPanel } from "mastering.slint";
+export { MasteringDesk } from "mastering.slint";
+import { KeyRelationLabel, KeyRelationView, KeyRelationStyle, KeyRating } from "key-relation.slint";
+export { KeyRating, KeyRelationView, MixStrategy } from "key-relation.slint";
 import { DialogLayer, DialogPage } from "dialog-layer.slint";
+import { CloudDialog } from "cloud-sync.slint";
+import { BroadcastDialog } from "broadcast.slint";
+export { BroadcastDialog, BroadcastLayer, BroadcastLine } from "broadcast.slint";
+export { BroadcastHistory, BroadcastSessionRow } from "broadcast-history.slint";
+export { MusicLinks, MusicLinkRow } from "music-links.slint";
+export { CloudDialog } from "cloud-sync.slint";
 export { DialogPage } from "dialog-layer.slint";
 export { MessageText, LocalizedDetail } from "message-text.slint";
 import { MessageText, LocalizedDetail } from "message-text.slint";
 import { SectionJumpView } from "section-jump.slint";
+export { PhraseGuide, PhraseRegion, PhraseBar } from "phrase-guide.slint";
+import { TempoSync } from "tempo-sync.slint";
+import { BeatMonitorStrip } from "beat-monitor.slint";
+export { BeatMonitor } from "beat-monitor.slint";
+export { TempoSync } from "tempo-sync.slint";
+export { TrackTap } from "track-tap.slint";
+import { MidiMapping } from "midi-mapping.slint";
+export { MidiMapping } from "midi-mapping.slint";
+import { VideoMixer } from "video-mixer.slint";
+export { VideoMixer } from "video-mixer.slint";
+import { WaveformLab } from "waveform-lab.slint";
+export { WaveformLab } from "waveform-lab.slint";
+export { WaveformHover, WaveformReading } from "waveform-tooltip.slint";
 // DRDJPRO CONNECTED LAYOUT — generated from local source
 import "layout-fonts/Inter-Regular.ttf";
 import "layout-fonts/Inter-SemiBold.ttf";
 import "layout-fonts/Inter-Bold.ttf";
 import "layout-fonts/JetBrainsMono-Regular.ttf";
 import "layout-fonts/JetBrainsMono-SemiBold.ttf";
-import { DjTheme, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow, DeckSlotData } from "theme.slint";
-export { LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow, DeckSlotData } from "theme.slint";
+import { DjTheme, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow, SampleBrowserRow, ExtraMixerRow, DeckSlotData } from "theme.slint";
+export { LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow, SampleBrowserRow, ExtraMixerRow, DeckSlotData } from "theme.slint";
 export { RemoteDisplayWindow } from "remote-display.slint";
 export { WebBrowserWindow } from "web_view.slint";
 export { ItunesDialog,ItunesRow } from "itunes.slint";
-export { PlanningDialog } from "set-planning.slint";
+export { PlanningDialog, PlaylistTransitionView, PlaylistGenreOption, PlaylistRecommendation } from "set-planning.slint";
+import { PlanningDialog } from "set-planning.slint";
+export { PrepareTagsDialog } from "prepare-tags.slint";
+export { PrepareTimeline, PrepareCue } from "prepare-timeline.slint";
+export { CamelotWheelDialog, WheelKey } from "camelot-wheel.slint";
+export { HarmonyViews, KeyBin } from "harmony-views.slint";
+export { RecordingDialog, RecordingRow } from "recording.slint";
+export { StemDialog, StemRow } from "stem-control.slint";
+export { RemixDialog, RemixRow } from "live-remix.slint";
+import { RecordingDialog } from "recording.slint";
+import { HarmonyViews } from "harmony-views.slint";
+export { HarmonicFinderDialog, FinderRow } from "harmonic-finder.slint";
+export { DuplicateScanDialog, DuplicateScanRow } from "duplicate-scan.slint";
+import { LibraryRuleEditor } from "library-filters.slint";
+export { LibraryFilterDialog } from "library-filters.slint";
+export { MixDeleteDialog } from "mix-delete.slint";
 export { TimelineDialog, TimelineRow, TimelineRange } from "set-timeline.slint";
 export { PadPatternDialog } from "pad-patterns.slint";
 export { SourceMonitorDialog } from "source-monitor.slint";
@@ -37,7 +77,8 @@ import { ModernView } from "modern-view.slint";
 import { VirtualPlatter, ChannelMeter, HotCuePad, NudgeHold, LibraryButton, DjAction } from "controls.slint";
 import { WaveformStrip, DetailWaveform } from "waveform.slint";
 import { CompactDeck, DeckPlaceholder } from "deck.slint";
-import { CratePanel, TrackLibrary } from "library.slint";
+import { CratePanel, TrackLibrary, MixHistoryRow, MixTransitionRow, MixQuery, MixTotalsView, MixReplayPoint, MixBreakdownRow } from "library.slint";
+export { MixHistoryRow, MixTransitionRow, MixQuery, MixTotalsView, MixMonthView, MixReplayPoint, MixBreakdownRow } from "library.slint";
 import { ImportReviewRow, ImportReviewPanel } from "import-review.slint";
 export { ImportReviewRow } from "import-review.slint";
 import { MetadataDiagnosisView } from "metadata-diagnosis.slint";
@@ -45,11 +86,15 @@ export { MetadataDiagnosisView } from "metadata-diagnosis.slint";
 import { ChordPairRow, ChordPairSettings } from "chord-pair.slint";
 export { ChordPairRow, ChordPairSettings } from "chord-pair.slint";
 import { GigRuleView } from "gig-planning.slint";
+import { ExtraMixerStrip, MixerCheckBox } from "extra-mixer.slint";
+import { MixerRouting } from "mixer-routing.slint";
+import { SamplerPad } from "sampler-pad.slint";
 import { SampleBrowserPanel } from "sample-browser.slint";
 export { GigRuleView } from "gig-planning.slint";
 import { EqStrip, FxStrip } from "editors.slint";
 
-import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox, Palette, TextEdit } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox, Palette, TextEdit, ScrollView } from "std-widgets.slint";
+import { DvsMeter } from "dvs-meter.slint";
 import { DjButton as Button } from "dj-button.slint";
 
 
@@ -91,7 +136,12 @@ export component AppWindow inherits Window {
     private property <bool> dialog-open: root.dialog-stack.length > 0;
     private property <int> dialog-focus-request;
     changed dialog-open => {
-        if root.dialog-open { root.release-active-hot-cue-key(); dialogs.show(); root.dialog-focus-request += 1; }
+        if root.dialog-open {
+            root.release-active-hot-cue-key();
+            root.cancel-performance-pad(0); root.cancel-performance-pad(1);
+            root.cancel-performance-pad(2); root.cancel-performance-pad(3);
+            dialogs.show(); root.dialog-focus-request += 1;
+        }
         else { dialogs.close(); }
     }
     dialogs := PopupWindow {
@@ -108,6 +158,16 @@ export component AppWindow inherits Window {
     }
     private property <bool> settings-open;
     in property <string> app-version;
+    in property<string> update-message;
+    in property<string> update-notes;
+    in property<string> update-version;
+    in property<bool> update-available;
+    in property<bool> update-busy;
+    in property<bool> update-downloading;
+    private property<bool> update-beta;
+    callback check-updates(bool);
+    callback stage-update();
+    callback cancel-update();
     in property <int> language-index;
     callback choose-language(int);
     public pure function language-save-error() -> string { return @tr("Sprache konnte nicht gespeichert werden."); }
@@ -190,7 +250,10 @@ export component AppWindow inherits Window {
         }
         else if action == MenuAction.two-decks || action == MenuAction.four-slots {
             let four = action == MenuAction.four-slots;
-            if root.four-decks != four { root.four-decks = four; root.layout-changed(); }
+            if root.four-decks != four && !root.block-deck-change(four) {
+                root.four-decks = four;
+                root.layout-changed();
+            }
         }
         else if action == MenuAction.remote { root.show-remote-display(); }
         else if action == MenuAction.web { root.show-browser(false); }
@@ -259,6 +322,7 @@ export component AppWindow inherits Window {
     default-font-size: 12px;
     // Layout-only view state; A/B source data and engine ownership stay unchanged.
     in-out property <bool> four-decks: false;
+    callback block-deck-change(bool) -> bool;
     in-out property <LayoutMode> view-mode: LayoutMode.Classic;
     out property <int> layout-index: root.view-mode == LayoutMode.Classic ? 0 : (root.view-mode == LayoutMode.Modern ? 1 : 2);
     in-out property <bool> modern-library-open: true;
@@ -303,6 +367,9 @@ export component AppWindow inherits Window {
             else if action == DeckAction.monitor { root.monitor-cue-b = !root.monitor-cue-b; root.monitor-cue-changed(1); }
             else if action == DeckAction.fx { root.usb-finder-open=false; root.fx-open = true; }
             else if action == DeckAction.edit { root.grid-right(); }
+        } else if root.four-decks && (deck == 2 || deck == 3) {
+            if action == DeckAction.load { root.extra-action(deck - 2, root.selected-playable ? 1 : 0); }
+            else if action == DeckAction.play-pause { root.extra-action(deck - 2, 2); }
         }
     }
     modern-hold-started(deck, action, slot) => {
@@ -350,17 +417,17 @@ export component AppWindow inherits Window {
             root.mixer-changed();
         } else if deck == 0 {
             if kind == ControlKind.gain { root.eq-trim-a = value * 24 - 12; root.eq-changed(0); }
-            else if kind == ControlKind.high { root.eq-high-a = value * 36 - 24; root.eq-changed(0); }
-            else if kind == ControlKind.mid { root.eq-mid-a = value * 36 - 24; root.eq-changed(0); }
-            else if kind == ControlKind.low { root.eq-low-a = value * 36 - 24; root.eq-changed(0); }
+            else if kind == ControlKind.high { root.eq-high-a = MixerScale.bass-mid-high(value); root.eq-changed(0); }
+            else if kind == ControlKind.mid { root.eq-mid-a = MixerScale.bass-mid-high(value); root.eq-changed(0); }
+            else if kind == ControlKind.low { root.eq-low-a = MixerScale.bass-mid-high(value); root.eq-changed(0); }
             else if kind == ControlKind.filter { root.eq-filter-a = value * 2 - 1; root.eq-changed(0); }
             else if kind == ControlKind.volume { root.channel-a = value; root.mixer-changed(); }
             else if kind == ControlKind.pitch { root.pitch-left(root.left-pitch-min + value * (root.left-pitch-max - root.left-pitch-min)); }
         } else if deck == 1 {
             if kind == ControlKind.gain { root.eq-trim-b = value * 24 - 12; root.eq-changed(1); }
-            else if kind == ControlKind.high { root.eq-high-b = value * 36 - 24; root.eq-changed(1); }
-            else if kind == ControlKind.mid { root.eq-mid-b = value * 36 - 24; root.eq-changed(1); }
-            else if kind == ControlKind.low { root.eq-low-b = value * 36 - 24; root.eq-changed(1); }
+            else if kind == ControlKind.high { root.eq-high-b = MixerScale.bass-mid-high(value); root.eq-changed(1); }
+            else if kind == ControlKind.mid { root.eq-mid-b = MixerScale.bass-mid-high(value); root.eq-changed(1); }
+            else if kind == ControlKind.low { root.eq-low-b = MixerScale.bass-mid-high(value); root.eq-changed(1); }
             else if kind == ControlKind.filter { root.eq-filter-b = value * 2 - 1; root.eq-changed(1); }
             else if kind == ControlKind.volume { root.channel-b = value; root.mixer-changed(); }
             else if kind == ControlKind.pitch { root.pitch-right(root.right-pitch-min + value * (root.right-pitch-max - root.right-pitch-min)); }
@@ -390,7 +457,9 @@ export component AppWindow inherits Window {
             }
         }
     }
-    library-toggle() => { root.modern-library-open = !root.modern-library-open; }
+    private property <bool> library-expanded: false;
+    private property <length> modern-deck-height: root.view-mode == LayoutMode.Classic ? 0px : (root.four-decks ? 920px : 550px);
+    library-toggle() => { root.library-expanded = !root.library-expanded; }
     out property <int> visible-layout-slots: root.four-decks ? 4 : 2;
     out property <int> supported-audio-deck-count: 2;
     in-out property <DeckSlotData> deck-c-data;
@@ -424,6 +493,37 @@ export component AppWindow inherits Window {
     callback controller-four-bar-loop(int);
     callback controller-hot-cue(int, int, bool, bool);
     callback pad-mode(int, bool, bool);
+    callback performance-pad(int,int,int,bool);
+    callback clear-performance-pad(int,int,int);
+    callback mapped-performance-pad(int,int,bool,int);
+    callback next-performance-mode(int);
+    callback cancel-performance-pad(int);
+    in-out property <int> left-performance-mode;
+    in-out property <int> right-performance-mode;
+    in property <int> left-performance-token;
+    in property <int> right-performance-token;
+    in property <int> c-performance-token;
+    in property <int> d-performance-token;
+    in property <int> c-active-pad-loop: -1;
+    in property <int> d-active-pad-loop: -1;
+    in property <int> c-pending-pad-loop: -1;
+    in property <int> d-pending-pad-loop: -1;
+    in property <[HotCueRow]> c-hot-cues;
+    in property <[HotCueRow]> d-hot-cues;
+    in property <[SavedLoopRow]> c-saved-loops;
+    in property <[SavedLoopRow]> d-saved-loops;
+    in-out property<bool> mastering-open;
+    in property<[float]> mastering-values;
+    in property<string> mastering-meter;
+    in property<string> mastering-loudness;
+    in property<bool> mastering-overload;
+    in property<[float]> mastering-spectrum;
+    callback mastering-edit(int,float);
+    callback mastering-preset(int,bool);
+    callback mastering-reorder(int,int);
+    in property<string> mastering-order;
+    in property <int> left-active-pad-loop: -1;
+    in property <int> right-active-pad-loop: -1;
     in property <bool> left-pad-sampler;
     in property <bool> right-pad-sampler;
     callback temporary-cue(int, bool, bool);
@@ -432,7 +532,8 @@ export component AppWindow inherits Window {
     callback controller-browser-action(int);
     callback controller-cancel-load-gesture();
     in-out property <bool> controller-browser-crates;
-    out property <bool> controller-editor-open: root.crate-editor-open || root.cover-label-editor.open || root.left-grid-editing || root.right-grid-editing || root.left-cue-editing || root.right-cue-editing || left-deck.loop-name-focused || right-deck.loop-name-focused;
+    out property <bool> controller-editor-open: (root.dialog-open && root.dialog-stack[root.dialog-stack.length - 1] == DialogPage.prepare-tags)
+        || root.crate-editor-open || root.cover-label-editor.open || root.left-grid-editing || root.right-grid-editing || root.left-cue-editing || root.right-cue-editing || left-deck.loop-name-focused || right-deck.loop-name-focused;
     out property <bool> controller-search-focused: track-library.search-focused || review.text-focused || track-library.diagnosis-text-focused || track-library.gig-text-focused || track-library.local-key-text-focused || track-library.chord-pair-text-focused || root.cue-trim-visible;
     callback focus-library-tracks();
     focus-library-tracks => { track-library.focus-tracks(); }
@@ -453,6 +554,8 @@ export component AppWindow inherits Window {
     in property <bool> table-columns-enabled: true;
     in property <bool> cover-overlay-enabled: true;
     callback toggle-cover-overlay();
+    in property <bool> library-grid-view;
+    callback toggle-library-grid();
     in-out property <CoverLabelEditor> cover-label-editor;
     callback open-cover-labels();
     callback save-cover-labels(int, string, string);
@@ -474,6 +577,9 @@ export component AppWindow inherits Window {
     in-out property <string> library-performance;
     pure callback external-drop-target(float, float) -> int;
     external-drop-target(px, py) => {
+        if py < deck-scroll.absolute-position.y / 1px || py >= (deck-scroll.absolute-position.y + deck-scroll.height) / 1px {
+            return -1;
+        }
         if root.menu-info-open || root.settings-open || !root.audio-enabled || root.audio-device-open || root.monitor-open || root.fx-open || root.sampler-open || root.usb-finder-open {
             return -1;
         }
@@ -497,7 +603,7 @@ export component AppWindow inherits Window {
     // Without an explicit bound Slint derives the window maximum from the
     // fixed-height top-level overlays (860 px). Extra height goes to the library.
     max-width: 100000px; max-height: 100000px;
-    min-width: 850px; min-height: (root.four-decks ? 1020px : 860px) + (root.eq-open ? 120px : 0px) + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px); background: DjTheme.app-bg;
+    min-width: 850px; min-height: 600px; background: DjTheme.app-bg;
     in-out property <int> active-hot-cue-key: -1;
     function hot-cue-key-index(key: string) -> int {
         return key == "1" || key == "!" ? 0
@@ -587,6 +693,7 @@ export component AppWindow inherits Window {
     in property <string> right-title: @tr("DEMO TRACK");
     in property <string> left-artist;
     in property <string> right-artist;
+    in property <KeyRelationView> deck-key-relation;
     in property <string> left-musical-key;
     in property <string> right-musical-key;
     in property <image> left-cover-image;
@@ -597,6 +704,7 @@ export component AppWindow inherits Window {
     in property <string> right-time: @tr("SIMULATION");
     in property <string> status;
     in property <string> controller-status;
+    in property <string> auto-next;
     in-out property <bool> usb-finder-open: false;
     in property <[string]> usb-device-names;
     in-out property <int> usb-device-choice: -1;
@@ -626,8 +734,20 @@ export component AppWindow inherits Window {
     in-out property <bool> dvs-page: false;
     in property <[string]> dvs-input-names;
     in-out property <int> dvs-input-choice: -1;
-    in-out property <int> dvs-record-choice: 0;
+    in-out property <int> dvs-record-choice: 7;
     in-out property <bool> dvs-phono: false;
+    in-out property <bool> dvs-cdj: false;
+    in-out property <int> dvs-pitch-range: 0;
+    in-out property <int> dvs-mode: 0;
+    in-out property <bool> dvs-auto-calibration: true;
+    in-out property <int> dvs-gain-db: 0;
+    in-out property <int> dvs-phase-deg: 0;
+    in property <float> dvs-a-quality;
+    in property <float> dvs-b-quality;
+    in property <float> dvs-a-accuracy;
+    in property <float> dvs-b-accuracy;
+    in property <bool> dvs-a-armed;
+    in property <bool> dvs-b-armed;
     in-out property <int> dvs-offset-ms: 0;
     in property <string> dvs-status: @tr("Choose an input, then explicitly arm a deck");
     in property <string> dvs-a-status: @tr("A: stopped");
@@ -646,12 +766,51 @@ export component AppWindow inherits Window {
     in-out property <string> left-platter-time: "—";
     in-out property <string> right-platter-time: "—";
     in-out property <bool> controller-reconnect-requested: false;
+    callback drain-midi();
+    callback video-frame-ready();
     in property<string> output-peak-caption:@tr("BUS PEAK —");
     in property<float> output-peak-level:0;
     in property<bool> output-peak-warning:false;
     in-out property <float> channel-a: 1;
     in-out property <float> channel-b: 1;
     in-out property <float> crossfader: 0.5;
+    in property <[ExtraMixerRow]> extra-rows;
+    private property <bool> extra-ready: root.four-decks && root.audio-enabled && !root.dialog-open
+        && !root.audio-device-switching && root.extra-rows.length == 2;
+    private property <bool> extra-load-ready: root.extra-ready && !root.extra-rows[0].busy && !root.extra-rows[1].busy;
+    callback extra-action(int,int);
+    callback extra-mix(int,int,float);
+    callback clear-mixer-solos();
+    in property <int> mixer-channel-a;
+    in property <int> mixer-channel-b: 1;
+    in property <int> mixer-channel-c: 2;
+    in property <int> mixer-channel-d: 3;
+    in property <int> mixer-curve;
+    in property <bool> mixer-bypass;
+    callback assign-mixer-channel(int, int);
+    callback set-crossfade-shape(int, bool);
+    callback save-track-gain(int);
+    in property <bool> mixer-active-a;
+    in property <bool> mixer-active-b;
+    function reset-mixer-channel(deck: int) {
+        if deck == 0 {
+            root.channel-a=1; root.mixer-assign-a=0; root.mixer-mute-a=false; root.mixer-solo-a=false;
+            root.eq-trim-a=0; root.eq-low-a=0; root.eq-mid-a=0; root.eq-high-a=0; root.eq-filter-a=0;
+            if root.monitor-cue-a {root.monitor-cue-a=false;root.monitor-cue-changed(0);}
+        } else {
+            root.channel-b=1; root.mixer-assign-b=2; root.mixer-mute-b=false; root.mixer-solo-b=false;
+            root.eq-trim-b=0; root.eq-low-b=0; root.eq-mid-b=0; root.eq-high-b=0; root.eq-filter-b=0;
+            if root.monitor-cue-b {root.monitor-cue-b=false;root.monitor-cue-changed(1);}
+        }
+        root.eq-changed(deck); root.mixer-changed();
+    }
+    in-out property <float> mixer-master: 1.0;
+    in-out property <int> mixer-assign-a: 0;
+    in-out property <int> mixer-assign-b: 2;
+    in-out property <bool> mixer-mute-a;
+    in-out property <bool> mixer-mute-b;
+    in-out property <bool> mixer-solo-a;
+    in-out property <bool> mixer-solo-b;
     in-out property <bool> eq-open: false;
     in-out property <float> eq-trim-a: 0;
     in-out property <float> eq-low-a: 0;
@@ -691,8 +850,20 @@ export component AppWindow inherits Window {
     in property <bool> fx-chain-ready;
     in-out property <bool> sampler-open:false;
     in property <bool> samp-preview-open;
-    in property <[string]> samp-preview-files;
+    in property <[SampleBrowserRow]> samp-preview-files;
+    in-out property <string> samp-preview-query;
+    in-out property <string> samp-preview-category;
+    in-out property <string> samp-preview-override-category;
+    in property <bool> samp-preview-catalog-ready;
+    in property <int> samp-preview-collection;
+    callback show-sample-collection(int);
+    callback toggle-sample-favorite();
+    callback save-sample-category(string);
+    changed samp-preview-open => {
+        if !root.samp-preview-open && root.sampler-open { keyboard-scope.focus(); }
+    }
     in property <int> samp-preview-index: -1;
+    in property <string> samp-preview-path;
     in property <string> samp-preview-status;
     in property <bool> samp-preview-route;
     in property <bool> samp-preview-busy;
@@ -701,6 +872,7 @@ export component AppWindow inherits Window {
     callback open-sample-browser(int);
     callback choose-sample-folder();
     callback select-sample-preview(int);
+    callback filter-sample-preview(string);
     callback assign-sample-preview();
     callback close-sample-browser();
     changed sampler-open => { if !root.sampler-open && root.samp-preview-open { root.close-sample-browser(); } }
@@ -710,7 +882,9 @@ export component AppWindow inherits Window {
     in-out property <float> sampler-gain:50;
     in property <string> sampler-status:@tr("Sampler ready (session only)");
     callback sampler-action(int,int,bool);
+    in-out property <int> midi-pad-velocity: 127;
     callback sampler-level();
+    callback sampler-pad-level(int, float);
     callback open-pad-patterns();
     in property <string> fx-summary-a;
     in property <string> fx-summary-b;
@@ -868,6 +1042,9 @@ export component AppWindow inherits Window {
     in property <bool> left-grid-editing;
     in property <bool> right-grid-editing;
     in-out property <string> left-grid-draft-bpm;
+    in-out property <float> left-grid-offset;
+    in property <int> left-grid-offset-ms;
+    callback grid-bpm-down-left(); callback grid-bpm-up-left(); callback grid-shift-left();
     in-out property <int> left-grid-draft-beats: 4;
     in-out property <int> left-grid-draft-denominator-index: 1;
     in-out property <int> left-grid-meter-bar: 2;
@@ -883,6 +1060,9 @@ export component AppWindow inherits Window {
     in property <string> left-grid-warp-summary;
     callback grid-warp-set-left(); callback grid-warp-remove-left();
     in-out property <string> right-grid-draft-bpm;
+    in-out property <float> right-grid-offset;
+    in property <int> right-grid-offset-ms;
+    callback grid-bpm-down-right(); callback grid-bpm-up-right(); callback grid-shift-right();
     in-out property <int> right-grid-draft-beats: 4;
     in-out property <int> right-grid-draft-denominator-index: 1;
     in-out property <int> right-grid-meter-bar: 2;
@@ -933,6 +1113,8 @@ export component AppWindow inherits Window {
     in-out property <int> library-tab;
     in property <TempoComparisonView> tempo-comparison;
     callback open-tempo-comparison();
+    callback save-prepare-bpm(int, string) -> bool;
+    in property <string> prepare-grid-bpm;
     in property <MetadataDiagnosisView> metadata-diagnosis;
     in property <bool> cue-trim-open;
     in property <bool> cue-trim-busy;
@@ -949,6 +1131,8 @@ export component AppWindow inherits Window {
     callback open-source-monitor();
     callback open-sampler-tools();
     callback open-crate-order();
+    callback export-crate(bool);
+    in property <bool> crate-export-busy;
     callback close-cue-trim();
     callback select-cue-trim-slot(int);
     callback select-cue-trim-reference(int);
@@ -1053,13 +1237,79 @@ export component AppWindow inherits Window {
     changed gig-planning-obsolete => { if root.gig-planning-obsolete { root.gig-planning-open = false; } }
     callback analyze-library();
     callback reanalyze-library();
+    callback reanalyze-selected-track();
+    in property <int> analysis-marked-count;
+    in property <bool> mix-capture-active;
+    in property <string> mix-capture-summary;
+    in property <int> mix-capture-loads;
+    in-out property <string> mix-venue;
+    in-out property <string> mix-listeners;
+    callback set-mix-details(string, string);
+    in property <[MixHistoryRow]> mix-sessions;
+    in property <[string]> mix-track-rows;
+    in property <bool> mix-more-tracks;
+    in property <bool> mix-tracks-open;
+    in property <[MixTransitionRow]> mix-transition-rows;
+    in property <bool> mix-show-transitions;
+    callback show-mix-loads(string, bool, bool);
+    callback close-mix-timeline();
+    in property <[MixReplayPoint]> mix-replay;
+    callback seek-mix-replay(int,bool);
+    in property <[MixBreakdownRow]> mix-breakdown-rows;
+    in property <bool> mix-breakdown-open;
+    in property <bool> mix-breakdown-previous;
+    in property <bool> mix-breakdown-next;
+    in property <int> mix-breakdown-kind;
+    callback request-mix-breakdown(int,int);
+    callback load-mix-track(int,int);
+    in property <bool> mix-sessions-older;
+    callback browse-mix-sessions(bool);
+    in property <MixQuery> mix-query;
+    in property <MixTotalsView> mix-totals;
+    callback request-mix-totals(int);
+    in property <bool> mix-export-busy;
+    in-out property <bool> mix-include-personal: false;
+    callback restore-mix-archive();
+    callback export-mix-history(int);
+    callback apply-mix-query(MixQuery);
+    in property <int> mix-limit;
+    in property <bool> mix-page-busy;
+    callback apply-mix-limit(int);
+    callback toggle-mix-capture(string);
+    callback toggle-analysis-mark(int);
+    callback clear-analysis-marks();
+    callback analyze-marked-tracks();
     callback add-phrase-cues();
     callback suggest-track(bool);
     in property <bool> assistant-enabled;
     in property <bool> assistant-running;
     in property <string> analysis-title;
     in property <string> analysis-summary;
+    in property <string> analysis-key;
+    in property <int> prepare-confirmed-key: -1;
+    in property <int> prepare-key-confidence: -1;
+    in property <string> analysis-open-key;
+    in property <string> analysis-standard-key;
+    in property <int> analysis-key-confidence: -1;
+    in property <int> analysis-bpm-confidence: -2;
+    in property <string> analysis-meter;
+    in property <string> analysis-beat-intervals;
+    in property <int> analysis-beat-count: -1;
+    in property <int> analysis-variation: -1;
+    in property <int> analysis-danceability: -1;
+    in property <int> analysis-energy-percent: -1;
+    in property <string> analysis-date;
+    in property <[int]> pitch-classes;
     in property <string> analysis-progress;
+    in property <int> analysis-batch-percent;
+    in property <int> analysis-current;
+    in property <int> analysis-total;
+    in property <int> analysis-succeeded;
+    in property <int> analysis-failed;
+    in property <bool> analysis-cancelled;
+    in property <string> analysis-eta;
+    in property <string> analysis-track-title;
+    in property <int> analysis-track-percent: -2;
     in property <bool> library-has-analysis-targets;
     in property <bool> library-has-available-tracks;
     in property <bool> analysis-running;
@@ -1092,6 +1342,7 @@ export component AppWindow inherits Window {
     callback move-library-selection(int); callback sort-library(int);
     callback load-library-left(); callback load-library-right();
     in property <[CrateRow]> crate-rows;
+    in property <string> crate-duration;
     in property <[string]> crate-names;
     in property <int> selected-crate;
     in property <bool> selected-crate-smart;
@@ -1102,10 +1353,30 @@ export component AppWindow inherits Window {
     in-out property <string> crate-edit-name;
     in property <bool> crate-editor-smart;
     in-out property <string> crate-edit-smart-query;
+    in-out property <bool> crate-edit-rules;
+    in-out property <bool> crate-rule-pending;
+    changed crate-edit-rules => { root.crate-rule-pending = false; }
+    in property <string> crate-rule-error;
     callback select-crate(int); callback target-crate(int);
     callback new-crate(); callback new-smart-crate(); callback new-subcrate(); callback rename-crate(); callback delete-crate();
     callback save-crate-name(); callback confirm-delete-crate(); callback cancel-crate-dialog();
     callback add-to-crate(); callback remove-from-crate();
+    pure callback crate-drag(int) -> data-transfer;
+    pure callback accepts-crate(data-transfer, int) -> bool;
+    callback drop-crate(data-transfer, int) -> bool;
+    pure callback accepts-crate-track(data-transfer, int) -> bool;
+    callback drop-crate-track(data-transfer, int) -> bool;
+    callback move-selected-crate(bool);
+    callback fold-crate(int);
+    callback set-crate-icon(string);
+    in property <string> active-crate-icon;
+    in property <int> crate-mark-count;
+    callback apply-crate-marks(bool);
+    callback move-playlist-track(bool);
+    in property <bool> playlist-move-busy;
+    callback mark-crate-track(int);
+    callback toggle-page-marks();
+    callback clear-crate-marks();
     keyboard-scope := FocusScope {
         width: 100%; height: 100%;
         for entry in menu-bar.entries : KeyBinding {
@@ -1122,6 +1393,14 @@ export component AppWindow inherits Window {
                 return reject;
             }
             if event.text == Key.Escape && root.samp-preview-open { root.close-sample-browser(); return accept; }
+            if root.sampler-open && !root.samp-preview-open && root.sampler-ready
+                && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+                let pad = root.hot-cue-key-index(event.text);
+                if pad >= 0 && pad < 8 && event.text == ""+(pad+1) {
+                    if !event.repeat { root.sampler-action(pad,0,false); }
+                    return accept;
+                }
+            }
             if root.panel-open {
                 if event.text != Key.Escape { return reject; }
                 if root.import-review-open { root.cancel-import-review(); }
@@ -1187,7 +1466,8 @@ export component AppWindow inherits Window {
         padding: 8px; spacing: 4px;
         HorizontalLayout {
             height: 32px; spacing: 14px;
-            Text { text: "DRDJ PRO"; color: DjTheme.text-primary; font-size: 18px; font-weight: 700; letter-spacing: 1px; vertical-alignment: center; }
+            Button {text:"DRDJ PRO "+root.app-version+(root.update-available ? " ↑ "+root.update-version : "");accessible-label:@tr("Check for updates")+" "+root.app-version;primary:root.update-available;
+                clicked=>{root.menu-dispatch(MenuAction.about);root.check-updates(root.update-beta);} }
             menu-bar := AppMenuBar {
                 available(action) => { return root.menu-available(action); }
                 marked(action) => {
@@ -1200,19 +1480,75 @@ export component AppWindow inherits Window {
                 opening => { root.release-active-hot-cue-key(); }
                 activate(action) => { root.menu-dispatch(action); }
             }
-            Rectangle { horizontal-stretch: 1; }
+            key-comparison := Button {
+                horizontal-stretch: 1; min-width: 136px; height: 32px;
+                accessible-label: @tr("Deck key compatibility");
+                // Surface the live A→B relation so assistive tech announces the
+                // harmonic verdict, not only the navigation affordance.
+                private property <string> relation-description: "A → B · "
+                    + KeyRelationStyle.grade(root.deck-key-relation.rating)
+                    + (root.deck-key-relation.rating == KeyRating.unknown ? ""
+                        : "\n" + KeyRelationStyle.detail(root.deck-key-relation))
+                    + " · " + @tr("Open harmonic mixing");
+                accessible-description: self.relation-description;
+                Tooltip { text: @markdown("\{key-comparison.relation-description}"); }
+                clicked => { HarmonyViews.navigate(HarmonyViews.mode); }
+                KeyRelationLabel { width: parent.width; height: parent.height;
+                    stacked: true; show-interval: parent.width >= 240px; font-size: 11px; horizontal-alignment: center;
+                    prefix: "A → B"; relation: root.deck-key-relation; }
+            }
+            Button { text: TempoSync.queued < 0 ? "SYNC A/B" : TempoSync.queued == 0 ? "◷ A · SYNC" : "◷ B · SYNC";
+                primary: TempoSync.queued >= 0; accessible-label: @tr("Deck synchronization");
+                enabled: root.audio-enabled; clicked => { TempoSync.open-monitor(); } }
             CheckBox { text: @tr("QUANTIZE"); accessible-label: @tr("Global Quantize"); accessible-description: @tr("Enable selected cue and auto-loop quantization on both decks; disabling cancels queued cue triggers and retains deck preferences"); checked <=> root.quantize-enabled; enabled: root.quantize-preferences-ready; toggled => { root.quantize-mode-changed(); } }
+            Button { text: RecordingDialog.paused && !RecordingDialog.stopping ? "Ⅱ REC" : RecordingDialog.active ? "● REC" : "REC"; accessible-label: @tr("Mix recorder");
+                primary: RecordingDialog.active; enabled: root.audio-enabled || RecordingDialog.active; clicked => { RecordingDialog.open-recorder(); } }
+            if PlanningDialog.auto-active : Button { text: @tr("Take over"); accessible-label: @tr("Take over"); primary: true;
+                clicked => { PlanningDialog.auto-action(3,0); } }
+            Button { text: !BroadcastDialog.active ? "LIVE" : BroadcastDialog.rehearsal ? "LOCAL" : BroadcastDialog.paused ? "Ⅱ LIVE" : BroadcastDialog.sending ? "● LIVE" : "… LIVE";
+                accessible-label: @tr("Live stream"); primary: BroadcastDialog.active; enabled: root.audio-enabled || BroadcastDialog.active;
+                clicked => { BroadcastDialog.open-editor(); } }
+        }
+        if root.dvs-a-armed || root.dvs-b-armed : HorizontalLayout {
+            height: 26px; spacing: 6px;
+            if root.dvs-a-armed : Button {
+                text: @tr("STOP A"); accessible-label: @tr("Stop DVS deck A");
+                clicked => { root.dvs-stop(0); }
+            }
+            if root.dvs-a-armed : Text {
+                horizontal-stretch: 1; min-width: 0px; overflow: elide; font-size: 12px;
+                text: "DVS " + root.dvs-a-status; vertical-alignment: center;
+                color: root.dvs-a-quality < 50 ? #f3bb57 : DjTheme.text-primary;
+            }
+            if root.dvs-b-armed : Button {
+                text: @tr("STOP B"); accessible-label: @tr("Stop DVS deck B");
+                clicked => { root.dvs-stop(1); }
+            }
+            if root.dvs-b-armed : Text {
+                horizontal-stretch: 1; min-width: 0px; overflow: elide; font-size: 12px;
+                text: "DVS " + root.dvs-b-status; vertical-alignment: center;
+                color: root.dvs-b-quality < 50 ? #f3bb57 : DjTheme.text-primary;
+            }
         }
         if root.audio-startup-warning != "" : Rectangle {
             height:28px;background:#6a2e20;
             Text {text:@tr("AUDIO OUTPUT NOTICE — check AUDIO settings before playback");color:#fff1de;vertical-alignment:center;
                 accessible-label:@tr("Audio startup fallback warning");accessible-description:MessageText.display(root.audio-startup-warning);}
         }
+        deck-scroll := ScrollView {
+            min-height: 100px;
+            preferred-height: root.modern-deck-height + (root.view-mode == LayoutMode.Classic ? (root.four-decks ? 656px : 532px) : 0px)
+                + 100px + (root.four-decks ? 152px : 0px)
+                + (root.eq-open ? 188px : 0px) + (root.mastering-open ? 200px : 0px);
+            vertical-stretch: 0;
+            VerticalLayout {
+                spacing: 4px;
         GridLayout {
             visible: root.view-mode == LayoutMode.Classic;
             height: root.view-mode == LayoutMode.Classic ? 344px + (root.four-decks ? 124px : 0px) : 0px;
             spacing: 4px;
             left-deck := CompactDeck {
+                deck-index: 0;
                 waveform-picture: root.left-overview-image;
                 section-jump: root.left-section;
                 select-section(i) => { root.select-section-target(0, i); }
@@ -1269,6 +1605,7 @@ export component AppWindow inherits Window {
                 load => { root.load-left(); } toggle => { root.toggle-left(); } cue => { root.reset-left(); } eject => { root.eject-left(); } seek(value) => { root.seek-left(value); }
             }
             right-deck := CompactDeck {
+                deck-index: 1;
                 waveform-picture: root.right-overview-image;
                 section-jump: root.right-section;
                 select-section(i) => { root.select-section-target(1, i); }
@@ -1326,13 +1663,19 @@ export component AppWindow inherits Window {
             }
 
         DeckPlaceholder {
+            deck-index: 2;
             row: 1; col: 0; deck-label: @tr("DECK C"); accent: DjTheme.deck-c;
             collapsed: !root.four-decks; track-data: root.deck-c-data;
+            can-load: root.extra-load-ready && !root.extra-rows[0].playing;
+            load => { root.extra-action(0, root.selected-playable ? 1 : 0); }
             waveform: root.deck-c-waveform; colors: root.deck-c-colors;
         }
         DeckPlaceholder {
+            deck-index: 3;
             row: 1; col: 1; deck-label: @tr("DECK D"); accent: DjTheme.deck-d;
             collapsed: !root.four-decks; track-data: root.deck-d-data;
+            can-load: root.extra-load-ready && !root.extra-rows[1].playing;
+            load => { root.extra-action(1, root.selected-playable ? 1 : 0); }
             waveform: root.deck-d-waveform; colors: root.deck-d-colors;
         }
     }
@@ -1343,11 +1686,11 @@ export component AppWindow inherits Window {
             cancel-section-jump(deck) => { root.cancel-section-jump(deck); }
             visible: root.view-mode != LayoutMode.Classic;
             vertical-stretch: 0;
-            min-height: root.view-mode == LayoutMode.Classic ? 0px : (root.four-decks ? 500px : 520px);
-            preferred-height: root.view-mode == LayoutMode.Classic ? 0px : (root.four-decks ? 500px : 520px);
+            min-height: root.modern-deck-height;
+            preferred-height: root.modern-deck-height;
             four-slots: root.four-decks;
             performance: root.view-mode == LayoutMode.Performance;
-            library-open: root.modern-library-open;
+            library-expanded: root.library-expanded;
             active-view: !root.settings-open;
             mixer-available: root.audio-enabled;
             crossfader: root.crossfader;
@@ -1385,9 +1728,9 @@ export component AppWindow inherits Window {
             deck-a-detail-loop-start: root.left-detail-loop-range.visible ? root.left-detail-loop-range.start : -1;
             deck-a-detail-loop-end: root.left-detail-loop-range.visible ? root.left-detail-loop-range.end : -1;
             deck-a-gain: (root.eq-trim-a + 12) / 24;
-            deck-a-high: (root.eq-high-a + 24) / 36;
-            deck-a-mid: (root.eq-mid-a + 24) / 36;
-            deck-a-low: (root.eq-low-a + 24) / 36;
+            deck-a-high: MixerScale.position(root.eq-high-a);
+            deck-a-mid: MixerScale.position(root.eq-mid-a);
+            deck-a-low: MixerScale.position(root.eq-low-a);
             deck-a-filter: (root.eq-filter-a + 1) / 2;
             deck-a-volume: root.channel-a;
             deck-a-meter: root.channel-a-peak-level;
@@ -1434,9 +1777,9 @@ export component AppWindow inherits Window {
             deck-b-detail-loop-start: root.right-detail-loop-range.visible ? root.right-detail-loop-range.start : -1;
             deck-b-detail-loop-end: root.right-detail-loop-range.visible ? root.right-detail-loop-range.end : -1;
             deck-b-gain: (root.eq-trim-b + 12) / 24;
-            deck-b-high: (root.eq-high-b + 24) / 36;
-            deck-b-mid: (root.eq-mid-b + 24) / 36;
-            deck-b-low: (root.eq-low-b + 24) / 36;
+            deck-b-high: MixerScale.position(root.eq-high-b);
+            deck-b-mid: MixerScale.position(root.eq-mid-b);
+            deck-b-low: MixerScale.position(root.eq-low-b);
             deck-b-filter: (root.eq-filter-b + 1) / 2;
             deck-b-volume: root.channel-b;
             deck-b-meter: root.channel-b-peak-level;
@@ -1452,13 +1795,23 @@ export component AppWindow inherits Window {
             deck-b-cover: root.right-cover;
             deck-c-title: root.deck-c-data.title;
             deck-c-bpm: root.deck-c-data.bpm;
-            deck-c-supported: false;
+            deck-c-supported: root.extra-ready && !root.extra-rows[0].busy;
+            deck-c-loaded: root.extra-rows.length > 0 && root.extra-rows[0].loaded;
+            deck-c-playing: root.extra-rows.length > 0 && root.extra-rows[0].playing;
+            deck-c-playhead: root.extra-rows.length > 0 ? root.extra-rows[0].progress : 0;
+            deck-c-platter-position: root.extra-rows.length > 0 ? root.extra-rows[0].progress : 0;
+            deck-c-platter-time: root.extra-rows.length > 0 ? root.extra-rows[0].time : "";
             deck-c-can-control: false;
             deck-c-overview: root.deck-c-waveform;
             deck-c-overview-colors: root.deck-c-colors;
             deck-d-title: root.deck-d-data.title;
             deck-d-bpm: root.deck-d-data.bpm;
-            deck-d-supported: false;
+            deck-d-supported: root.extra-ready && !root.extra-rows[1].busy;
+            deck-d-loaded: root.extra-rows.length > 1 && root.extra-rows[1].loaded;
+            deck-d-playing: root.extra-rows.length > 1 && root.extra-rows[1].playing;
+            deck-d-playhead: root.extra-rows.length > 1 ? root.extra-rows[1].progress : 0;
+            deck-d-platter-position: root.extra-rows.length > 1 ? root.extra-rows[1].progress : 0;
+            deck-d-platter-time: root.extra-rows.length > 1 ? root.extra-rows[1].time : "";
             deck-d-can-control: false;
             deck-d-overview: root.deck-d-waveform;
             deck-d-overview-colors: root.deck-d-colors;
@@ -1475,13 +1828,14 @@ export component AppWindow inherits Window {
         }
         if root.view-mode == LayoutMode.Classic || root.left-grid-editing || root.right-grid-editing : Rectangle {
             accessible-role: groupbox; accessible-label: @tr("Shared waveform area");
-            min-height: (root.four-decks ? 208px : 148px) + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
-            preferred-height: (root.four-decks ? 244px : 184px) + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
-            max-height: (root.four-decks ? 244px : 184px) + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
+            min-height: 148px + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
+            preferred-height: 184px + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
+            max-height: 184px + (root.left-grid-editing ? 110px : 0px) + (root.right-grid-editing ? 110px : 0px);
             vertical-stretch: 0; background: DjTheme.panel-dark;
             VerticalLayout { spacing: 2px;
                 DetailWaveform {
                     section-mark: root.section-mark-left;
+                    deck-index: 0;
                     deck-label: @tr("DECK A"); accent: DjTheme.deck-a; detail: root.left-detail; colors: root.left-detail-colors; picture: root.left-detail-image;
                     loop-range: root.left-detail-loop-range;
                     hot-cues: root.left-hot-cues; beats: root.left-beats; position: root.left-position; marker: root.left-detail-marker;
@@ -1497,6 +1851,10 @@ export component AppWindow inherits Window {
                     warp-set => { root.grid-warp-set-left(); } warp-remove => { root.grid-warp-remove-left(); }
                     grid-controls-enabled: root.audio-enabled && root.left-loaded && !root.left-busy;
                     edit-bpm => { root.edit-grid-bpm-left(); } anchor-grid => { root.grid-anchor-left(); }
+                    tap-grid => { TempoSync.tap(0); }
+                    grid-offset <=> root.left-grid-offset; grid-offset-ms: root.left-grid-offset-ms;
+                    shift-grid => { root.grid-shift-left(); }
+                    bpm-down => { root.grid-bpm-down-left(); } bpm-up => { root.grid-bpm-up-left(); }
                     earlier-grid => { root.grid-earlier-left(); } later-grid => { root.grid-later-left(); }
                     save-grid => { root.save-grid-left(); } cancel-grid => { root.cancel-grid-left(); }
                     suggested-bpm: root.left-suggested-bpm; enabled: root.audio-enabled && root.left-loaded;
@@ -1505,6 +1863,7 @@ export component AppWindow inherits Window {
                 }
                 DetailWaveform {
                     section-mark: root.section-mark-right;
+                    deck-index: 1;
                     deck-label: @tr("DECK B"); accent: DjTheme.deck-b; detail: root.right-detail; colors: root.right-detail-colors; picture: root.right-detail-image;
                     loop-range: root.right-detail-loop-range;
                     hot-cues: root.right-hot-cues; beats: root.right-beats; position: root.right-position; marker: root.right-detail-marker;
@@ -1520,6 +1879,10 @@ export component AppWindow inherits Window {
                     warp-set => { root.grid-warp-set-right(); } warp-remove => { root.grid-warp-remove-right(); }
                     grid-controls-enabled: root.audio-enabled && root.right-loaded && !root.right-busy;
                     edit-bpm => { root.edit-grid-bpm-right(); } anchor-grid => { root.grid-anchor-right(); }
+                    tap-grid => { TempoSync.tap(1); }
+                    grid-offset <=> root.right-grid-offset; grid-offset-ms: root.right-grid-offset-ms;
+                    shift-grid => { root.grid-shift-right(); }
+                    bpm-down => { root.grid-bpm-down-right(); } bpm-up => { root.grid-bpm-up-right(); }
                     earlier-grid => { root.grid-earlier-right(); } later-grid => { root.grid-later-right(); }
                     save-grid => { root.save-grid-right(); } cancel-grid => { root.cancel-grid-right(); }
                     suggested-bpm: root.right-suggested-bpm; enabled: root.audio-enabled && root.right-loaded;
@@ -1527,9 +1890,7 @@ export component AppWindow inherits Window {
                     set-grid => { root.grid-right(); } clear-grid => { root.clear-grid-right(); }
                 }
 
- if root.four-decks : WaveformStrip { height: 28px; deck-label: @tr("DECK C"); accent: DjTheme.deck-c; values: root.deck-c-waveform; colors: root.deck-c-colors; enabled: false; overview: true; }
 
- if root.four-decks : WaveformStrip { height: 28px; deck-label: @tr("DECK D"); accent: DjTheme.deck-d; values: root.deck-d-waveform; colors: root.deck-d-colors; enabled: false; overview: true; }
 }
         }
 Rectangle {
@@ -1538,6 +1899,7 @@ Rectangle {
                 padding: 4px; spacing: 8px;
                 if root.view-mode == LayoutMode.Classic : Text { text: "A"; color: DjTheme.deck-a; vertical-alignment: center; }
                 Button { text: @tr("EQ"); accessible-label: @tr("Show mixer EQ"); enabled: root.audio-enabled; clicked => { root.usb-finder-open=false;root.sampler-open=false;root.eq-open = !root.eq-open; } }
+                Button { text:@tr("Mastering");checkable:true;checked:root.mastering-open;clicked=>{root.mastering-open=!root.mastering-open;} }
                 Button {text:@tr("SAMPLER");accessible-label:@tr("Show sampler");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;root.sampler-open=!root.sampler-open;root.fx-open=false;root.monitor-open=false;root.audio-device-open=false;}}
                 Button {text:@tr("FX");accessible-label:@tr("Show delay effects");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;if root.fx-open {root.fx-tap-cancel(0);root.fx-tap-cancel(1);}root.fx-open=!root.fx-open;root.audio-device-open=false;root.sampler-open=false;}}
                 Button {text:@tr("MON");accessible-label:@tr("Show headphone monitor");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;root.monitor-open=!root.monitor-open;root.audio-device-open=false;root.sampler-open=false;}}
@@ -1581,8 +1943,104 @@ Rectangle {
                 ChannelMeter { deck: "B"; caption: root.channel-b-peak-caption; level: root.channel-b-peak-level; clipped: root.channel-b-clipped; warning: root.channel-b-peak-warning; clear => { root.clear-channel-clip(1); } }
             }
         }
-        if root.eq-open : Rectangle {
-            height: 120px;
+        if root.mastering-open : MasteringPanel {
+            height:196px;values:root.mastering-values;meter:root.mastering-meter;
+            loudness:root.mastering-loudness;overload:root.mastering-overload;spectrum:root.mastering-spectrum;
+            order:root.mastering-order;reorder(s,p)=>{root.mastering-reorder(s,p);}
+            edit(i,v)=>{root.mastering-edit(i,v);}preset(i,save)=>{root.mastering-preset(i,save);}
+        }
+        BeatMonitorStrip {}
+        HorizontalLayout {
+            height: 28px; spacing: 4px;
+            PerformanceBank {
+                horizontal-stretch: 1; deck:"A"; ready:root.left-loaded && !root.left-busy; audio:root.audio-enabled && !root.dialog-open;
+                samples:root.sampler-slots; cues:root.left-hot-cues; loops:root.left-saved-loops;
+                active-loop:root.left-active-pad-loop; token:root.left-performance-token;
+                selected-mode <=> root.left-performance-mode;
+                cancel-bank=>{root.cancel-performance-pad(0);}
+                clear-pad(mode,slot)=>{root.clear-performance-pad(0,mode,slot);}
+                trigger(mode,slot,held)=>{root.performance-pad(0,mode,slot,held);}
+            }
+            PerformanceBank {
+                horizontal-stretch: 1; deck:"B"; ready:root.right-loaded && !root.right-busy; audio:root.audio-enabled && !root.dialog-open;
+                samples:root.sampler-slots; cues:root.right-hot-cues; loops:root.right-saved-loops;
+                active-loop:root.right-active-pad-loop; token:root.right-performance-token;
+                selected-mode <=> root.right-performance-mode;
+                cancel-bank=>{root.cancel-performance-pad(1);}
+                clear-pad(mode,slot)=>{root.clear-performance-pad(1,mode,slot);}
+                trigger(mode,slot,held)=>{root.performance-pad(1,mode,slot,held);}
+            }
+        }
+        if root.four-decks : VerticalLayout {
+            height: 148px; spacing: 2px;
+            HorizontalLayout {
+                height: 28px; spacing: 4px;
+                for n in 2 : PerformanceBank {
+                    horizontal-stretch: 1;
+                    deck: n == 0 ? "C" : "D";
+                    audio: root.audio-enabled && !root.dialog-open;
+                    ready: root.extra-rows[n].loaded && !root.extra-rows[n].busy;
+                    pending-loop: n == 0 ? root.c-pending-pad-loop : root.d-pending-pad-loop;
+                    samples: root.sampler-slots;
+                    cues: n == 0 ? root.c-hot-cues : root.d-hot-cues;
+                    loops: n == 0 ? root.c-saved-loops : root.d-saved-loops;
+                    active-loop: n == 0 ? root.c-active-pad-loop : root.d-active-pad-loop;
+                    token: n == 0 ? root.c-performance-token : root.d-performance-token;
+                    cancel-bank => { root.cancel-performance-pad(n + 2); }
+                    clear-pad(mode,slot) => { root.clear-performance-pad(n + 2,mode,slot); }
+                    trigger(mode,slot,held) => { root.performance-pad(n + 2,mode,slot,held); }
+                }
+            }
+            for entry[i] in root.extra-rows : ExtraMixerStrip {
+                auto-active: PlanningDialog.auto-active;
+                deck:i==0 ? "C" : "D";data:entry;save=>{root.save-track-gain(i+2);}action(a)=>{root.extra-action(i,a);}mix(c,v)=>{root.extra-mix(i,c,v);}
+            }
+        }
+        if root.eq-open : VerticalLayout {
+            height: 184px;
+            HorizontalLayout {
+                height: 30px; spacing: 8px;
+                MixerRouting {deck:"A";save=>{root.save-track-gain(0);}audible:root.mixer-active-a;reset-channel=>{root.reset-mixer-channel(0);}assignment <=> root.mixer-assign-a;muted <=> root.mixer-mute-a;solo <=> root.mixer-solo-a;edited=>{root.mixer-changed();}}
+                MixerRouting {deck:"B";save=>{root.save-track-gain(1);}audible:root.mixer-active-b;reset-channel=>{root.reset-mixer-channel(1);}assignment <=> root.mixer-assign-b;muted <=> root.mixer-mute-b;solo <=> root.mixer-solo-b;edited=>{root.mixer-changed();}}
+            }
+            HorizontalLayout {
+                height: 28px; spacing: 6px;
+                Text {text:@tr("Master");color:DjTheme.text-primary;vertical-alignment:center;}
+                Slider {width:75px;minimum:0;maximum:1;value <=> root.mixer-master;accessible-label:@tr("Master volume");changed=>{root.mixer-changed();}}
+                Rectangle {width:90px;height:7px;background:#283342;
+                    Rectangle {width:parent.width*min(1,max(0,root.controller-master-peak-level));height:parent.height;background:#65dca1;}
+                    accessible-role:progress-indicator;accessible-label:@tr("Master peak");
+                }
+                Button {text:@tr("Clear solos"); clicked=>{root.mixer-solo-a=false;root.mixer-solo-b=false;root.clear-mixer-solos();root.mixer-changed();}}
+                ComboBox {
+                    accessible-label: @tr("Crossfader curve");
+                    model: [@tr("Linear fade"), @tr("Equal power"), @tr("Smooth fade")];
+                    current-index: root.mixer-curve; enabled: !root.mixer-bypass;
+                    selected(_) => { root.set-crossfade-shape(self.current-index, root.mixer-bypass); }
+                }
+                MixerCheckBox {
+                    text: @tr("Bypass XF"); model-checked: root.mixer-bypass;
+                    enabled: !PlanningDialog.auto-active;
+                    accessible-label: @tr("Bypass crossfader");
+                    requested(on) => { root.set-crossfade-shape(root.mixer-curve, on); }
+                }
+                for i in (root.four-decks ? 4 : 2) : HorizontalLayout {
+                    spacing: 2px;
+                    deck-name := Text {
+                        text: i == 0 ? "A" : i == 1 ? "B" : i == 2 ? "C" : "D";
+                        color: DjTheme.text-primary; vertical-alignment: center;
+                    }
+                    ComboBox {
+                        width: 52px;
+                        accessible-label: @tr("Mixer channel for deck") + " " + deck-name.text;
+                        enabled: !PlanningDialog.auto-active;
+                        model: root.four-decks ? ["1", "2", "3", "4"] : ["1", "2"];
+                        current-index: i == 0 ? root.mixer-channel-a : i == 1 ? root.mixer-channel-b :
+                            i == 2 ? root.mixer-channel-c : root.mixer-channel-d;
+                        selected(_) => { root.assign-mixer-channel(i, self.current-index); }
+                    }
+                }
+            }
             HorizontalLayout {
                 spacing: 8px;
                 EqStrip { deck: "A"; trim <=> root.eq-trim-a; low <=> root.eq-low-a; mid <=> root.eq-mid-a; high <=> root.eq-high-a; filter <=> root.eq-filter-a; changed => { root.eq-changed(0); } }
@@ -1590,36 +2048,60 @@ Rectangle {
             }
         }
 
+            }
+        }
         Rectangle {
             visible: root.view-mode == LayoutMode.Classic || root.modern-library-open;
             accessible-role: groupbox; accessible-label: @tr("Track library area"); vertical-stretch: 1;
-            min-height: root.prepare-visible ? 220px : (root.virtual-decks-visible ? 100px : (root.view-mode == LayoutMode.Classic ? 176px : 120px));
+            min-height: root.library-expanded ? max(245px, root.height * 0.45) : 245px;
             HorizontalLayout { spacing: 6px;
-                CratePanel {
+                crate-panel := CratePanel {
+                    hovered-crate: track-library.hovered-deck > 1 ? track-library.hovered-deck - 1 : -1;
+                    accepts-track(data, id) => { return root.accepts-crate-track(data, id); }
+                    add-dropped(data, id) => { return root.drop-crate-track(data, id); }
                     managing: root.library-tab == 2;
                     accessible-role: groupbox; accessible-label: @tr("Crate navigation"); width: 190px;
                     rows: root.crate-rows; names: root.crate-names; selection: root.selected-crate;
+                    duration: root.crate-duration;
                     history-selected: root.selected-crate == -1;
                     busy: root.loading || root.library-busy || !root.audio-enabled;
                     has-track: root.selected-track >= 0;
                     selected-smart: root.selected-crate-smart;
                     open-crate-order => { root.open-crate-order(); }
+                    export-busy: root.crate-export-busy;
+                    export-crate(pls) => { root.export-crate(pls); }
                     target-index <=> root.target-crate-index;
                     select-crate(id) => { root.select-crate(id); } target-changed(index) => { root.target-crate(index); }
                     new-crate => { root.new-crate(); } new-smart-crate => { root.new-smart-crate(); } new-subcrate => { root.new-subcrate(); } rename-crate => { root.rename-crate(); } delete-crate => { root.delete-crate(); }
                     add-track => { root.add-to-crate(); } remove-track => { root.remove-from-crate(); }
+                    crate-drag(id) => { return root.crate-drag(id); }
+                    accepts-crate(data, id) => { return root.accepts-crate(data, id); }
+                    drop-crate(data, id) => { return root.drop-crate(data, id); }
+                    move-selected(top) => { root.move-selected-crate(top); }
+                    fold(id) => { root.fold-crate(id); }
+                    active-icon: root.active-crate-icon;
+                    set-icon(icon) => { root.set-crate-icon(icon); }
                 }
         track-library := TrackLibrary {
             capture-deck-drag: Platform.os == OperatingSystemType.windows && root.view-mode == LayoutMode.Classic && !root.settings-open;
             accepting-deck(px, py, data) => {
+                // Captured Windows drags reserve 0 and 1 for the decks.
+                let crate-id = crate-panel.track-target(px, py, data);
+                if crate-id > 0 { return crate-id + 1; }
                 let deck = root.external-drop-target(px, py);
                 return deck >= 0 && root.accepts-track-drop(deck, data) ? deck : -1;
             }
-            drop-on-deck(deck, data) => { root.drop-track(deck, data); }
+            drop-on-deck(deck, data) => {
+                if deck > 1 { root.drop-crate-track(data, deck - 1); }
+                else { root.drop-track(deck, data); }
+            }
             import-itunes => { root.show-itunes(); }
             import-review-open: root.import-review-open;
             columns: root.table-columns; table-width: root.table-width;
             cover-overlay-enabled: root.cover-overlay-enabled;
+            grid-view: root.library-grid-view;
+            view-switch-enabled: root.table-columns-enabled;
+            toggle-grid => { root.toggle-library-grid(); }
             open-columns => { root.columns-open = true; }
             cover-label-editor <=> root.cover-label-editor;
             open-cover-labels => { root.open-cover-labels(); }
@@ -1634,6 +2116,20 @@ Rectangle {
             table-scroll-x <=> root.table-scroll-x;
             sort-field: root.table-sort-field; sort-descending: root.table-sort-descending;
             analysis-title: root.analysis-title; analysis-summary: root.analysis-summary; analysis-waveform: root.analysis-waveform;
+            analysis-key: root.analysis-key; analysis-key-confidence: root.analysis-key-confidence;
+            prepare-confirmed-key: root.prepare-confirmed-key;
+            prepare-key-confidence: root.prepare-key-confidence;
+            analysis-open-key: root.analysis-open-key;
+            analysis-standard-key: root.analysis-standard-key;
+            analysis-bpm-confidence: root.analysis-bpm-confidence;
+            analysis-meter: root.analysis-meter;
+            analysis-beat-intervals: root.analysis-beat-intervals;
+            analysis-beat-count: root.analysis-beat-count;
+            analysis-variation: root.analysis-variation;
+            analysis-danceability: root.analysis-danceability;
+            analysis-energy-percent: root.analysis-energy-percent;
+            analysis-date: root.analysis-date;
+            pitch-classes: root.pitch-classes;
             layer-percussion: root.layer-percussion; layer-tonal: root.layer-tonal;
             layer-status: root.layer-status; split-waveform <=> root.split-waveform;
             tempo-comparison: root.tempo-comparison;
@@ -1692,16 +2188,78 @@ Rectangle {
             select-gig(index) => { root.select-gig(index); }
             save-gig-rule(id, status, reason) => { root.save-gig-rule(id, status, reason); }
             open-tempo-comparison => { root.open-tempo-comparison(); }
+            prepare-grid-bpm: root.prepare-grid-bpm;
+            save-prepare-bpm(id, value) => { return root.save-prepare-bpm(id, value); }
             select-tempo-variant(fast) => { root.select-tempo-variant(fast); }
             apply-tempo-comparison => { root.apply-tempo-comparison(); }
             cancel-tempo-comparison => { root.cancel-tempo-comparison(); }
             toggle-tempo-grid-lock => { root.toggle-tempo-grid-lock(); }
             analysis-progress: root.analysis-progress;
+            analysis-batch-percent: root.analysis-batch-percent;
+            analysis-current: root.analysis-current;
+            analysis-total: root.analysis-total;
+            analysis-succeeded: root.analysis-succeeded;
+            analysis-failed: root.analysis-failed;
+            analysis-cancelled: root.analysis-cancelled;
+            analysis-eta: root.analysis-eta;
+            analysis-track-title: root.analysis-track-title;
+            analysis-track-percent: root.analysis-track-percent;
             analysis-running: root.analysis-running;
             can-analyze: root.library-has-analysis-targets && !root.loading && !root.library-busy;
             analyze => { root.analyze-library(); }
             can-reanalyze: root.library-has-available-tracks && !root.loading && !root.library-busy;
             reanalyze => { root.reanalyze-library(); }
+            reanalyze-selected => { root.reanalyze-selected-track(); }
+            analysis-marked-count: root.analysis-marked-count;
+            mix-capture-active: root.mix-capture-active;
+            mix-capture-summary: root.mix-capture-summary;
+            mix-capture-loads: root.mix-capture-loads;
+            mix-venue <=> root.mix-venue;
+            mix-listeners <=> root.mix-listeners;
+            set-mix-details(venue, listeners) => { root.set-mix-details(venue, listeners); }
+            mix-sessions: root.mix-sessions;
+            mix-sessions-older: root.mix-sessions-older;
+            browse-mix-sessions(older) => { root.browse-mix-sessions(older); }
+            mix-query: root.mix-query;
+            mix-totals: root.mix-totals;
+            request-mix-totals(year) => { root.request-mix-totals(year); }
+            mix-export-busy: root.mix-export-busy;
+            mix-include-personal <=> root.mix-include-personal;
+            restore-mix-archive => { root.restore-mix-archive(); }
+            export-mix-history(choice) => { root.export-mix-history(choice); }
+            apply-mix-query(form) => { root.apply-mix-query(form); }
+            mix-track-rows: root.mix-track-rows;
+            mix-more-tracks: root.mix-more-tracks;
+            mix-tracks-open: root.mix-tracks-open;
+            mix-show-transitions: root.mix-show-transitions;
+            mix-transition-rows: root.mix-transition-rows;
+            show-mix-loads(id,next,transitions) => { root.show-mix-loads(id,next,transitions); }
+            close-mix-timeline() => { root.close-mix-timeline(); }
+            mix-replay: root.mix-replay;
+            seek-mix-replay(index,transitions) => { root.seek-mix-replay(index,transitions); }
+            mix-breakdown-rows: root.mix-breakdown-rows;
+            mix-breakdown-open: root.mix-breakdown-open;
+            mix-breakdown-previous: root.mix-breakdown-previous;
+            mix-breakdown-next: root.mix-breakdown-next;
+            mix-breakdown-kind: root.mix-breakdown-kind;
+            request-mix-breakdown(kind,direction) => {root.request-mix-breakdown(kind,direction);}
+            load-mix-track(index,deck) => { root.load-mix-track(index,deck); }
+            mix-limit: root.mix-limit;
+            mix-page-busy: root.mix-page-busy;
+            apply-mix-limit(limit) => { root.apply-mix-limit(limit); }
+            toggle-mix-capture(name) => { root.toggle-mix-capture(name); }
+            crate-mark-count: root.crate-mark-count;
+            mark-crate-track(id) => { root.mark-crate-track(id); }
+            toggle-page-marks => { root.toggle-page-marks(); }
+            apply-crate-marks(add) => { root.apply-crate-marks(add); }
+            move-playlist-track(up) => { root.move-playlist-track(up); }
+            playlist-move-busy: root.playlist-move-busy;
+            clear-crate-marks => { root.clear-crate-marks(); }
+            crate-can-add: root.crate-names.length > 0;
+            crate-can-remove: root.selected-crate > 0 && !root.selected-crate-smart;
+            toggle-analysis-mark(id) => { root.toggle-analysis-mark(id); }
+            clear-analysis-marks => { root.clear-analysis-marks(); }
+            analyze-marked => { root.analyze-marked-tracks(); }
             assistant-enabled: root.assistant-enabled;
             assistant-running: root.assistant-running;
             suggest-track(transition) => { root.suggest-track(transition); }
@@ -1733,6 +2291,12 @@ Rectangle {
             }
         }
         HorizontalLayout { height: 24px; spacing: 6px;
+            if PlanningDialog.auto-active || root.auto-next != "" : Text {
+                text: PlanningDialog.auto-active ? PlanningDialog.auto-status : @tr("Next") + " · " + root.auto-next;
+                color: DjTheme.deck-a; font-size: 12px; vertical-alignment: center;
+                max-width: min(390px, root.width * 0.35); overflow: elide;
+                accessible-role: text; accessible-label: self.text;
+            }
             if root.crash-notice!="":Text {text:MessageText.display(root.crash-notice);color:#ffcc88;max-width:240px;overflow:elide;accessible-label:@tr("Crash reporting notice");}
             if root.controller-seen && !root.mc4000-connected : Button { text: @tr("RECONNECT MIDI"); accessible-label: @tr("Reconnect disconnected controller"); enabled: root.audio-enabled; clicked => { root.controller-reconnect-requested = true; } }
             Text { accessible-role: text; accessible-label: @tr("Application status"); accessible-description: (MessageText.display(root.library-performance) == "" ? "" : MessageText.display(root.library-performance) + " | ") + MessageText.display(root.controller-status) + " | " + MessageText.display(root.status); text: (MessageText.display(root.library-performance) == "" ? "" : MessageText.display(root.library-performance) + " | ") + (MessageText.display(root.controller-status) == "" ? MessageText.display(root.status) : MessageText.display(root.controller-status) + " | " + MessageText.display(root.status)); color: #a5b5ca; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
@@ -1741,9 +2305,9 @@ Rectangle {
     // Library drags and native file drops share the same window-coordinate hit test.
     modern-drop := DropArea {
         x: modern-view.absolute-position.x - root.absolute-position.x;
-        y: modern-view.absolute-position.y - root.absolute-position.y;
+        y: deck-scroll.absolute-position.y - root.absolute-position.y;
         width: modern-view.width;
-        height: modern-view.height;
+        height: max(0px, min(deck-scroll.height, modern-view.absolute-position.y + modern-view.height - deck-scroll.absolute-position.y));
         enabled: !root.panel-open && root.view-mode != LayoutMode.Classic;
         pure function deck-at(position: Point) -> int {
             return root.external-drop-target((self.absolute-position.x + position.x) / 1px,
@@ -1841,7 +2405,25 @@ Rectangle {
         if root.settings-open && root.settings-tab == SettingsTab.ai : AiSettings { track-selected: root.selected-track >= 0; }
         if root.settings-open && root.settings-tab == SettingsTab.controller : HorizontalLayout {
             height: 32px; spacing: 8px;
+            CheckBox {
+                text: @tr("CDJ jog"); checked <=> root.dvs-cdj;
+                accessible-description: @tr("Drag the rim to bend pitch or the center to scratch");
+            }
+            ComboBox {
+                width: 94px; model: ["±8%", "±16%", "±50%"];
+                current-index <=> root.dvs-pitch-range; enabled: root.dvs-cdj;
+                accessible-label: @tr("Jog bend pitch range");
+            }
+            Text {
+                text: @tr("Drag the rim to bend pitch or the center to scratch");
+                color: DjTheme.text-primary; vertical-alignment: center; overflow: elide;
+            }
+        }
+        if root.settings-open && root.settings-tab == SettingsTab.controller : HorizontalLayout {
+            height: 32px; spacing: 8px;
             Button { text: @tr("RECONNECT MIDI"); accessible-label: @tr("Reconnect MC4000 controller"); enabled: root.audio-enabled; clicked => { root.controller-reconnect-requested = true; } }
+            Button {text:@tr("MIDI mapping");enabled:root.audio-enabled;clicked=>{MidiMapping.open-editor();}}
+            Button {text:@tr("Video mixer");clicked=>{VideoMixer.open-mixer();}}
             Text { text: MessageText.display(root.controller-status); color: DjTheme.text-primary; horizontal-stretch: 1; vertical-alignment: center; }
         }
     }
@@ -1893,25 +2475,56 @@ Rectangle {
             }
             if !root.dvs-page && !root.hid-page : Text { accessible-role:text; accessible-label:@tr("USB device details");
                 text:root.usb-device-details; color:DjTheme.text-primary; wrap:word-wrap; vertical-stretch:1; }
-            if root.dvs-page : Rectangle {
-                VerticalLayout { spacing:6px;
+            if root.dvs-page : ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout { spacing:6px; min-width: 480px;
                     Text {text:@tr("AUDIO INPUT — stereo channels 1/2");color:DjTheme.text-primary;}
                     ComboBox {accessible-label:@tr("DVS audio input");model:root.dvs-input-names;current-index <=> root.dvs-input-choice;}
-                    ComboBox {accessible-label:@tr("DVS record edition");model:[@tr("Serato 2nd edition A"), @tr("Serato 2nd edition B"), @tr("Serato CD")];current-index <=> root.dvs-record-choice;}
-                    HorizontalLayout {
-                        CheckBox {text:@tr("Low-level phono signal");checked <=> root.dvs-phono;}
+                    HorizontalLayout { spacing:6px;
+                        ComboBox {
+                            horizontal-stretch:1; accessible-label:@tr("DVS record edition");
+                            model:[@tr("Serato 2nd edition A"), @tr("Serato 2nd edition B"), @tr("Serato CD"),
+                                "Traktor Scratch A", "Traktor Scratch B", "Rekordbox A", "Rekordbox B", @tr("Automatic detection"),
+                                @tr("Learn reference speed (REL)")];
+                            current-index <=> root.dvs-record-choice;
+                        }
+                        if root.dvs-record-choice != 8 : ComboBox {accessible-label:@tr("Timecode mode");model:[@tr("Absolute"), @tr("Relative")];current-index <=> root.dvs-mode;}
+                        if root.dvs-record-choice == 8 : Text {text:@tr("Relative");color:DjTheme.text-primary;vertical-alignment:center;}
+                        Text {text:@tr("PITCH");color:DjTheme.text-primary;vertical-alignment:center;}
+                        ComboBox {accessible-label:@tr("DVS pitch range");model:["±8%", "±16%", "±50%"];current-index <=> root.dvs-pitch-range;}
+                    }
+                    if root.dvs-record-choice == 8 : Text {
+                        text:@tr("For unrecognized timecode, including CV02.5 or MK2/MK3, start the record at 0% pitch before ARM. Keep it spinning forward for one second. REL measures speed and direction only.");
+                        color:DjTheme.text-primary; wrap:word-wrap;
+                    }
+                    HorizontalLayout {spacing:8px;
+                        CheckBox {text:@tr("Low-level phono signal");checked <=> root.dvs-phono;enabled:root.dvs-record-choice != 8;}
+                        CheckBox {text:@tr("Automatic calibration");checked <=> root.dvs-auto-calibration;}
+                    }
+                    HorizontalLayout { spacing:5px;
+                        Text {text:@tr("Gain dB");color:DjTheme.text-primary;vertical-alignment:center;}
+                        SpinBox {accessible-label:@tr("Gain dB");minimum:-24;maximum:24;value <=> root.dvs-gain-db;}
+                        Text {text:@tr("Phase °");color:DjTheme.text-primary;vertical-alignment:center;}
+                        SpinBox {accessible-label:@tr("Phase °");minimum:-45;maximum:45;value <=> root.dvs-phase-deg;}
                         Text {text:@tr("OFFSET ms");color:DjTheme.text-primary;vertical-alignment:center;}
                         SpinBox {accessible-label:@tr("DVS calibration offset milliseconds");minimum:-600000;maximum:600000;value <=> root.dvs-offset-ms;}
                     }
-                    HorizontalLayout {
+                    HorizontalLayout { spacing:5px;
                         Button {text:@tr("ARM A");accessible-label:@tr("Arm DVS deck A");enabled:root.audio-enabled && root.dvs-input-choice >= 0;clicked=>{root.dvs-arm(0);}}
                         Button {text:@tr("STOP A");accessible-label:@tr("Stop DVS deck A");clicked=>{root.dvs-stop(0);}}
-                        Button {text:@tr("ARM B");accessible-label:@tr("Arm DVS deck B");enabled:root.audio-enabled && root.dvs-input-choice >= 0;clicked=>{root.dvs-arm(1);}}
-                        Button {text:@tr("STOP B");accessible-label:@tr("Stop DVS deck B");clicked=>{root.dvs-stop(1);}}
+                        DvsMeter {label:@tr("Signal quality");value:root.dvs-a-quality;}
+                        DvsMeter {label:@tr("Tracking confidence");value:root.dvs-a-accuracy;}
                     }
                     Text {text:MessageText.display(root.dvs-a-status);color:DjTheme.text-primary;wrap:word-wrap;}
+                    HorizontalLayout { spacing:5px;
+                        Button {text:@tr("ARM B");accessible-label:@tr("Arm DVS deck B");enabled:root.audio-enabled && root.dvs-input-choice >= 0;clicked=>{root.dvs-arm(1);}}
+                        Button {text:@tr("STOP B");accessible-label:@tr("Stop DVS deck B");clicked=>{root.dvs-stop(1);}}
+                        DvsMeter {label:@tr("Signal quality");value:root.dvs-b-quality;}
+                        DvsMeter {label:@tr("Tracking confidence");value:root.dvs-b-accuracy;}
+                    }
                     Text {text:MessageText.display(root.dvs-b-status);color:DjTheme.text-primary;wrap:word-wrap;}
-                    Text {text:@tr("Signal loss or manual transport changes require ARM again. Phono/record/offset changes apply on the next ARM.");color:#a6b4c8;wrap:word-wrap;}
+                    Text {text:@tr("ARM applies these settings and remembers the edition. Pitch range applies to REL and CDJ jog. ABS follows the record.");color:#a6b4c8;wrap:word-wrap;}
+                    Text {text:@tr("Timecode can resume within 500 ms while audio input stays live. After an input failure or manual takeover, press ARM again.");color:#a6b4c8;wrap:word-wrap;}
                     Button {text:@tr("xwax — GPLv3 LICENSE / SOURCE / NO WARRANTY");accessible-label:@tr("DVS license and source");clicked=>{root.dvs-license();}}
                 }
             }
@@ -1940,6 +2553,7 @@ Rectangle {
             HorizontalLayout {
                 Text {text:@tr("HEADPHONE CUE — OUT 3/4");color:DjTheme.text-primary;}
                 Button {text:@tr("Source monitor");accessible-label:@tr("Analyze deck or master audio");clicked=>{root.open-source-monitor();}}
+                Button {text:@tr("Waveform analysis");clicked=>{WaveformLab.open-lab();}}
                 Button {text:@tr("CLOSE MON");accessible-label:@tr("Close headphone monitor");clicked=>{if root.settings-open { root.close-settings(); } else { root.monitor-open=false; }}}
             }
             Text {text:MessageText.display(root.monitor-status);color:DjTheme.text-primary;}
@@ -1956,35 +2570,63 @@ Rectangle {
         }
     }
     if root.sampler-open : Rectangle {
-        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: min(1040px, parent.width); height: min(340px, parent.height);
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: min(1100px, parent.width); height: min(570px, parent.height);
         background:DjTheme.panel-dark;border-width:1px;border-color:#53657d;
-        accessible-role:groupbox;accessible-label:@tr("Four-slot sampler");
+        accessible-role:groupbox;accessible-label:@tr("Eight-slot sampler");
         if root.samp-preview-open : SampleBrowserPanel {
             slot: root.samp-preview-slot; files: root.samp-preview-files; selected-index: root.samp-preview-index;
+            selected-path: root.samp-preview-path;
             status: root.samp-preview-status; headphones: root.samp-preview-route; choosing-folder: root.samp-preview-busy;
             cached-bytes: root.samp-preview-bytes; can-assign: root.sampler-ready && !root.sampler-loading;
             choose-folder => { root.choose-sample-folder(); }
+            query <=> root.samp-preview-query;
+            category <=> root.samp-preview-category;
+            override-category <=> root.samp-preview-override-category;
+            catalog-ready: root.samp-preview-catalog-ready;
+            collection: root.samp-preview-collection;
+            show-collection(kind) => { root.show-sample-collection(kind); }
+            toggle-favorite => { root.toggle-sample-favorite(); }
+            save-category(value) => { root.save-sample-category(value); }
+            filter-files(query) => { root.filter-sample-preview(query); }
             select-file(index) => { root.select-sample-preview(index); }
             assign => { root.assign-sample-preview(); }
             close => { root.close-sample-browser(); }
         }
         if !root.samp-preview-open : VerticalLayout {
             padding:10px;spacing:8px;
-            HorizontalLayout {Text {text:MessageText.display(root.sampler-status);color:DjTheme.text-primary;overflow:elide;}Button {text:@tr("Pad tools");clicked=>{root.open-sampler-tools();}}Button {text:@tr("STOP ALL");accessible-label:@tr("Stop all sampler slots");clicked=>{root.sampler-action(0,4,false);}}Button {text:@tr("CLOSE");accessible-label:@tr("Close sampler");clicked=>{root.sampler-open=false;}}}
+            HorizontalLayout {
+                spacing: 4px;
+                Text { text:MessageText.display(root.sampler-status);color:DjTheme.text-primary;overflow:elide;horizontal-stretch:1; }
+                Button { text:@tr("Pad tools");clicked=>{root.open-sampler-tools();} }
+                Button { text:@tr("Loop All");enabled:root.sampler-ready;clicked=>{root.sampler-action(0,6,false);} }
+                Button { text:@tr("Start loops");accessible-label:@tr("Start all loaded loop pads together");
+                    enabled:root.sampler-ready && !root.sampler-loading;clicked=>{root.sampler-action(0,7,false);} }
+                Button { text:@tr("STOP ALL");accessible-label:@tr("Stop all sampler slots");clicked=>{root.sampler-action(0,4,false);} }
+                Button { text:@tr("CLOSE");accessible-label:@tr("Close sampler");clicked=>{root.sampler-open=false;} }
+            }
+            ListView {
             for slot[index] in root.sampler-slots : HorizontalLayout {
-                Text {text:(index+1)+" · "+slot.name+(slot.playing ? @tr(" · PLAYING") : slot.busy ? @tr(" · PREPARING") : "");color:slot.playing ? #ffc15e : DjTheme.text-primary;overflow:elide;horizontal-stretch:1;}
-                Button {text:@tr("LOAD");accessible-label:@tr("Sampler slot ")+(index+1)+@tr(" load");enabled:root.sampler-ready && !root.sampler-loading;clicked=>{root.sampler-action(index,2,false);}}
-                Button {text:@tr("BROWSE");accessible-label:@tr("Browse samples for slot ")+(index+1);enabled:root.sampler-ready && !root.sampler-loading;clicked=>{root.open-sample-browser(index);}}
+                height: 40px;
+                SamplerPad {
+                    pad:slot; number:index+1; trigger=>{root.sampler-action(index,0,false);}
+                    browse=>{root.open-sample-browser(index);}
+                }
+                Slider {width:86px;minimum:0;maximum:100;value:slot.volume;enabled:root.sampler-ready;accessible-label:@tr("Pad volume")+" "+(index+1);changed => {root.sampler-pad-level(index,self.value);}}
+                Text {width:38px;text:slot.volume+"%";color:DjTheme.text-secondary;}
+                CheckBox {text:@tr("Loop");checked:slot.looping;enabled:root.sampler-ready;accessible-label:@tr("Loop")+" "+(index+1);toggled => {root.sampler-action(index,5,false);}}
+                Button {text:@tr("LOAD");accessible-label:@tr("Sampler slot ")+(index+1)+@tr(" load");enabled:root.sampler-ready && !root.sampler-loading;clicked=>{root.open-sample-browser(index);}}
+                Button {text:@tr("Import file");accessible-label:@tr("Import file")+" "+(index+1);enabled:root.sampler-ready && !root.sampler-loading;clicked=>{root.sampler-action(index,2,false);}}
                 Button {text:@tr("PLAY");accessible-label:@tr("Sampler slot ")+(index+1)+@tr(" play");enabled:root.sampler-ready && slot.loaded && !slot.busy;clicked=>{root.sampler-action(index,0,false);}}
                 Button {text:@tr("STOP");accessible-label:@tr("Sampler slot ")+(index+1)+@tr(" stop");clicked=>{root.sampler-action(index,1,false);}}
                 Button {text:@tr("CLEAR");accessible-label:@tr("Sampler slot ")+(index+1)+@tr(" clear");enabled:slot.occupied || slot.busy;clicked=>{root.sampler-action(index,3,false);}}
             }
+            }
             HorizontalLayout {
-                Text {text:@tr("SAMPLER LEVEL ")+round(root.sampler-gain)+@tr("% · One-shot / retrigger · 4 voices");color:DjTheme.text-secondary;horizontal-stretch:1;}
+                Text {text:@tr("SAMPLER LEVEL ")+round(root.sampler-gain)+@tr("% · One-shot / retrigger · 8 voices");color:DjTheme.text-secondary;horizontal-stretch:1;}
                 Button { text:@tr("Patterns / Fill"); accessible-label:@tr("Record pad phrases and play drum fills"); clicked=>{root.open-pad-patterns();} }
             }
             Slider {minimum:0;maximum:100;value <=> root.sampler-gain;enabled:root.sampler-ready;accessible-label:@tr("Sampler master level"); changed => { root.sampler-level(); }}
-            Text {text:@tr("Mono/stereo, up to10s /480000 source frames. Restored samples stay stopped.");color:#a6b4c8;}
+            Text {text:@tr("Keys 1–8 trigger pads while the sampler is open.")+" "+@tr("Mono/stereo, up to10s /480000 source frames. Restored samples stay stopped.");color:#a6b4c8;}
         }
     }
     if root.fx-open : Rectangle {
@@ -2002,15 +2644,23 @@ Rectangle {
         }
         }
     if root.crate-editor-open || root.crate-delete-pending : Rectangle {
-        width: min(460px, parent.width); height: min(230px, parent.height);
+        width: min(root.crate-editor-smart ? 590px : 460px, parent.width); height: min(root.crate-editor-smart ? 355px : 230px, parent.height);
         x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
         background: #202020;
         VerticalLayout { padding: 8px; spacing: 6px;
             Text { text: MessageText.display(root.crate-dialog-title); font-size: 11px; color: #eeeeee; wrap: word-wrap; }
             if root.crate-editor-open : LineEdit { height: 24px; text <=> root.crate-edit-name; accessible-label: @tr("Crate name"); enabled: !root.loading && !root.library-busy && root.audio-enabled; accepted => { root.save-crate-name(); } }
-            if root.crate-editor-open && root.crate-editor-smart : LineEdit { height: 24px; text <=> root.crate-edit-smart-query; accessible-label: @tr("Smart crate query"); placeholder-text: @tr("Match title, artist, album or path"); enabled: !root.loading && !root.library-busy && root.audio-enabled; accepted => { root.save-crate-name(); } }
+            if root.crate-editor-open && root.crate-editor-smart : CheckBox {
+                text: @tr("Use metadata rules"); checked <=> root.crate-edit-rules;
+            }
+            if root.crate-editor-open && root.crate-editor-smart && !root.crate-edit-rules : LineEdit { height: 24px; text <=> root.crate-edit-smart-query; accessible-label: @tr("Smart crate query"); placeholder-text: @tr("Search library"); enabled: !root.loading && !root.library-busy && root.audio-enabled; accepted => { root.save-crate-name(); } }
+            if root.crate-editor-open && root.crate-editor-smart && root.crate-edit-rules : LibraryRuleEditor {
+                allow-or: true; expression <=> root.crate-edit-smart-query;
+                draft-changed(pending) => { root.crate-rule-pending = pending; }
+            }
+            if root.crate-rule-error != "" && root.crate-editor-smart : Text { text: MessageText.display(root.crate-rule-error); color: DjTheme.warning; wrap: word-wrap; }
             if root.crate-delete-pending : Text { text: @tr("This crate's memberships are removed. Direct subcrates move up one level; tracks stay in the library."); font-size: 11px; color: #bbbbbb; wrap: word-wrap; }
-            if root.crate-editor-open : Button { text: @tr("Save"); accessible-label: @tr("Save crate name"); enabled: !root.loading && !root.library-busy && root.audio-enabled; clicked => { root.save-crate-name(); } }
+            if root.crate-editor-open : Button { text: @tr("Save"); accessible-label: @tr("Save crate name"); enabled: !root.loading && !root.library-busy && root.audio-enabled && !(root.crate-editor-smart && root.crate-edit-rules && root.crate-rule-pending); clicked => { root.save-crate-name(); } }
             if root.crate-delete-pending : Button { text: @tr("Confirm delete"); accessible-label: @tr("Confirm crate deletion"); enabled: !root.loading && !root.library-busy && root.audio-enabled; clicked => { root.confirm-delete-crate(); } }
             Button { text: @tr("Cancel"); accessible-label: @tr("Cancel crate dialog"); clicked => { root.cancel-crate-dialog(); } }
             Rectangle { vertical-stretch: 1; }
@@ -2052,7 +2702,7 @@ Rectangle {
         rescan => { root.rescan-import-review(); }
     }
     info-view := Rectangle {
-        width: min(parent.width, 900px); height: min(parent.height, root.menu-info == MenuAction.about ? 200px : (root.menu-info == MenuAction.shortcuts ? 1360px : 600px));
+        width: min(parent.width, 900px); height: min(parent.height, root.menu-info == MenuAction.about ? 390px : (root.menu-info == MenuAction.shortcuts ? 1360px : 600px));
         x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
         visible: root.menu-info-open;
         background: DjTheme.panel-dark;
@@ -2082,6 +2732,19 @@ Rectangle {
             }
             if root.menu-info == MenuAction.about : Text {
                 text: @tr("DrDJ Pro · Version ") + root.app-version; color: DjTheme.text-primary;
+            }
+            if root.menu-info == MenuAction.about : VerticalLayout {
+                spacing:5px;
+                HorizontalLayout {
+                    ComboBox {model:[@tr("Stable"),@tr("Beta")];accessible-label:@tr("Update channel");enabled:!root.update-busy;
+                        current-index:root.update-beta ? 1 : 0;selected(_)=>{root.update-beta=self.current-index==1;root.check-updates(root.update-beta);}}
+                    Button {text:@tr("Check for updates");enabled:!root.update-busy;clicked=>{root.check-updates(root.update-beta);}}
+                    Button {text:@tr("Cloud sync");enabled:root.audio-enabled;clicked=>{root.close-menu-info();CloudDialog.open-editor();}}
+                    Button {text:@tr("Download package");enabled:!root.update-busy && root.update-available;clicked=>{root.stage-update();}}
+                    if root.update-downloading : Button {text:@tr("Cancel");clicked=>{root.cancel-update();}}
+                }
+                Text {text:root.update-message;color:DjTheme.text-primary;wrap:word-wrap;}
+                if root.update-notes != "" : TextEdit {text:root.update-notes;read-only:true;wrap:word-wrap;accessible-label:@tr("Release notes");}
             }
             if root.menu-info == MenuAction.handbook : VerticalLayout {
                 spacing: 8px;

@@ -1,11 +1,13 @@
 import { MessageText } from "message-text.slint";
 import { SectionJumpMarker } from "section-jump.slint";
+import { WaveformTooltip } from "waveform-tooltip.slint";
 // Generated with the full local GUI input; input handlers are retained.
 import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 
 export component WaveformStrip inherits Rectangle {
+    in property <int> deck-index;
     in property <float> section-mark: -1;
     in property <string> deck-label;
     in property <bool> overview;
@@ -64,10 +66,19 @@ export component WaveformStrip inherits Rectangle {
         }
     }
     for line in beats : Rectangle {
-        accessible-role: image; accessible-label: deck-label + (line.warp-marker ? @tr(" warp marker") : @tr(" beat line")); accessible-value: line.position;
+        accessible-role: image; accessible-label: deck-label + (line.strength > 0 ? @tr(" detected beat") : line.warp-marker ? @tr(" warp marker") : @tr(" beat line")); accessible-value: line.position;
+        accessible-description: line.strength > 0 ? @tr("Relative strength {}%", line.strength)
+            + (line.beat-in-bar > 0 ? " · " + @tr("Bar {} · Beat {}", line.bar, line.beat-in-bar) : "") : "";
         x: clamp(line.position, 0, 100) / 100 * max(0px, parent.width - self.width);
-        width: line.warp-marker || line.downbeat ? 2px : 1px; height: parent.height;
-        background: line.first ? #ff4444 : (line.warp-marker ? #ffae58 : (line.downbeat ? #ffffff99 : #ffffff40));
+        y: parent.height - self.height;
+        width: line.strength > 0 || line.warp-marker || line.downbeat ? 2px : 1px;
+        height: line.strength > 0 ? 3px + 10px * line.strength / 100 : parent.height;
+        background: line.strength > 0 ? (line.beat-in-bar == 1 ? #bbfff6 : #45d9ca) : line.first ? #ff4444 : (line.warp-marker ? #ffae58 : (line.downbeat ? #ffffff99 : #ffffff40));
+        if line.beat-in-bar > 0 && !root.overview && root.height >= 38px && root.beats.length * 22px <= root.width : Text {
+            x: 3px; y: parent.height - self.height;
+            text: "" + line.bar + "." + line.beat-in-bar;
+            font-size: 10px; color: #bffff6;
+        }
     }
     for line in beats : Text {
         visible: line.downbeat; x: clamp(line.position,0,100)/100*max(0px,parent.width - 14px); y: 1px;
@@ -130,23 +141,31 @@ export component WaveformStrip inherits Rectangle {
             return reject;
         }
     }
-    TouchArea {
+    pointer := TouchArea {
         pointer-event(event) => {
             if root.enabled && root.keyboard-zoom && event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 zoom-keys.focus();
             }
         }
-        enabled: root.enabled; accessible-role: slider;
+        // The extra deck overviews allow inspection but remain read-only.
+        enabled: root.enabled || (root.deck-index >= 2 && root.values.length > 0);
+        accessible-role: slider;
         accessible-label: deck-label + (overview ? @tr(" waveform overview") : @tr(" detailed waveform"));
         accessible-description: root.keyboard-zoom ? @tr("Click to seek and focus; use + or - while focused to zoom this deck from 2 to 32 source seconds.") : @tr("Click to seek within the track.");
-        accessible-enabled: self.enabled; accessible-value: position;
+        accessible-enabled: root.enabled; accessible-value: position;
         accessible-value-minimum: range-start; accessible-value-maximum: range-end;
-        accessible-action-set-value(v) => { if self.enabled && v.is-float() { root.seek(clamp(v.to-float(), range-start, range-end)); } }
-        clicked => { if self.width > 0px { root.seek(range-start + clamp(self.mouse-x / self.width, 0, 1) * (range-end - range-start)); } }
+        accessible-action-set-value(v) => { if root.enabled && v.is-float() { root.seek(clamp(v.to-float(), range-start, range-end)); } }
+        clicked => { if root.enabled && self.width > 0px { root.seek(range-start + clamp(self.mouse-x / self.width, 0, 1) * (range-end - range-start)); } }
+    }
+    if pointer.has-hover && pointer.enabled && root.values.length > 0 : WaveformTooltip {
+        width: parent.width; height: parent.height;
+        deck-index: root.deck-index; bins: root.values; cursor-x: pointer.mouse-x;
+        range-start: root.range-start; range-end: root.range-end;
     }
 }
 
 export component DetailWaveform inherits Rectangle {
+    in property <int> deck-index;
     in property <float> section-mark: -1;
     in property <string> deck-label;
     in property <brush> accent;
@@ -161,6 +180,9 @@ export component DetailWaveform inherits Rectangle {
     in property <bool> grid-editing;
     in property <bool> grid-controls-enabled;
     in-out property <string> grid-draft-bpm;
+    in-out property <float> grid-offset;
+    in property <int> grid-offset-ms;
+    callback shift-grid(); callback bpm-down(); callback bpm-up();
     in-out property <int> grid-draft-beats: 4;
     in-out property <int> grid-draft-denominator-index: 1;
     in-out property <int> grid-meter-bar: 2;
@@ -176,6 +198,7 @@ export component DetailWaveform inherits Rectangle {
     in property <string> grid-warp-summary;
     callback warp-set(); callback warp-remove();
     callback edit-bpm(); callback anchor-grid(); callback earlier-grid(); callback later-grid(); callback save-grid(); callback cancel-grid();
+    callback tap-grid();
     in property <string> grid-caption;
     in-out property <int> grid-bpm: 120;
     in property <int> suggested-bpm;
@@ -209,10 +232,11 @@ export component DetailWaveform inherits Rectangle {
             Text { text: "/"; color: #abb6c6; width: 8px; vertical-alignment: center; }
             ComboBox { width: 54px; model: ["2", "4", "8", "16"]; current-index <=> root.grid-draft-denominator-index; accessible-label: root.deck-label + @tr(" base meter denominator"); enabled: root.grid-controls-enabled; }
             LineEdit { width: 76px; text <=> root.grid-draft-bpm; accessible-label: root.deck-label + @tr(" draft BPM"); enabled: root.grid-controls-enabled; edited => { root.edit-bpm(); } accepted => { root.save-grid(); } }
+            Button { text: "−0.01"; width: 56px; accessible-label: root.deck-label + " " + @tr("Decrease BPM by 0.01"); enabled: root.grid-controls-enabled; clicked => { root.bpm-down(); } }
+            Button { text: "+0.01"; width: 56px; accessible-label: root.deck-label + " " + @tr("Increase BPM by 0.01"); enabled: root.grid-controls-enabled; clicked => { root.bpm-up(); } }
             Button { text: @tr("USE ~"); width: 58px; accessible-label: root.deck-label + @tr(" use draft BPM suggestion"); enabled: root.grid-controls-enabled && root.suggested-bpm > 0; clicked => { root.grid-draft-bpm = "" + root.suggested-bpm; root.edit-bpm(); } }
             Button { text: @tr("SET 1"); width: 56px; accessible-label: root.deck-label + @tr(" anchor draft at playhead"); enabled: root.grid-controls-enabled; clicked => { root.anchor-grid(); } }
-            Button { text: @tr("−10ms"); width: 60px; accessible-label: root.deck-label + @tr(" shift grid earlier"); enabled: root.grid-controls-enabled; clicked => { root.earlier-grid(); } }
-            Button { text: @tr("+10ms"); width: 60px; accessible-label: root.deck-label + @tr(" shift grid later"); enabled: root.grid-controls-enabled; clicked => { root.later-grid(); } }
+            Button { text: @tr("TAP"); width: 44px; accessible-label: @tr("Tap draft BPM"); enabled: root.grid-controls-enabled; clicked => { root.tap-grid(); } }
             Button { text: @tr("CLEAR"); width: 60px; accessible-label: root.deck-label + @tr(" clear draft grid"); enabled: root.grid-controls-enabled; clicked => { root.clear-grid(); } }
             Button { text: @tr("SAVE"); width: 55px; accessible-label: root.deck-label + @tr(" save beatgrid"); enabled: root.grid-controls-enabled; clicked => { root.save-grid(); } }
             Button { text: @tr("CANCEL"); width: 66px; accessible-label: root.deck-label + @tr(" cancel beatgrid"); clicked => { root.cancel-grid(); } }
@@ -247,8 +271,26 @@ export component DetailWaveform inherits Rectangle {
             Button { text: @tr("SET WARP"); width: 90px; enabled: root.grid-controls-enabled; accessible-label: root.deck-label + @tr(" set warp marker at playhead"); clicked => { root.warp-set(); } }
             Button { text: @tr("REMOVE"); width: 76px; enabled: root.grid-controls-enabled; accessible-label: root.deck-label + @tr(" remove warp marker"); clicked => { root.warp-remove(); } }
             Text { text: MessageText.display(root.grid-warp-summary); color: #ffce77; font-size: 11px; overflow: elide; vertical-alignment: center; accessible-description: MessageText.display(root.grid-warp-summary); }
+            Button { text: @tr("−10ms"); width: 60px; accessible-label: root.deck-label + @tr(" shift grid earlier"); enabled: root.grid-controls-enabled; clicked => { root.earlier-grid(); } }
+            Slider {
+                minimum: -500; maximum: 500; value <=> root.grid-offset;
+                min-width: 90px; preferred-width: 144px; enabled: root.grid-controls-enabled;
+                accessible-label: root.deck-label + " " + @tr("Grid offset");
+                changed(v) => { root.grid-offset = round(v / 10) * 10; root.shift-grid(); }
+            }
+            Button { text: @tr("+10ms"); width: 60px; accessible-label: root.deck-label + @tr(" shift grid later"); enabled: root.grid-controls-enabled; clicked => { root.later-grid(); } }
+            Text {
+                text: (root.grid-offset-ms > 0 ? "+" : "") + root.grid-offset-ms + " ms";
+                width: 76px; overflow: elide; color: root.accent; font-size: 11px; vertical-alignment: center;
+            }
+            Button {
+                text: "0 ms"; width: 54px; accessible-label: root.deck-label + " " + @tr("Reset grid offset");
+                enabled: root.grid-controls-enabled && root.grid-offset-ms != 0;
+                clicked => { root.grid-offset = 0; root.shift-grid(); }
+            }
         }
         WaveformStrip {
+            deck-index: root.deck-index;
             keyboard-zoom: true;
             zoom-step(direction) => {
                 if root.enabled {

@@ -1,0 +1,72 @@
+import { DjTheme } from "theme.slint";
+
+export enum KeyRating { unknown, perfect, good, fair, poor }
+export enum MixStrategy { unknown, perfect, boost, drop, dramatic }
+export struct KeyRelationView { rating: KeyRating, strategy: MixStrategy, up: int, down: int, relative: bool, mode-change: int }
+
+export global KeyRelationStyle {
+    public pure function transition(r: KeyRelationView) -> string {
+        if r.strategy == MixStrategy.perfect { return @tr("Easy · Perfect match"); }
+        if r.strategy == MixStrategy.boost { return @tr("Medium · Energy boost"); }
+        if r.strategy == MixStrategy.drop { return @tr("Medium · Energy drop"); }
+        if r.strategy == MixStrategy.dramatic { return @tr("Hard · Dramatic"); }
+        return @tr("Key unknown");
+    }
+    public pure function transition-tint(r: KeyRelationView) -> color {
+        return r.strategy == MixStrategy.perfect ? #86efac
+            : r.strategy == MixStrategy.boost ? #fde047
+            : r.strategy == MixStrategy.drop ? #c4b5fd
+            : r.strategy == MixStrategy.dramatic ? #fb7185 : DjTheme.text-secondary;
+    }
+    public pure function guidance(r: KeyRelationView) -> string {
+        if r.strategy == MixStrategy.unknown { return ""; }
+        if r.relative { return @tr("Keep the number and switch mood on a phrase boundary."); }
+        if r.strategy == MixStrategy.perfect { return @tr("Overlap the phrases and listen for competing melodies."); }
+        if r.strategy == MixStrategy.boost || r.strategy == MixStrategy.drop {
+            return @tr("Introduce the new bassline after the old melody ends.");
+        }
+        return @tr("Use a drum break to separate the two melodies.");
+    }
+    public pure function interval(r: KeyRelationView) -> string {
+        if r.rating == KeyRating.unknown { return ""; }
+        if r.relative { return r.mode-change > 0 ? @tr("Relative major") : @tr("Relative minor"); }
+        if r.up == 0 && r.mode-change != 0 {
+            return r.mode-change > 0 ? @tr("Parallel major") : @tr("Parallel minor");
+        }
+        return [@tr("Same key"), @tr("Minor second"), @tr("Major second"), @tr("Minor third"),
+            @tr("Major third"), @tr("Perfect fourth"), @tr("Tritone"), @tr("Perfect fifth"),
+            @tr("Minor sixth"), @tr("Major sixth"), @tr("Minor seventh"), @tr("Major seventh")][r.up];
+    }
+    public pure function detail(r: KeyRelationView) -> string {
+        return r.rating == KeyRating.unknown ? "" : KeyRelationStyle.interval(r)
+            + " · " + @tr("↑{} / ↓{} semitones", r.up, r.down);
+    }
+    public pure function grade(rating: KeyRating) -> string {
+        return rating == KeyRating.perfect ? @tr("Perfect")
+            : rating == KeyRating.good ? @tr("Good")
+            : rating == KeyRating.fair ? @tr("Fair")
+            : rating == KeyRating.poor ? @tr("Poor") : @tr("Key unknown");
+    }
+    public pure function tint(rating: KeyRating) -> color {
+        return rating == KeyRating.perfect ? DjTheme.play-green
+            : rating == KeyRating.good ? DjTheme.focus-border
+            : rating == KeyRating.fair ? DjTheme.warning
+            : rating == KeyRating.poor ? DjTheme.error : DjTheme.text-secondary;
+    }
+}
+
+export component KeyRelationLabel inherits Text {
+    in property <KeyRelationView> relation;
+    in property <string> prefix;
+    in property <bool> stacked;
+    in property <bool> show-interval;
+    private property <string> grade: KeyRelationStyle.grade(relation.rating);
+    text: prefix + " · " + grade + (relation.rating == KeyRating.unknown ? ""
+        : (stacked ? "\n" : " · ") + (show-interval
+            ? KeyRelationStyle.detail(relation) : @tr("↑{} / ↓{} semitones", relation.up, relation.down)));
+    color: KeyRelationStyle.tint(relation.rating);
+    accessible-role: text;
+    accessible-description: self.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
