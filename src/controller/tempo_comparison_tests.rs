@@ -111,6 +111,7 @@ fn prepare_tempo_controls_compare_apply_and_cancel_on_both_layouts() {
         assert_eq!(after.effective_speed, master.effective_speed);
         assert_eq!(after.sync_factor, master.sync_factor);
         assert_eq!(after.grid, master.grid);
+        finish_search(&c);
 
         press("Compare half and double tempo");
         assert!(ui.get_tempo_comparison().selected_fast);

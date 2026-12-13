@@ -55,6 +55,7 @@ fn cover_labels_save_confirmed_values_for_both_layouts_without_writing_audio() {
         assert_eq!(labels(id), (String::new(), String::new()));
         ui.invoke_save_cover_labels(id, key.into(), energy.into());
         assert!(!ui.get_cover_label_editor().open);
+        finish_search(&c);
         assert_eq!(labels(id), (key.to_owned(), energy.to_owned()));
         ui.invoke_open_cover_labels();
         ui.invoke_select_library(ids[1 - index]);

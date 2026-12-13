@@ -1481,7 +1481,7 @@ export component AppWindow inherits Window {
                 activate(action) => { root.menu-dispatch(action); }
             }
             key-comparison := Button {
-                horizontal-stretch: 1; min-width: 136px; height: 32px;
+                horizontal-stretch: 1; min-width: 136px; preferred-width: 200px; height: 32px;
                 accessible-label: @tr("Deck key compatibility");
                 // Surface the live A→B relation so assistive tech announces the
                 // harmonic verdict, not only the navigation affordance.
@@ -1493,8 +1493,8 @@ export component AppWindow inherits Window {
                 accessible-description: self.relation-description;
                 Tooltip { text: @markdown("\{key-comparison.relation-description}"); }
                 clicked => { HarmonyViews.navigate(HarmonyViews.mode); }
-                KeyRelationLabel { width: parent.width; height: parent.height;
-                    stacked: true; show-interval: parent.width >= 240px; font-size: 11px; horizontal-alignment: center;
+                KeyRelationLabel { width: parent.width; height: 32px;
+                    stacked: true; show-interval: root.width >= 1280px; font-size: 11px; horizontal-alignment: center;
                     prefix: "A → B"; relation: root.deck-key-relation; }
             }
             Button { text: TempoSync.queued < 0 ? "SYNC A/B" : TempoSync.queued == 0 ? "◷ A · SYNC" : "◷ B · SYNC";
@@ -2053,7 +2053,7 @@ Rectangle {
         Rectangle {
             visible: root.view-mode == LayoutMode.Classic || root.modern-library-open;
             accessible-role: groupbox; accessible-label: @tr("Track library area"); vertical-stretch: 1;
-            min-height: root.library-expanded ? max(245px, root.height * 0.45) : 245px;
+            min-height: root.library-expanded ? 360px : 245px;
             HorizontalLayout { spacing: 6px;
                 crate-panel := CratePanel {
                     hovered-crate: track-library.hovered-deck > 1 ? track-library.hovered-deck - 1 : -1;
@@ -2294,7 +2294,7 @@ Rectangle {
             if PlanningDialog.auto-active || root.auto-next != "" : Text {
                 text: PlanningDialog.auto-active ? PlanningDialog.auto-status : @tr("Next") + " · " + root.auto-next;
                 color: DjTheme.deck-a; font-size: 12px; vertical-alignment: center;
-                max-width: min(390px, root.width * 0.35); overflow: elide;
+                max-width: 390px; overflow: elide;
                 accessible-role: text; accessible-label: self.text;
             }
             if root.crash-notice!="":Text {text:MessageText.display(root.crash-notice);color:#ffcc88;max-width:240px;overflow:elide;accessible-label:@tr("Crash reporting notice");}

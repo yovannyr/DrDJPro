@@ -2647,9 +2647,20 @@ impl Worker {
         fx: Option<crate::delay_fx::FxPreferences>,
         deck_session: Option<DeckSession>,
     ) -> Result<(), String> {
-        self.save_session_state_with_columns(delta, preferences, output, fx, deck_session, None)
+        if self.try_save_session_state_with_columns(
+            delta,
+            preferences,
+            output,
+            fx,
+            deck_session,
+            None,
+        )? {
+            Ok(())
+        } else {
+            Err("Library worker busy".into())
+        }
     }
-    pub fn save_session_state_with_columns(
+    pub fn try_save_session_state_with_columns(
         &self,
         delta: crate::library::CatalogDelta,
         preferences: Option<QuantizePreferences>,
@@ -2657,17 +2668,19 @@ impl Worker {
         fx: Option<crate::delay_fx::FxPreferences>,
         deck_session: Option<DeckSession>,
         columns: Option<crate::table_columns::TableColumns>,
-    ) -> Result<(), String> {
-        self.tx
-            .try_send(Command::SaveDelta(
-                delta,
-                preferences,
-                output,
-                fx,
-                deck_session,
-                columns,
-            ))
-            .map_err(|e| e.to_string())
+    ) -> Result<bool, String> {
+        match self.tx.try_send(Command::SaveDelta(
+            delta,
+            preferences,
+            output,
+            fx,
+            deck_session,
+            columns,
+        )) {
+            Ok(()) => Ok(true),
+            Err(mpsc::TrySendError::Full(_)) => Ok(false),
+            Err(error) => Err(error.to_string()),
+        }
     }
     #[cfg(test)]
     pub fn close_delta(self, delta: Option<crate::library::CatalogDelta>) -> Result<(), String> {
@@ -5208,6 +5221,18 @@ mod tests {
         assert!(data.crates.create("Next").unwrap() > last);
         assert_eq!(data.tracks[0].id, 1);
     }
+    fn expected_clock_writes(store: &Store, delta: &crate::library::CatalogDelta) -> u64 {
+        delta
+            .edit_times
+            .iter()
+            .filter(|&&(doc, time)| {
+                super::cloud_clock::read(&store.connection, doc)
+                    .unwrap()
+                    .is_none_or(|old| time > old)
+            })
+            .count() as u64
+    }
+
     #[test]
     fn membership_deltas_are_bounded_atomic_and_survive_restart() {
         let dir = tempfile::tempdir().unwrap();
@@ -5242,9 +5267,10 @@ mod tests {
         let delta = library.changes();
         assert!(delta.crates.is_none());
         assert_eq!(delta.memberships.len(), 2);
+        let clocks = expected_clock_writes(&store, &delta);
         let before = store.connection.total_changes();
         store.save_delta(&delta).unwrap();
-        assert_eq!(store.connection.total_changes() - before, 2);
+        assert_eq!(store.connection.total_changes() - before, 2 + clocks);
         library.acknowledge(delta.revision);
         library.select_crate(first).unwrap();
         library.select(1);
@@ -5269,9 +5295,10 @@ mod tests {
             .connection
             .execute_batch("DROP TRIGGER reject_membership")
             .unwrap();
+        let clocks = expected_clock_writes(&store, &delta);
         let before = store.connection.total_changes();
         store.save_delta(&delta).unwrap();
-        assert_eq!(store.connection.total_changes() - before, 2);
+        assert_eq!(store.connection.total_changes() - before, 2 + clocks);
         library.acknowledge(delta.revision);
         assert!(!library.has_changes());
         store
@@ -5338,9 +5365,10 @@ mod tests {
             .connection
             .execute_batch("DROP TRIGGER fail_rename")
             .unwrap();
+        let clocks = expected_clock_writes(&store, &delta);
         let changes = store.connection.total_changes();
         store.save_delta(&delta).unwrap();
-        assert!(store.connection.total_changes() - changes <= 5);
+        assert!(store.connection.total_changes() - changes <= 5 + clocks);
         store
             .connection
             .execute_batch("DROP TRIGGER no_membership_delete")

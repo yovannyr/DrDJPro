@@ -197,7 +197,8 @@ fn live_deck_key_relation_follows_loaded_tracks_labels_and_layout() {
                 "header at {width}px"
             );
             assert!(el.size().width >= 136. && el.size().height >= 32.);
-            assert!(el.accessible_description().unwrap().contains("\n↑7 / ↓5"));
+            let description = el.accessible_description().unwrap();
+            assert!(description.contains("Perfect fifth · ↑7 / ↓5 semitones"), "{description}");
             assert!(
                 menu.absolute_position().x + menu.size().width <= el.absolute_position().x + 1.
             );

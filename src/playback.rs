@@ -1391,10 +1391,8 @@ impl DualDeckEngine {
             {
                 let rate = track.samples.sample_rate();
                 let frame = frame_at(time, rate).min(track.samples.frames().saturating_sub(1));
-                render.pad_seek(SeekFrame {
-                    frame,
-                    time: frame_time(frame, rate),
-                });
+                // Audio seeks use frame indices. Preserve the stored cue timestamp for the UI.
+                render.pad_seek(SeekFrame { frame, time });
                 return Ok(());
             }
         }

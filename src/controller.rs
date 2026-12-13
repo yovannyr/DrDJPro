@@ -6789,7 +6789,7 @@ impl AudioController {
         let fx = self.pending_fx(false);
         let deck_session = self.deck_session_to_save(false);
         let columns = self.pending_table_columns(false);
-        match worker.save_session_state_with_columns(
+        match worker.try_save_session_state_with_columns(
             delta,
             preferences,
             output.clone(),
@@ -6797,7 +6797,9 @@ impl AudioController {
             deck_session,
             columns.clone(),
         ) {
-            Ok(()) => {
+            // The worker is busy. Keep the unacknowledged delta dirty for the next tick.
+            Ok(false) => {}
+            Ok(true) => {
                 self.inflight_revision.set(Some(revision));
                 self.inflight_quantize.set(preferences);
                 *self.inflight_fx.borrow_mut() = fx;
@@ -8675,6 +8677,8 @@ impl AudioController {
             let pointer_hidden = pointer.is_some()
                 && self.ui.upgrade().is_none_or(|ui| {
                     ui.get_layout_index() == 2
+                        || (ui.get_view_mode() == crate::LayoutMode::Classic
+                            && !ui.get_virtual_decks_visible())
                         || !ui.get_audio_enabled()
                         || ui.get_controller_editor_open()
                 });
@@ -13234,7 +13238,7 @@ mod tests {
         ui.invoke_clear_channel_clip(1);
         assert!(ui.get_channel_a_clipped());
         ui.show().unwrap();
-        control(&ui, "Deck A clear clip hold").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Deck A clear clip hold").invoke_accessible_default_action();
         assert!(!ui.get_channel_a_clipped());
         engine
             .set_eq(
@@ -13260,8 +13264,8 @@ mod tests {
         for (width, height) in [(850., 860.), (1280., 860.)] {
             ui.window().set_size(slint::LogicalSize::new(width, height));
             for deck in ["A", "B"] {
-                let meter = control(&ui, &format!("Deck {deck} pre-fader sample peak"));
-                let wave = control(&ui, "Shared waveform area");
+                let meter = reveal_deck_control(&ui, &format!("Deck {deck} pre-fader sample peak"));
+                let wave = reveal_deck_control(&ui, "Shared waveform area");
                 assert!(
                     meter.absolute_position().y
                         >= wave.absolute_position().y + wave.size().height - 1.
@@ -13272,7 +13276,7 @@ mod tests {
                 assert!(meter.absolute_position().y + meter.size().height <= height + 1.);
             }
         }
-        control(&ui, "Deck A clear clip hold").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Deck A clear clip hold").invoke_accessible_default_action();
         assert!(!engine.channel_clipped(DeckId::A));
         finish_search(&c);
         ui.hide().unwrap();
@@ -13306,15 +13310,15 @@ mod tests {
         assert!((engine.output_peak().unwrap() - 0.1875).abs() < 0.00001);
         assert!((ui.get_output_peak_level() - 0.1875).abs() < 0.00001);
         assert_eq!(ui.get_output_peak_caption(), "BUS PEAK -14.5 dBFS");
-        control(&ui, "Channel A fader").set_accessible_value("0.8");
-        control(&ui, "Channel B fader").set_accessible_value("0.4");
-        control(&ui, "Crossfader").set_accessible_value("0.25");
+        reveal_deck_control(&ui, "Channel A fader").set_accessible_value("0.8");
+        reveal_deck_control(&ui, "Channel B fader").set_accessible_value("0.4");
+        reveal_deck_control(&ui, "Crossfader").set_accessible_value("0.25");
         render();
         assert!((engine.output_peak().unwrap() - 0.1625).abs() < 0.00001);
-        control(&ui, "Crossfader").set_accessible_value("1");
+        reveal_deck_control(&ui, "Crossfader").set_accessible_value("1");
         render();
         assert!((ui.get_output_peak_level() - 0.05).abs() < 0.00001);
-        control(&ui, "Crossfader").set_accessible_value("0");
+        reveal_deck_control(&ui, "Crossfader").set_accessible_value("0");
         render();
         assert!((ui.get_output_peak_level() - 0.2).abs() < 0.00001);
         let held = ui.get_output_peak_caption();
@@ -13330,8 +13334,8 @@ mod tests {
         ui.show().unwrap();
         for (width, height) in [(850., 860.), (1280., 860.)] {
             ui.window().set_size(slint::LogicalSize::new(width, height));
-            let meter = control(&ui, "Post-fader bus sample peak");
-            let wave = control(&ui, "Shared waveform area");
+            let meter = reveal_deck_control(&ui, "Post-fader bus sample peak");
+            let wave = reveal_deck_control(&ui, "Shared waveform area");
             assert!(
                 meter.absolute_position().y >= wave.absolute_position().y + wave.size().height - 1.
             );
@@ -13340,7 +13344,7 @@ mod tests {
             assert!(meter.absolute_position().x + meter.size().width <= width + 0.1);
             assert!(meter.absolute_position().y + meter.size().height <= height);
             for label in ["Channel A fader", "Crossfader", "Channel B fader"] {
-                let slider = control(&ui, label);
+                let slider = reveal_deck_control(&ui, label);
                 assert!(slider.size().width > 0.);
                 assert!(
                     slider.absolute_position().x + slider.size().width
@@ -15048,10 +15052,10 @@ mod tests {
         let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
         ui.set_audio_enabled(true);
         ui.show().unwrap();
-        control(&ui, "Show mixer EQ").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Show mixer EQ").invoke_accessible_default_action();
         assert!(ui.get_eq_open());
-        control(&ui, "Deck A trim dB").set_accessible_value("-6");
-        control(&ui, "Deck B trim dB").set_accessible_value("-12");
+        reveal_deck_control(&ui, "Deck A trim dB").set_accessible_value("-6");
+        reveal_deck_control(&ui, "Deck B trim dB").set_accessible_value("-12");
         assert_eq!(engine.eq_settings(DeckId::A).trim, -6.);
         assert_eq!(engine.eq_settings(DeckId::B).trim, -12.);
         ui.set_crossfader(0.);
@@ -15067,16 +15071,19 @@ mod tests {
         let volumes = engine.output_volumes();
         // EQ band sliders are normalized 0..=1 (0.5 = 0 dB, ±24 dB span);
         // MixerScale.position maps dB to that range.
-        control(&ui, "Deck A low EQ dB").set_accessible_value(format!("{}", 0.5 + -24. / 48.));
-        control(&ui, "Deck B mid EQ dB").set_accessible_value(format!("{}", 0.5 + 12. / 24.));
-        control(&ui, "Deck B high EQ dB").set_accessible_value(format!("{}", 0.5 + 6. / 24.));
+        reveal_deck_control(&ui, "Deck A low EQ dB")
+            .set_accessible_value(format!("{}", 0.5 + -24. / 48.));
+        reveal_deck_control(&ui, "Deck B mid EQ dB")
+            .set_accessible_value(format!("{}", 0.5 + 12. / 24.));
+        reveal_deck_control(&ui, "Deck B high EQ dB")
+            .set_accessible_value(format!("{}", 0.5 + 6. / 24.));
         assert_eq!(engine.eq_settings(DeckId::A).low, -24.);
         assert_eq!(engine.eq_settings(DeckId::B).mid, 12.);
         assert_eq!(engine.eq_settings(DeckId::B).high, 6.);
         assert_eq!(engine.snapshot(DeckId::A).position, before.position);
         assert_eq!(engine.snapshot(DeckId::A).playing, before.playing);
         assert_eq!(engine.output_volumes(), volumes);
-        control(&ui, "Deck A reset EQ").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Deck A reset EQ").invoke_accessible_default_action();
         assert_eq!(
             engine.eq_settings(DeckId::A),
             crate::mixer_dsp::EqSettings::default()
@@ -15099,8 +15106,8 @@ mod tests {
             output.next();
         }
         assert!((output.next().unwrap() - 0.5 * 10_f32.powf(-12. / 20.)).abs() < 1e-4);
-        control(&ui, "Deck A bipolar filter").set_accessible_value("-0.5");
-        control(&ui, "Deck B bipolar filter").set_accessible_value("0.5");
+        reveal_deck_control(&ui, "Deck A bipolar filter").set_accessible_value("-0.5");
+        reveal_deck_control(&ui, "Deck B bipolar filter").set_accessible_value("0.5");
         assert_eq!(engine.eq_settings(DeckId::A).filter, -0.5);
         assert_eq!(engine.eq_settings(DeckId::B).filter, 0.5);
         for _ in 0..4000 {
@@ -15113,7 +15120,7 @@ mod tests {
         engine.pause(DeckId::A);
         engine.load_a(wav.path()).unwrap();
         assert_eq!(engine.eq_settings(DeckId::A).filter, -0.5);
-        control(&ui, "Deck B filter off").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Deck B filter off").invoke_accessible_default_action();
         assert_eq!(engine.eq_settings(DeckId::B).filter, 0.);
         assert_eq!(engine.eq_settings(DeckId::B).mid, 12.);
         ui.set_eq_filter_a(f32::INFINITY);
@@ -15126,17 +15133,17 @@ mod tests {
         );
         ui.invoke_eq_changed(0);
         assert_eq!(ui.get_eq_filter_a(), -0.5);
-        control(&ui, "Deck A reset EQ").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "Deck A reset EQ").invoke_accessible_default_action();
         assert_eq!(engine.eq_settings(DeckId::A).filter, 0.);
         for (width, height) in [(850., 1060.), (1280., 1060.)] {
             ui.window().set_size(slint::LogicalSize::new(width, height));
             for deck in ["A", "B"] {
-                let item = control(&ui, &format!("Deck {deck} bipolar filter"));
+                let item = reveal_deck_control(&ui, &format!("Deck {deck} bipolar filter"));
                 assert!(item.size().width > 0. && item.size().height > 0.);
                 assert!(item.absolute_position().x + item.size().width <= width + 1.);
                 assert!(item.absolute_position().y + item.size().height <= height + 1.);
                 for name in ["trim", "low EQ", "mid EQ", "high EQ"] {
-                    let item = control(&ui, &format!("Deck {deck} {name} dB"));
+                    let item = reveal_deck_control(&ui, &format!("Deck {deck} {name} dB"));
                     assert!(item.size().width > 0. && item.size().height > 0.);
                     assert!(item.absolute_position().x >= 0.);
                     assert!(item.absolute_position().x + item.size().width <= width + 1.);
@@ -15257,6 +15264,33 @@ mod tests {
 
     fn control(ui: &AppWindow, label: &str) -> ElementHandle {
         let controls: Vec<_> = ElementHandle::find_by_accessible_label(ui, label).collect();
+        assert_eq!(controls.len(), 1, "accessible control {label}");
+        controls.into_iter().next().unwrap()
+    }
+    fn reveal_deck_control(ui: &AppWindow, label: &str) -> ElementHandle {
+        let find = || ElementHandle::find_by_accessible_label(ui, label).collect::<Vec<_>>();
+        let mut controls = find();
+        if controls.is_empty() {
+            if let Some(library) =
+                ElementHandle::find_by_accessible_label(ui, "Track library area").next()
+            {
+                let position =
+                    slint::LogicalPosition::new(12., library.absolute_position().y - 20.);
+                for delta_y in std::iter::once(1800.).chain(std::iter::repeat_n(-100., 16)) {
+                    ui.window()
+                        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                            position,
+                            delta_x: 0.,
+                            delta_y,
+                        });
+                    i_slint_backend_testing::testing_backend::mock_elapsed_time(50);
+                    controls = find();
+                    if !controls.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
         assert_eq!(controls.len(), 1, "accessible control {label}");
         controls.into_iter().next().unwrap()
     }
@@ -18236,17 +18270,19 @@ mod tests {
                 engine.set_nudge(id, 1).unwrap();
             }
             c.refresh();
-            control(&ui, &format!("{label} quantize new cues")).invoke_accessible_default_action();
+            reveal_deck_control(&ui, &format!("{label} quantize new cues"))
+                .invoke_accessible_default_action();
             let before = engine.snapshot(id);
             let gains = engine.output_volumes();
-            control(&ui, &format!("{label} hot cue 1")).invoke_accessible_default_action();
+            reveal_deck_control(&ui, &format!("{label} hot cue 1"))
+                .invoke_accessible_default_action();
             assert!(
                 c.library.borrow().hot_cues(path).slots()[0].is_some(),
                 "{label}: {}; quantA={} quantB={} enabled={:?}",
                 ui.get_status(),
                 ui.get_left_quantize_cues(),
                 ui.get_right_quantize_cues(),
-                control(&ui, &format!("{label} hot cue 1")).accessible_enabled()
+                reveal_deck_control(&ui, &format!("{label} hot cue 1")).accessible_enabled()
             );
             assert_eq!(
                 c.library.borrow().hot_cues(path).slots()[0]
@@ -18267,12 +18303,15 @@ mod tests {
                 .unwrap();
             c.refresh();
             assert_eq!(
-                control(&ui, &format!("{label} quantize new cues")).accessible_enabled(),
+                reveal_deck_control(&ui, &format!("{label} quantize new cues"))
+                    .accessible_enabled(),
                 Some(true)
             );
-            control(&ui, &format!("{label} hot cue 1")).invoke_accessible_default_action();
+            reveal_deck_control(&ui, &format!("{label} hot cue 1"))
+                .invoke_accessible_default_action();
             assert_eq!(engine.snapshot(id).position, Duration::from_millis(1500));
-            control(&ui, &format!("{label} quantize new cues")).invoke_accessible_default_action();
+            reveal_deck_control(&ui, &format!("{label} quantize new cues"))
+                .invoke_accessible_default_action();
         }
         engine
             .seek_position(DeckId::A, Duration::new(1, 234567890))
@@ -20554,19 +20593,19 @@ mod tests {
             .seek_position(DeckId::A, Duration::new(2, 123456789))
             .unwrap();
         let position = engine.snapshot(DeckId::A).position;
-        control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
         finish_storage(&c);
         assert!(ui.get_left_hot_cues().row_data(0).unwrap().occupied);
         assert!(!ui.get_right_hot_cues().row_data(0).unwrap().occupied);
         assert_eq!(engine.snapshot(DeckId::A).position, position);
         assert!(!engine.snapshot(DeckId::A).playing);
         engine.seek_percent(DeckId::A, 70.).unwrap();
-        control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
         assert_eq!(engine.snapshot(DeckId::A).position, position);
         engine.play(DeckId::A);
         engine.play(DeckId::B);
         engine.seek_percent(DeckId::A, 80.).unwrap();
-        control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A hot cue 1").invoke_accessible_default_action();
         assert_eq!(engine.snapshot(DeckId::A).position, position);
         assert!(engine.snapshot(DeckId::A).playing);
         assert!(engine.snapshot(DeckId::B).playing);
@@ -20577,11 +20616,11 @@ mod tests {
         engine.load_b(file.path()).unwrap();
         c.tick();
         assert!(ui.get_right_hot_cues().row_data(0).unwrap().occupied);
-        control(&ui, "DECK B hot cue 8").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B hot cue 8").invoke_accessible_default_action();
         finish_storage(&c);
         assert!(ui.get_left_hot_cues().row_data(7).unwrap().occupied);
-        control(&ui, "DECK A delete hot cue slot").set_accessible_value("8");
-        control(&ui, "DECK A delete hot cue").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A delete hot cue slot").set_accessible_value("8");
+        reveal_deck_control(&ui, "DECK A delete hot cue").invoke_accessible_default_action();
         finish_storage(&c);
         assert!(!ui.get_right_hot_cues().row_data(7).unwrap().occupied);
         assert!(ui.get_right_hot_cues().row_data(0).unwrap().occupied);
@@ -20640,10 +20679,10 @@ mod tests {
         finish_storage(&c);
         assert!(ui.get_right_hot_cues().row_data(0).unwrap().occupied);
         assert!(!ui.get_right_hot_cues().row_data(7).unwrap().occupied);
-        control(&ui, "DECK B hot cue 1").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B hot cue 1").invoke_accessible_default_action();
         assert_eq!(engine.snapshot(DeckId::B).position, position);
         assert!(!engine.snapshot(DeckId::B).playing);
-        control(&ui, "DECK B delete hot cue").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B delete hot cue").invoke_accessible_default_action();
         c.close_library().unwrap();
         drop(c);
         let c = AudioController::wire(
@@ -22939,10 +22978,10 @@ mod tests {
         engine.seek_percent(DeckId::A, 25.).unwrap();
         c.tick();
         ui.invoke_grid_left();
-        control(&ui, "DECK A draft BPM").set_accessible_value("128.5");
+        reveal_deck_control(&ui, "DECK A draft BPM").set_accessible_value("128.5");
         ui.invoke_grid_anchor_left();
         ui.invoke_grid_right();
-        control(&ui, "DECK B draft BPM").set_accessible_value("130");
+        reveal_deck_control(&ui, "DECK B draft BPM").set_accessible_value("130");
         ui.invoke_save_grid_left();
         finish_storage(&c);
         let saved = engine.snapshot(DeckId::A).grid.unwrap();
@@ -22957,7 +22996,7 @@ mod tests {
         ui.invoke_cancel_grid_right();
         assert!(!ui.get_right_grid_editing());
         ui.invoke_grid_left();
-        control(&ui, "DECK A draft BPM").set_accessible_value("140");
+        reveal_deck_control(&ui, "DECK A draft BPM").set_accessible_value("140");
         ui.invoke_select_library(2);
         ui.invoke_load_library_left();
         finish(&c);
@@ -23498,27 +23537,27 @@ mod tests {
             Arc::new(|| None),
         );
         assert_eq!(
-            control(&ui, "DECK A use BPM suggestion").accessible_enabled(),
+            reveal_deck_control(&ui, "DECK A use BPM suggestion").accessible_enabled(),
             Some(false)
         );
-        control(&ui, "DECK A load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
         finish(&c);
         let suggestion = ui.get_left_suggested_bpm();
         assert!((suggestion - 90).abs() <= 1);
         assert_eq!(ui.get_left_grid_bpm(), 120); // Estimate never overwrites pending user input.
         assert!(!ui.get_left_grid_active() && !ui.get_left_playing());
-        control(&ui, "DECK A use BPM suggestion").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A use BPM suggestion").invoke_accessible_default_action();
         assert_eq!(ui.get_left_grid_bpm(), suggestion);
         assert!(engine.snapshot(DeckId::A).grid.is_none());
-        control(&ui, "DECK A edit beatgrid").invoke_accessible_default_action();
-        control(&ui, "DECK A save beatgrid").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A edit beatgrid").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A save beatgrid").invoke_accessible_default_action();
         assert_eq!(
             engine.snapshot(DeckId::A).grid.unwrap().bpm(),
             f64::from(suggestion)
         );
         engine.play(DeckId::A);
         c.tick();
-        control(&ui, "DECK B load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B load track").invoke_accessible_default_action();
         finish(&c);
         let other = ui.get_right_suggested_bpm();
         assert!((other - 140).abs() <= 1);
@@ -23538,25 +23577,25 @@ mod tests {
         ui.invoke_reset_pitch_right();
         c.tick();
         assert_eq!(engine.snapshot(DeckId::B).requested_speed, 1.);
-        control(&ui, "DECK B use BPM suggestion").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B use BPM suggestion").invoke_accessible_default_action();
         assert_eq!(ui.get_right_grid_bpm(), other);
         assert!(!ui.get_right_grid_active());
         assert!(ui.get_left_playing() && ui.get_left_grid_active());
-        control(&ui, "DECK A play/pause").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A play/pause").invoke_accessible_default_action();
         for _ in 0..2 {
             // Cancellation and invalid data preserve old suggestions and grid.
-            control(&ui, "DECK A load track").invoke_accessible_default_action();
+            reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
             finish(&c);
             assert_eq!(ui.get_left_suggested_bpm(), suggestion);
             assert!(ui.get_left_grid_active());
             assert_eq!(ui.get_right_suggested_bpm(), other);
         }
-        control(&ui, "DECK A load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
         finish(&c);
         assert_eq!(ui.get_left_suggested_bpm(), 0);
         assert_eq!(ui.get_left_bpm_caption(), "Source BPM unavailable");
         assert_eq!(
-            control(&ui, "DECK A use BPM suggestion").accessible_enabled(),
+            reveal_deck_control(&ui, "DECK A use BPM suggestion").accessible_enabled(),
             Some(false)
         );
         assert!(!ui.get_left_grid_active());
@@ -23889,6 +23928,10 @@ mod tests {
             crate::library_store::Event::Loaded(Ok(_))
         ));
         worker.save(library.catalog()).unwrap();
+        assert!(matches!(
+            worker.events.recv().unwrap(),
+            crate::library_store::Event::Saved(Ok(()))
+        ));
         worker.close_session_state(None, None, None, None).unwrap();
 
         let ui = AppWindow::new().unwrap();
@@ -23911,7 +23954,7 @@ mod tests {
 
         ui.invoke_retry_library_save();
         finish_storage(&c);
-        assert!(!c.save_failed.get());
+        assert!(!c.save_failed.get(), "{}", ui.get_library_storage());
         assert_eq!(
             engine.snapshot(DeckId::A).path.as_deref(),
             Some(track_path.as_path())
@@ -24741,7 +24784,7 @@ mod tests {
         let picker: TrackPicker = Arc::new(move || paths.lock().unwrap().pop_front().unwrap());
         let c = AudioController::wire(&ui, Rc::clone(&engine), picker, Arc::new(|| None));
         assert!(!ui.get_left_loaded());
-        control(&ui, "DECK A load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
         assert!(ui.get_loading());
         c.request_load(DeckId::B); // A second request cannot overtake the first.
         finish(&c);
@@ -24758,7 +24801,7 @@ mod tests {
         );
         assert!(!ui.get_right_loaded());
         assert!(!ui.get_left_playing());
-        control(&ui, "DECK B load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B load track").invoke_accessible_default_action();
         finish(&c);
         assert!(ui.get_right_loaded());
         let right_waveform = ui.get_right_waveform();
@@ -24770,32 +24813,32 @@ mod tests {
         }));
         let right_detail = ui.get_right_detail();
         assert!(ui.get_right_title().ends_with("tone-9s.mp3"));
-        control(&ui, "DECK A play/pause").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A play/pause").invoke_accessible_default_action();
         assert!(engine.snapshot(DeckId::A).playing);
         assert!(!engine.snapshot(DeckId::B).playing);
         // Use actual slider accessibility actions, not just the public callback.
-        control(&ui, "Channel A fader").set_accessible_value("0.4");
-        control(&ui, "Channel B fader").set_accessible_value("0.8");
-        control(&ui, "Crossfader").set_accessible_value("0.25");
+        reveal_deck_control(&ui, "Channel A fader").set_accessible_value("0.4");
+        reveal_deck_control(&ui, "Channel B fader").set_accessible_value("0.8");
+        reveal_deck_control(&ui, "Crossfader").set_accessible_value("0.25");
         output.by_ref().take(2400).for_each(drop);
         c.tick();
         assert!(ui.get_left_position() > 0.0);
         assert_eq!(ui.get_right_position(), 0.0);
         let samples: Vec<_> = output.by_ref().take(2400).collect();
         assert!(samples.iter().all(|s| (s - 0.075).abs() < 1e-5));
-        control(&ui, "DECK A play/pause").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A play/pause").invoke_accessible_default_action();
         assert!(!engine.snapshot(DeckId::A).playing);
-        control(&ui, "DECK B play/pause").invoke_accessible_default_action();
-        control(&ui, "DECK A track start").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B play/pause").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A track start").invoke_accessible_default_action();
         assert_eq!(ui.get_left_position(), 0.0);
         assert!(ui.get_right_playing());
         let title = ui.get_left_title();
-        control(&ui, "DECK A load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
         finish(&c);
         assert_eq!(ui.get_left_title(), title);
         assert_eq!(ui.get_left_waveform(), left_waveform);
         assert!(ui.get_status().starts_with("Deck A:"));
-        control(&ui, "DECK A load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK A load track").invoke_accessible_default_action();
         finish(&c);
         assert_eq!(ui.get_left_title(), title);
         assert_eq!(ui.get_status(), "Selection cancelled");
@@ -24805,8 +24848,8 @@ mod tests {
         assert_eq!(ui.get_right_waveform(), right_waveform);
         assert_eq!(ui.get_left_detail(), left_detail);
         assert_eq!(ui.get_right_detail(), right_detail);
-        control(&ui, "DECK B play/pause").invoke_accessible_default_action();
-        control(&ui, "DECK B load track").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B play/pause").invoke_accessible_default_action();
+        reveal_deck_control(&ui, "DECK B load track").invoke_accessible_default_action();
         finish(&c);
         assert!(!ui.get_right_playing());
         assert_eq!(ui.get_right_position(), 0.0);

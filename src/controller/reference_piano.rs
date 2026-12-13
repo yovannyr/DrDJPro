@@ -263,6 +263,10 @@ impl AudioController {
         let updated = MusicLabels::from_stored(None, labels.energy().map(u32::from))?;
         self.stop_reference("Reference stopped.");
         self.write_music_labels(id, updated)?;
+        // Refresh the open editor while the updated search results are pending.
+        if self.library.borrow().selected_id() == id {
+            self.publish_track_selection(ui, id);
+        }
         self.open_cover_labels(ui)
     }
 }

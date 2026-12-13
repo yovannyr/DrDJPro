@@ -48,6 +48,7 @@ fn reference_piano_confirmation_and_reset_preserve_analysis_energy_and_second_tr
                 .contains("Estimated key: 5A"));
         }
         ui.invoke_save_cover_labels(ids[i], key.into(), energy.into());
+        finish_search(&c);
     }
     finish_storage(&c);
     c.close_library().unwrap();
@@ -67,6 +68,7 @@ fn reference_piano_confirmation_and_reset_preserve_analysis_energy_and_second_tr
             && displayed.status.contains("Estimated key: 5A")
     );
     next.invoke_reset_confirmed_key(ids[0]);
+    finish_search(&c);
     assert_eq!(next.get_cover_label_editor().key, "5A");
     let row = next
         .get_library_rows()

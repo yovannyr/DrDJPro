@@ -15,6 +15,21 @@ fn click(ui: &impl i_slint_backend_testing::ElementRoot, label: &str) {
     controls[0].invoke_accessible_default_action();
 }
 
+fn scroll_decks(ui: &AppWindow, delta_y: f32) {
+    let library = ElementHandle::find_by_accessible_label(ui, "Track library area")
+        .next()
+        .unwrap();
+    let top = library.absolute_position().y;
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(12., top - 20.),
+            delta_x: 0.,
+            delta_y,
+        });
+    i_slint_backend_testing::testing_backend::mock_elapsed_time(50);
+    assert_eq!(library.absolute_position().y, top);
+}
+
 fn chord(
     ui: &AppWindow,
     modifiers: &[slint::platform::Key],
@@ -1221,6 +1236,7 @@ fn sampler_browser_keeps_selection_separate_from_assignment_in_both_layouts() {
         ui.on_close_sample_browser(move || target.unwrap().set_samp_preview_open(false));
         ui.window().set_size(slint::LogicalSize::new(850., 860.));
         ui.show().unwrap();
+        scroll_decks(&ui, -1000.);
         click(&ui, "Show sampler");
         slint::platform::update_timers_and_animations();
         click(&ui, "Browse samples for slot 1");
@@ -1797,7 +1813,7 @@ fn performance_layout_stacks_waveforms_above_platter_free_decks() {
 }
 
 #[test]
-fn unsupported_slots_have_no_transport_routes_and_editors_stay_reachable() {
+fn unconnected_extra_slots_disable_load_and_editors_stay_reachable() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = AppWindow::new().unwrap();
     ui.set_four_decks(true);
@@ -1811,11 +1827,10 @@ fn unsupported_slots_have_no_transport_routes_and_editors_stay_reachable() {
                 .next()
                 .is_none()
         );
-        assert!(
-            ElementHandle::find_by_accessible_label(&ui, &format!("{deck} load track"))
-                .next()
-                .is_none()
-        );
+        let load = ElementHandle::find_by_accessible_label(&ui, &format!("{deck} load track"))
+            .next()
+            .expect("existing deck load button");
+        assert_eq!(load.accessible_enabled(), Some(false));
     }
     // Traverse the real tools action, including the new cue-editor page.
     for _ in 0..5 {
@@ -1900,7 +1915,8 @@ fn modern_platter_accessible_data_binding() {
         assert!(desc.contains("Paused"), "pause");
     }
 
-    // C/D: platters exist in four-decks mode; in-only props, no Rust setters
+    // Scroll to the second pair while the library stays pinned.
+    scroll_decks(&ui, -510.);
     let c_item = ElementHandle::find_by_accessible_label(&ui, "Deck C modern platter").next();
     let d_item = ElementHandle::find_by_accessible_label(&ui, "Deck D modern platter").next();
     assert!(c_item.is_some(), "C platter exists in four-decks");

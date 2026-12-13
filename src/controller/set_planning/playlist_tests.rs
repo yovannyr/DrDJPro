@@ -79,7 +79,8 @@ fn modal_crate_playlist_preview_filters_real_files_and_invalidates_changed_catal
     };
     let rows = generate();
     assert_eq!(rows.len(), 2, "{:?} {}", rows, panel.get_playlist_status());
-    assert!(rows.iter().any(|name| name == "CrateOpener"));
+    let title = |label: &String| label.split_once(". ").unwrap().1.to_owned();
+    assert!(rows.iter().any(|name| title(name) == "CrateOpener"), "{rows:?}");
     for name in &rows {
         assert!(
             ElementHandle::find_by_accessible_label(&ui, name)
@@ -102,7 +103,7 @@ fn modal_crate_playlist_preview_filters_real_files_and_invalidates_changed_catal
     assert_eq!(panel.get_playlist_rows().row_count(), 0);
     let rows = generate();
     assert_eq!(rows.len(), 1);
-    assert_ne!(rows[0], "CrateOpener");
+    assert_ne!(title(&rows[0]), "CrateOpener");
     click("Preview active crate");
     c.library.borrow_mut().select_crate(0).unwrap();
     c.poll_set_planning();
