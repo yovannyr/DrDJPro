@@ -4833,8 +4833,8 @@
     {
       "spec": 22,
       "id": "FR-022-008",
-      "status": "offen",
-      "befund": "Offen: aktueller Phrasentyp, Bar und Restzeit nicht nachgewiesen.",
+      "status": "teilweise",
+      "befund": "Teilweise geprüft am 13.12.2026. A/B zeigen Phrasentyp, Taktposition oder Resttakte, Restzeit und nächste Phrase. Native Abnahme offen.",
       "nachweis": "docs/specs/G01_ADVANCED_FEATURES_AUDIT.md",
       "vollstaendige_abnahme": false,
       "zustaendiger_slice": "P22b.1"

@@ -290,6 +290,98 @@ fn preparation_tools_are_reachable_in_both_layouts() {
 }
 
 #[test]
+fn phrase_guide_switches_both_frozen_counters_without_a_playback_tick() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    message_text::wire(&ui);
+    slint::select_bundled_translation("x-drdj-en").unwrap();
+    ui.show().unwrap();
+    let guide = ui.global::<PhraseGuide>();
+    let detail = message_text::detail(|tr| {
+        format!("{} · 16.0 s · {} {}", tr("Intro"), tr("Energy"), tr("High"))
+    });
+    guide.set_left_live(detail.clone());
+    guide.set_right_live(detail);
+    guide.set_left_count(PhraseCount {
+        current: 9,
+        total: 16,
+        remaining: 8,
+    });
+    guide.set_right_count(PhraseCount {
+        current: 7,
+        total: 7,
+        remaining: 1,
+    });
+    let visible = |label: &str, width: f32, height: f32| {
+        let item = ElementHandle::find_by_accessible_label(&ui, label)
+            .next()
+            .unwrap_or_else(|| panic!("missing {label}"));
+        let (p, s) = (item.absolute_position(), item.size());
+        assert!(
+            p.x >= 0. && p.y >= 0. && s.width > 0. && s.height > 0.,
+            "{label}"
+        );
+        assert!(
+            p.x + s.width <= width && p.y + s.height <= height,
+            "{label}"
+        );
+        item
+    };
+    for (four, w, h) in [
+        (false, 1280., 860.),
+        (false, 850., 600.),
+        (true, 850., 600.),
+    ] {
+        ui.set_four_decks(four);
+        ui.window().set_size(slint::LogicalSize::new(w, h));
+        ui.open_dialog(DialogPage::PhraseGuide);
+        slint::platform::update_timers_and_animations();
+        let toggle = visible("Remaining bars", w, h);
+        assert!(!guide.get_show_remaining_bars());
+        visible("Deck A · Bar 9/16 · Intro · 16.0 s · Energy High", w, h);
+        visible("Deck B · Bar 7/7 · Intro · 16.0 s · Energy High", w, h);
+        toggle.invoke_accessible_default_action();
+        assert!(guide.get_show_remaining_bars());
+        visible("Deck A · Bars left −8 · Intro · 16.0 s · Energy High", w, h);
+        visible("Deck B · Bars left −1 · Intro · 16.0 s · Energy High", w, h);
+        guide.set_right_status("No reliable phrase boundaries.".into());
+        visible("Deck B · No reliable phrase boundaries.", w, h);
+        guide.set_right_status(Default::default());
+        toggle.invoke_accessible_default_action();
+        visible("Deck A · Bar 9/16 · Intro · 16.0 s · Energy High", w, h);
+        ui.close_dialog(DialogPage::PhraseGuide);
+    }
+
+    // At minimum size, the longer translations must still fit beside the close button.
+    ui.open_dialog(DialogPage::PhraseGuide);
+    for (locale, label, close, row) in [
+        (
+            "x-drdj-de",
+            "Resttakte",
+            "Schließen",
+            "Deck A · Resttakte −8 · Intro · 16.0 s · Energie Hoch",
+        ),
+        (
+            "x-drdj-es",
+            "Compases restantes",
+            "Cerrar",
+            "Mesa A · Compases restantes −8 · Introducción · 16.0 s · Energía Alta",
+        ),
+    ] {
+        slint::select_bundled_translation(locale).unwrap();
+        slint::platform::update_timers_and_animations();
+        let toggle = visible(label, 850., 600.);
+        let close = visible(close, 850., 600.);
+        assert!(toggle.absolute_position().x + toggle.size().width <= close.absolute_position().x);
+        toggle.invoke_accessible_default_action();
+        assert!(guide.get_show_remaining_bars());
+        visible(row, 850., 600.);
+        toggle.invoke_accessible_default_action();
+        assert!(!guide.get_show_remaining_bars());
+    }
+}
+
+#[test]
 fn nested_dialog_escape_only_closes_the_top_editor() {
     use slint::{platform::Key, Model};
     i_slint_backend_testing::init_no_event_loop();

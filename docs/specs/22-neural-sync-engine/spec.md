@@ -147,6 +147,7 @@ The system SHALL display for each deck:
 - Current phrase type and name
 - Current bar position within phrase
 - Total bars in phrase
+- A session-only switch shared by decks A and B in Phrase Guide. Show current/total by default or the remaining bars including the current one (9/16 becomes −8). Switching must work while paused, preserve transport and sync, and hide the count outside a detected phrase.
 - Time remaining in phrase
 - Next phrase preview
 

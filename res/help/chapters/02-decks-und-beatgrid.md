@@ -48,3 +48,7 @@ Unter NUDGE beschleunigt HALTEN +2% das laufende Deck kurz. HALTEN −2% bremst 
 ## An der nächsten Taktgrenze zum Refrain springen
 
 Läuft ein Titel mit gespeichertem Beatgrid, öffne am Deck Takt-Sprung. Wähle als Ziel einen gespeicherten Hot Cue oder eine analysierte Phrasengrenze. Mit Jump armen merkst du den Sprung vor. Beim nächsten Taktanfang setzt der Titel an der gewählten Stelle ein. Bis dahin kannst du ihn mit Sprung abbrechen zurücknehmen. Ist Jump armen gesperrt, prüfe den Zielpunkt und beende einen offenen Grid-Entwurf oder laufenden Sync.
+
+## Resttakte einer Phrase ablesen
+
+Öffne am Deck Takt-Sprung und wähle Phrasenübersicht. Bei 9/16 läuft der neunte von 16 Takten. Aktiviere Resttakte, um auf beiden Decks A und B die verbleibenden Takte zu sehen. −8 zählt den laufenden Takt mit. Du kannst auch in der Pause umschalten. Die Einstellung gilt für diese Sitzung und ändert weder die Abspielposition noch den Sync. Ohne erkannte Phrase bleibt der Zähler ausgeblendet.

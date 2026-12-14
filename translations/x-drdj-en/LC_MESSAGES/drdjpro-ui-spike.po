@@ -4857,6 +4857,9 @@ msgstr "Restored sessions keep linked recordings."
 msgid "Energy by bar"
 msgstr "Energy by bar"
 
+msgid "Remaining bars"
+msgstr "Remaining bars"
+
 msgid "Large energy gaps filtered out"
 msgstr "Large energy gaps filtered out"
 

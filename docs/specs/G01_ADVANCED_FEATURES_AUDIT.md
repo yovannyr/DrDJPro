@@ -62,7 +62,7 @@ Beat-/Bar-Sync und manuell angelegte Grid-Daten sind vorhandene Grundlagen; erka
 | FR-022-005 | Visual Phrase Display | Teilweise: Wellenform und Gridmarker vorhanden; erkannte Phrasenregionen und Beschriftung nicht belegt. |
 | FR-022-006 | Auto Sync Application | Teilweise: konventioneller Sync vorhanden; Anwendung eines höchstbewerteten Phrasenvorschlags nicht belegt. |
 | FR-022-007 | Sync Modes | Teilweise: Beat-/Bar-Modus vorhanden; Phrase und Smart fehlen als Nachweis. |
-| FR-022-008 | Real-Time Phrase Tracking | Offen: aktueller Phrasentyp, Bar und Restzeit nicht nachgewiesen. |
+| FR-022-008 | Real-Time Phrase Tracking | Teilweise. [Controller](../../src/controller/phrase_guide.rs) und [Phrasenübersicht](../../ui/phrase-guide.slint) zeigen für A/B Phrasentyp, Taktposition oder Resttakte, Sekunden und nächste Phrase. Native Abnahme offen. |
 | FR-022-009 | Energy Matching | Offen: Energietoleranz, Kurven und Warnungen nicht nachgewiesen. |
 | FR-022-010 | Key Sync Integration | Offen: Key-Kompatibilität als Vorschlagsgewichtung nicht nachgewiesen. |
 | FR-022-011 | Phrase Alignment Scoring | Offen: Phrasen-/Übergangs-Scoring nicht nachgewiesen. |
@@ -70,6 +70,12 @@ Beat-/Bar-Sync und manuell angelegte Grid-Daten sind vorhandene Grundlagen; erka
 | FR-022-013 | Performance Metrics | Offen: Phrasenanalyse- und Vorschlagsmetriken nicht nachgewiesen. |
 | FR-022-014 | Waveform Rendering | Teilweise: Wellenform vorhanden; geforderte Phrasenannotation und Darstellung nicht belegt. |
 | FR-022-015 | Settings Persistence | Offen: Persistenz der Neural-Sync-Einstellungen nicht nachgewiesen. |
+
+**Nachtrag vom 13.12.2026 zu P22b.1**
+
+Die Anzeige zählt den laufenden Takt mit. Bei Takt 9 von 16 wechselt der Zähler auf −8. Der gemeinsame Schalter bleibt während der Sitzung erhalten und wirkt auch im pausierten Zustand. Der Controller verwendet die vorhandenen Grid- und Phrasengrenzen. Die Tests stehen in `controller::phrase_guide::tests` und `tests/ui_layout.rs` unter `phrase_guide_switches_both_frozen_counters_without_a_playback_tick`.
+
+Die Factory erkennt [P22a](FACTORY_SLICES.json) erst nach Abschluss aller drei Teilschritte an. In [state.json](../../.software-factory/state.json) steht nur G01 als laufend. Die [offenen Entscheidungen und Einzelprüfungen](G01_DECISIONS_AND_MEASUREMENT.md) verhindern eine Bestätigung von G01. Der Stand im Fortschrittstext des Plans ersetzt keine Abschlussnachweise. Dieser Nachtrag zum Zähler erteilt keine Freigabe für P22b.1 oder FR-022-009.
 
 SC-001–008: offen; Originalkriterien und Unterpunkte im [Register](SPEC_REQUIREMENTS_MATRIX.md).
 

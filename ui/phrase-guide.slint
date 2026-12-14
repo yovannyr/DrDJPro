@@ -4,7 +4,11 @@ import { MessageText, LocalizedDetail } from "message-text.slint";
 import {ComboBox,CheckBox,SpinBox,ListView} from "std-widgets.slint";
 export struct PhraseRegion {start:float,end:float,label:string,bar:int}
 export struct PhraseBar {location:float,number:int}
+export struct PhraseCount { current: int, total: int, remaining: int }
 export global PhraseGuide {
+    in-out property <bool> show-remaining-bars;
+    in property <PhraseCount> left-count;
+    in property <PhraseCount> right-count;
     in property <bool> ready;
     in property <bool> can-apply;
     in property <bool> pending;
@@ -45,7 +49,18 @@ component PhraseDeckView inherits VerticalLayout {
     in property <float> playhead;
     in property <LocalizedDetail> live;
     in property <string> status;
-    Text {text:root.deck + " · " + (root.status == "" ? MessageText.detail(root.live) : MessageText.display(root.status));color:DjTheme.text-primary;wrap:word-wrap;}
+    in property <PhraseCount> count;
+    private property <string> counter: root.count.total == 0 ? "" :
+        (PhraseGuide.show-remaining-bars
+            ? MessageText.display("Bars left") + " −" + root.count.remaining
+            : MessageText.display("Bar") + " " + root.count.current + "/" + root.count.total) + " · ";
+    Text {
+        text: root.deck + " · " + (root.status == "" ? root.counter + MessageText.detail(root.live) : MessageText.display(root.status));
+        color: DjTheme.text-primary;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
     canvas := Rectangle {
         height:100px; background:DjTheme.panel-dark; clip:true;
         Image {source:root.waveform;image-fit:fill;}
@@ -64,12 +79,18 @@ export component PhraseGuidePanel inherits Rectangle {
     VerticalLayout {
         padding:10px;spacing:7px;
         HorizontalLayout {
+            spacing: 10px;
             Text {text:@tr("Phrase guide");color:DjTheme.text-primary;font-weight:700;horizontal-stretch:1;}
+            CheckBox {
+                text: @tr("Remaining bars");
+                accessible-label: self.text;
+                checked <=> PhraseGuide.show-remaining-bars;
+            }
             Text {text:"╱╲ " + @tr("Energy by bar");color:#ffd04d;vertical-alignment:center;}
             Button {text:@tr("Close");clicked=>{PhraseGuide.dismiss();}}
         }
-        PhraseDeckView {deck:@tr("Deck A");summary:PhraseGuide.left-summary;waveform:PhraseGuide.left-image;regions:PhraseGuide.left-regions;bars:PhraseGuide.left-bars;playhead:PhraseGuide.left-playhead;live:PhraseGuide.left-live;status:PhraseGuide.left-status;}
-        PhraseDeckView {deck:@tr("Deck B");summary:PhraseGuide.right-summary;waveform:PhraseGuide.right-image;regions:PhraseGuide.right-regions;bars:PhraseGuide.right-bars;playhead:PhraseGuide.right-playhead;live:PhraseGuide.right-live;status:PhraseGuide.right-status;}
+        PhraseDeckView {deck:@tr("Deck A");count:PhraseGuide.left-count;summary:PhraseGuide.left-summary;waveform:PhraseGuide.left-image;regions:PhraseGuide.left-regions;bars:PhraseGuide.left-bars;playhead:PhraseGuide.left-playhead;live:PhraseGuide.left-live;status:PhraseGuide.left-status;}
+        PhraseDeckView {deck:@tr("Deck B");count:PhraseGuide.right-count;summary:PhraseGuide.right-summary;waveform:PhraseGuide.right-image;regions:PhraseGuide.right-regions;bars:PhraseGuide.right-bars;playhead:PhraseGuide.right-playhead;live:PhraseGuide.right-live;status:PhraseGuide.right-status;}
         HorizontalLayout {
             spacing:5px;
             ComboBox {model:["A → B","B → A"];enabled:PhraseGuide.ready && !PhraseGuide.pending;current-index <=> PhraseGuide.direction;accessible-label:@tr("Sync direction");}

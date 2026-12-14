@@ -1,6 +1,8 @@
 //! Source-time phrase evidence for the two loaded decks. Analysis runs off the render thread.
 use super::*;
-use crate::{beatgrid::BeatGrid, playback::DeckSnapshot, PhraseBar, PhraseGuide, PhraseRegion};
+use crate::{
+    beatgrid::BeatGrid, playback::DeckSnapshot, PhraseBar, PhraseCount, PhraseGuide, PhraseRegion,
+};
 use drdjpro_ui_spike::preparation::phrases::PhraseType;
 mod analysis;
 mod controls;
@@ -29,6 +31,21 @@ pub(super) struct State {
     decks: [Deck; 2],
     open: bool,
     controls: controls::Controls,
+}
+
+// Grid and phrase bars are one-based. The current bar counts until the next downbeat.
+fn phrase_count(current_bar: i64, first_bar: u32, bars: u32) -> PhraseCount {
+    if bars == 0 {
+        return PhraseCount::default();
+    }
+    let first = i64::from(first_bar);
+    let last = first + i64::from(bars) - 1;
+    let bar = current_bar.clamp(first, last);
+    PhraseCount {
+        current: (bar - first + 1) as i32,
+        total: bars as i32,
+        remaining: (last - bar + 1) as i32,
+    }
 }
 
 fn label(kind: PhraseType) -> &'static str {
@@ -285,6 +302,7 @@ impl AudioController {
                     panel.set_left_regions(Default::default());
                     panel.set_left_bars(Default::default());
                     panel.set_left_live(Default::default());
+                    panel.set_left_count(Default::default());
                     panel.set_left_status(d.status.as_str().into());
                 } else {
                     panel.set_right_summary(Default::default());
@@ -292,6 +310,7 @@ impl AudioController {
                     panel.set_right_regions(Default::default());
                     panel.set_right_bars(Default::default());
                     panel.set_right_live(Default::default());
+                    panel.set_right_count(Default::default());
                     panel.set_right_status(d.status.as_str().into());
                 }
             }
@@ -378,6 +397,9 @@ impl AudioController {
             return;
         }
         d.last_live = Some(signature);
+        let count = current
+            .map(|(_, p)| phrase_count(current_bar, p.bar, p.bars))
+            .unwrap_or_default();
         let text = crate::message_text::detail(|tr| {
             let Some((i, p)) = current else {
                 return tr("Outside analyzed phrase range");
@@ -394,11 +416,8 @@ impl AudioController {
                 _ => "Peak",
             };
             format!(
-                "{} · {} {}/{} · {:.1} s · {} {} · {} {:.0}% · {} {} · {} {}",
+                "{} · {:.1} s · {} {} · {} {:.0}% · {} {} · {} {}",
                 tr(label(p.kind)),
-                tr("Bar"),
-                (current_bar - i64::from(p.bar) + 1).clamp(1, i64::from(p.bars)),
-                p.bars,
                 (p.end - ms) as f64 / 1000.,
                 tr("Energy"),
                 tr(level),
@@ -411,9 +430,98 @@ impl AudioController {
             )
         });
         if left {
+            panel.set_left_count(count);
             panel.set_left_live(text);
         } else {
+            panel.set_right_count(count);
             panel.set_right_live(text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn phrase_count_includes_current_bar_and_uses_the_actual_length() {
+        for (absolute, length, expected, remaining) in [
+            (11, 16, 1, 16),
+            (15, 16, 5, 12),
+            (19, 16, 9, 8),
+            (26, 16, 16, 1),
+            (19, 17, 9, 9),
+            (i64::MIN, 5, 1, 5),
+            (i64::MAX, 12, 12, 1),
+            (11, 0, 0, 0),
+        ] {
+            let count = phrase_count(absolute, 11, length);
+            assert_eq!(
+                (count.current, count.total, count.remaining),
+                (expected, length as i32, remaining)
+            );
+        }
+    }
+
+    #[test]
+    fn paused_guide_counts_across_a_meter_change_and_clears_outside_phrases() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _sink) = rodio::mixer::mixer(2, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+        let controller =
+            AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let panel = ui.global::<PhraseGuide>();
+        panel.invoke_open_guide();
+        let grid = BeatGrid::new(120., Duration::from_secs(1))
+            .unwrap()
+            .with_time_signature_change(17, 3, 4)
+            .unwrap();
+        let phrase = |bar, bars| analysis::Phrase {
+            kind: PhraseType::Verse,
+            start: grid.bar_start_ms(bar).unwrap(),
+            end: grid.bar_start_ms(bar + bars).unwrap(),
+            bar,
+            bars,
+            energy: 0.6,
+            confidence: 0.9,
+        };
+        let mut snap = engine.snapshot(DeckId::A);
+        snap.duration = Duration::from_secs(48);
+        snap.grid = Some(grid);
+        controller.refresh_phrase_guide(&ui, DeckId::A, &snap);
+        controller.phrase_guide.borrow_mut().decks[0].map = Some(Map {
+            grid,
+            phrases: vec![phrase(1, 16), phrase(17, 7)],
+            duration: 48_000,
+            bars: vec![],
+            energies: vec![],
+            waveform: vec![],
+            detected_key: None,
+            elapsed_ms: 0.,
+        });
+        panel.set_left_status(Default::default());
+        for (ms, expected) in [
+            (999, (0, 0, 0)),
+            (1_000, (1, 16, 16)),
+            (17_000, (9, 16, 8)),
+            (32_999, (16, 16, 1)),
+            (33_000, (1, 7, 7)),
+            (34_500, (2, 7, 6)),
+            (43_499, (7, 7, 1)),
+            (43_500, (0, 0, 0)),
+        ] {
+            snap.position = Duration::from_millis(ms);
+            controller.refresh_phrase_guide(&ui, DeckId::A, &snap);
+            let count = panel.get_left_count();
+            assert_eq!(
+                (count.current, count.total, count.remaining),
+                expected,
+                "{ms}"
+            );
+        }
+        assert_eq!(panel.get_left_live().en, "Outside analyzed phrase range");
+        assert!(!engine.snapshot(DeckId::A).playing);
     }
 }
