@@ -48,3 +48,7 @@ Bajo NUDGE, MANTENER +2% acelera brevemente el deck activo. MANTENER −2% lo fr
 ## Saltar al estribillo en el siguiente límite de compás
 
 Si se está reproduciendo un tema con una cuadrícula de beats guardada, abre la barra de salto en la sección Deck. Selecciona como destino un Hot Cue guardado o un límite de frase analizado. Con Armar salto, puedes anticipar el salto. Al comienzo del siguiente compás, el tema comenzará en el punto seleccionado. Hasta entonces, puedes revertirlo con Cancelar salto. Si Armar salto está bloqueado, verifica el punto de destino y finaliza un diseño de cuadrícula pendiente o una sincronización en curso.
+
+## Consultar los compases restantes de una frase
+
+Abre Salto de compás en un deck y elige Guía de frases. Si ves 9/16, estás en el noveno compás de una frase de 16. Activa Compases restantes para ver la cuenta atrás en los decks A y B. El valor −8 incluye el compás actual. Puedes cambiar la vista incluso en pausa. El ajuste dura toda la sesión y conserva la posición y la sincronización. El contador se oculta fuera de las frases detectadas.

@@ -354,6 +354,7 @@
   ["No reliable phrase boundaries.", "Keine zuverlässigen Phrasengrenzen gefunden.", "No se encontraron límites de frase fiables.", "No reliable phrase boundaries."],
   ["Outside analyzed phrase range", "Außerhalb des analysierten Phrasenbereichs", "Fuera del intervalo de frases analizado", "Outside analyzed phrase range"],
   ["Bar", "Takt", "Compás", "Bar"],
+  ["Bars left", "Resttakte", "Compases restantes", "Bars left"],
   ["Low", "Niedrig", "Baja", "Low"],
   ["Medium", "Mittel", "Media", "Medium"],
   ["High", "Hoch", "Alta", "High"],

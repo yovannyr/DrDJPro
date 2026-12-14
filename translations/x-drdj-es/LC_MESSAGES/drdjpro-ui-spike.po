@@ -4857,6 +4857,9 @@ msgstr "Las grabaciones vinculadas a sesiones restauradas se conservan."
 msgid "Energy by bar"
 msgstr "Energía por compás"
 
+msgid "Remaining bars"
+msgstr "Compases restantes"
+
 msgid "Large energy gaps filtered out"
 msgstr "Se descartaron cambios de energía grandes."
 

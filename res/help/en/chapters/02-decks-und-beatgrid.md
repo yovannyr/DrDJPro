@@ -48,3 +48,7 @@ Under NUDGE, HOLD +2% briefly accelerates the current deck. HOLD −2% slows it 
 ## Jump to the chorus at the next bar boundary
 
 If a track with a saved beat grid is playing, open the Jump bar on the deck. Select a saved Hot Cue or an analyzed phrase boundary as the target. With Arm Jump enabled, you can preview the jump. At the next beat start, the track will cue at the selected position. Until then, you can cancel it with Cancel Jump. If Arm Jump is locked, check the target point and close an open grid draft or active Sync.
+
+## Read the bars left in a phrase
+
+Open Bar jump on a deck and choose Phrase guide. A reading of 9/16 means the ninth bar of a 16-bar phrase is playing. Select Remaining bars to see the countdown on decks A and B. The value −8 includes the current bar. You can switch the display even while paused. The setting lasts for this session and leaves playback position and sync unchanged. The counter stays hidden outside a detected phrase.

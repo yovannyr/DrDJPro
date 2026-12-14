@@ -4857,6 +4857,9 @@ msgstr "Bei wiederhergestellten Sitzungen bleiben verknüpfte Aufnahmen erhalten
 msgid "Energy by bar"
 msgstr "Energie je Takt"
 
+msgid "Remaining bars"
+msgstr "Resttakte"
+
 msgid "Large energy gaps filtered out"
 msgstr "Große Energiesprünge wurden ausgefiltert."
 
