@@ -6,6 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct Input {
     pub grid: BeatGrid,
     pub duration: u64,
@@ -220,6 +223,34 @@ pub(super) fn analyze_loaded(
     Ok(map)
 }
 
+/// Only the phrase detector has an end of musical evidence. The source timeline,
+/// waveform and per-bar levels (including partial bars) stay available to the deck.
+fn phrase_end(grid: &BeatGrid, bars: &[u64], peaks: &[u8], measured: u64, span: u64) -> u64 {
+    let Some(last) = peaks.iter().rposition(|&peak| peak != 0) else {
+        return 0;
+    };
+    let bins = peaks.len() as u128;
+    let audible = ((last + 1) as u128 * u128::from(measured)).div_ceil(bins) as u64;
+    // Same 250 ms minimum as the section editor. A stored peak can straddle
+    // the downbeat, so allow one bin of uncertainty at an otherwise silent edge.
+    let mut end = span;
+    if span.saturating_sub(audible) >= 250 {
+        let next = bars.partition_point(|&ms| ms < audible);
+        end = bars
+            .get(next)
+            .copied()
+            .filter(|&ms| ms - audible <= measured.div_ceil(peaks.len() as u64))
+            .unwrap_or(audible);
+    }
+    // A fragment shorter than one notated beat cannot establish another
+    // bar. Use the exclusive end so a complete beat still counts.
+    let count = bars.partition_point(|&ms| ms < end);
+    if count > 1 && grid.bar_beat_at_ms(end) == (count as i64, 1) {
+        return bars[count - 1];
+    }
+    end
+}
+
 /// Boundaries are measured spectral changes or sustained changes of envelope energy.
 /// The grid only locates those observations; a uniform track does not imply a section.
 pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String> {
@@ -263,14 +294,32 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
         .enumerate()
         .map(|(i, &t)| BarEnergy::from_peaks(envelope(t, bars.get(i + 1).copied().unwrap_or(span))))
         .collect();
-    let level = |index: usize| energy[index].level();
+    let end_ms = phrase_end(&grid, &bars, &peaks, measured, span);
+    let count = bars.partition_point(|&ms| ms < end_ms);
+    let first = energy[..count]
+        .iter()
+        .position(|e| e.sum > 0)
+        .unwrap_or(count);
+    let level = |index: usize| {
+        if index + 1 == count {
+            mean(envelope(bars[index], end_ms))
+        } else {
+            energy[index].level()
+        }
+    };
     let mut candidates = Vec::new();
-    for i in 2..bars.len().saturating_sub(1) {
+    for i in first + 2..count {
         cancel.check()?;
-        let contrast = ((level(i) + level(i + 1) - level(i - 1) - level(i - 2)) * 0.5).abs();
+        let next = bars.get(i + 1).copied().unwrap_or(end_ms).min(end_ms);
+        let contrast = if i + 1 == count {
+            // A real one-bar outro still has evidence on both sides of its start.
+            (level(i) - level(i - 1)).abs()
+        } else {
+            ((level(i) + level(i + 1) - level(i - 1) - level(i - 2)) * 0.5).abs()
+        };
         let nearest = boundaries.iter().any(|&t| {
             let t = u64::from(t);
-            t >= (bars[i - 1] + bars[i]) / 2 && t < (bars[i] + bars[i + 1]) / 2
+            t >= (bars[i - 1] + bars[i]) / 2 && t < (bars[i] + next) / 2
         });
         if nearest || contrast >= 0.10 {
             candidates.push((
@@ -292,15 +341,15 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
     // Preserve reliable beat/bar evidence for Smart even if no contrast
     // establishes distinct phrases. Never label the entire track by default.
     if !cuts.is_empty() {
-        cuts.push((0, 0.5));
+        cuts.push((first, 0.5));
     }
     cuts.sort_by_key(|c| c.0);
     let mut signatures = Vec::new();
     let mut phrases = Vec::new();
     for (j, &(i, confidence)) in cuts.iter().enumerate() {
         cancel.check()?;
-        let next = cuts.get(j + 1).map_or(bars.len(), |c| c.0);
-        let end = bars.get(next).copied().unwrap_or(span);
+        let next = cuts.get(j + 1).map_or(count, |c| c.0);
+        let end = bars.get(next).copied().unwrap_or(end_ms).min(end_ms);
         let segment = envelope(bars[i], end);
         signatures.push(signature(segment));
         phrases.push(Phrase {
@@ -313,7 +362,9 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
             confidence,
         });
     }
-    let avg = mean(envelope(bars[0], span));
+    let avg = phrases
+        .first()
+        .map_or(0., |p| mean(envelope(p.start, end_ms)));
     let n = phrases.len();
     for i in 0..n {
         let p = phrases[i];
@@ -355,9 +406,15 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
             PhraseType::Custom
         };
     }
-    let waveform = peaks
-        .chunks(peaks.len().div_ceil(800))
-        .map(|slice| f32::from(*slice.iter().max().unwrap_or(&0)) / 255.)
+    // The editor projects these bins uniformly onto source time. An undersized
+    // last chunk would shift the displayed Trim boundary into audible material.
+    let bins = peaks.len().div_ceil(peaks.len().div_ceil(800));
+    let waveform = (0..bins)
+        .map(|i| {
+            let lo = i * peaks.len() / bins;
+            let hi = ((i + 1) * peaks.len()).div_ceil(bins);
+            f32::from(*peaks[lo..hi].iter().max().unwrap_or(&0)) / 255.
+        })
         .collect();
     Ok(Map {
         phrases,
