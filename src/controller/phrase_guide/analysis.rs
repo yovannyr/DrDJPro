@@ -25,11 +25,41 @@ pub(super) struct Phrase {
     pub confidence: f32,
 }
 
+/// Keep the original peak totals so a transition can compare unequal bar lengths exactly.
+#[derive(Clone, Copy)]
+pub(super) struct BarEnergy {
+    sum: u64,
+    count: u64,
+}
+
+impl BarEnergy {
+    fn from_peaks(peaks: &[u8]) -> Self {
+        // The envelope includes at least one bin, even for a partial last bar.
+        debug_assert!(!peaks.is_empty());
+        Self {
+            sum: peaks.iter().map(|&v| u64::from(v)).sum(),
+            count: peaks.len() as u64,
+        }
+    }
+
+    pub(super) fn level(self) -> f32 {
+        (self.sum as f64 / (255.0 * self.count as f64)) as f32
+    }
+
+    /// Compare the absolute difference in percentage points before rounding for display.
+    pub(super) fn gap_cmp(self, other: Self, percent: u8) -> std::cmp::Ordering {
+        let a = u128::from(self.sum) * u128::from(other.count);
+        let b = u128::from(other.sum) * u128::from(self.count);
+        let scale = 255 * u128::from(self.count) * u128::from(other.count);
+        (100 * a.abs_diff(b)).cmp(&(u128::from(percent) * scale))
+    }
+}
+
 pub(super) struct Map {
     pub phrases: Vec<Phrase>,
     pub grid: BeatGrid,
     pub bars: Vec<u64>,
-    pub energies: Vec<f32>,
+    pub energies: Vec<BarEnergy>,
     pub detected_key: Option<CamelotKey>,
     pub waveform: Vec<f32>,
     pub duration: u64,
@@ -227,16 +257,17 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
         let b = bin(hi).max(a + 1).min(peaks.len());
         &peaks[a..b]
     };
-    let mean = |xs: &[u8]| xs.iter().map(|&v| f32::from(v) / 255.).sum::<f32>() / xs.len() as f32;
+    let mean = |xs: &[u8]| BarEnergy::from_peaks(xs).level();
     let energy: Vec<_> = bars
         .iter()
         .enumerate()
-        .map(|(i, &t)| mean(envelope(t, bars.get(i + 1).copied().unwrap_or(span))))
+        .map(|(i, &t)| BarEnergy::from_peaks(envelope(t, bars.get(i + 1).copied().unwrap_or(span))))
         .collect();
+    let level = |index: usize| energy[index].level();
     let mut candidates = Vec::new();
     for i in 2..bars.len().saturating_sub(1) {
         cancel.check()?;
-        let contrast = ((energy[i] + energy[i + 1] - energy[i - 1] - energy[i - 2]) * 0.5).abs();
+        let contrast = ((level(i) + level(i + 1) - level(i - 1) - level(i - 2)) * 0.5).abs();
         let nearest = boundaries.iter().any(|&t| {
             let t = u64::from(t);
             t >= (bars[i - 1] + bars[i]) / 2 && t < (bars[i] + bars[i + 1]) / 2
@@ -291,7 +322,7 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
         }
         let idx = (p.bar - 1) as usize;
         let end = idx + p.bars as usize;
-        let slope = energy[end - 1] - energy[idx];
+        let slope = level(end - 1) - level(idx);
         let prev = i.checked_sub(1).map(|j| phrases[j].energy);
         let repeat = (0..n).any(|j| {
             j != i

@@ -553,7 +553,7 @@ impl AudioController {
             ranking::Ranked::default()
         };
         let hits = ranked.hits;
-        panel.set_energy_gap(o.energy && ranked.energy_gap && hits.is_empty());
+        panel.set_energy_gap(o.energy && ranked.energy_gap);
         data.options = stored;
         let sig = signature(&s, direction, o);
         let route = choose_route(&data, o, &s.decks, hits.first().copied());
@@ -590,13 +590,17 @@ impl AudioController {
             )
         }));
         let suggestions = hits.iter().map(|h| crate::message_text::detail(|tr| {
-            let shift = if o.energy && h.energy_delta.abs() >= 0.4 {
+            let shift = if h.energy_warning {
                 format!(" · {}", tr("Dramatic energy shift"))
             } else { String::new() };
-            format!("{} {:.3} s → {} {:.3} s · {:.0}% · {} · {} {:.0}% ({:+.0}) · {} {} · {} {:.0}% · {} {:.0}%{shift}",
+            let levels = h.levels.map_or_else(|| tr("Unknown"), |(from,to)| {
+                format!("{:.0}→{:.0}% (Δ {:+.0} · {:.0}%)",
+                    100.*from,100.*to,100.*h.energy_delta,100.*h.energy)
+            });
+            format!("{} {:.3} s → {} {:.3} s · {:.0}% · {} · {} {levels}{shift} · {} {} · {} {:.0}% · {} {:.0}%",
                 tr(label(h.a.kind)), h.a.start as f64 / 1000.,
                 tr(label(h.b.kind)), h.b.start as f64 / 1000., 100. * h.score,
-                tr(h.description), tr("Energy"), 100. * h.energy, 100. * h.energy_delta,
+                tr(h.description), tr("Energy"),
                 tr("Key"), key_score(h.key, tr), tr("Phrase alignment"), 100. * h.alignment,
                 tr("Blend smoothness"), 100. * h.smoothness)
         })).collect::<Vec<_>>();

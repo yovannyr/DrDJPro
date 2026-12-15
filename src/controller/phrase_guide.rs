@@ -104,7 +104,7 @@ fn image(map: &Map) -> slint::Image {
     let mut previous: Option<(usize, usize)> = None;
     for (&time, &energy) in map.bars.iter().zip(&map.energies) {
         let x = xbar(time).min(W - 1);
-        let y = 85 - (energy.clamp(0., 1.) * 60.).round() as usize;
+        let y = 85 - (energy.level() * 60.).round() as usize;
         if let Some((x0, y0)) = previous {
             let steps = x.abs_diff(x0).max(y.abs_diff(y0)).max(1);
             for i in 0..=steps {
