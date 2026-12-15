@@ -4,7 +4,10 @@ use crate::{
     phase_sync::Alignment,
     playback::{PendingSectionJump, SectionJumpStatus},
 };
-use std::time::Instant;
+use std::{sync::mpsc::TrySendError, time::Instant};
+
+#[cfg(test)]
+mod startup_tests;
 
 type Selection = (i32, Options, [Option<DeckContext>; 2], [u64; 2]);
 
@@ -137,11 +140,11 @@ fn set_options(p: &PhraseGuide<'_>, o: Options) {
 fn send(
     c: &AudioController,
     action: Action,
-) -> Result<Receiver<Result<GuideData, String>>, String> {
+) -> Result<Receiver<Result<GuideData, String>>, TrySendError<()>> {
     c.persistence
         .borrow()
         .as_ref()
-        .ok_or("Phrase settings storage unavailable.")?
+        .ok_or(TrySendError::Disconnected(()))?
         .phrase_guide(action)
 }
 fn signature(state: &State, source: i32, o: Options) -> Selection {
@@ -431,6 +434,7 @@ impl AudioController {
                             set_options(&panel, data.options);
                             c.ready = true;
                             panel.set_ready(true);
+                            panel.set_action_status(Default::default());
                         }
                         c.data = data;
                     }
@@ -453,11 +457,21 @@ impl AudioController {
                 None
             };
             if let Some(action) = action {
+                let loading = matches!(action, Action::Load);
                 match send(self, action) {
                     Ok(rx) => c.io = Some(rx),
+                    // Retry only unaccepted reads on the next poll. An accepted
+                    // request stays in io until the worker replies.
+                    Err(TrySendError::Full(())) if loading => {}
                     Err(err) => {
                         c.failed = Some(o);
-                        panel.set_action_status(err.into());
+                        let message = match err {
+                            TrySendError::Full(()) => "Command queue full",
+                            TrySendError::Disconnected(()) => {
+                                "Phrase settings storage unavailable."
+                            }
+                        };
+                        panel.set_action_status(message.into());
                     }
                 }
             }
