@@ -73,6 +73,29 @@ pub(crate) struct PreviewClip {
     sample_version: Option<Arc<SampleVersion>>,
 }
 
+// Rodio 0.21 rounds the in-packet seek distance up after converting it to f32
+// seconds. For mono PCM a rounding error can therefore discard a whole frame.
+// The RIFF reader packetizes PCM in fixed blocks. Use its reported packet size,
+// never a guessed block size for compressed audio recovered from a WAV wrapper.
+fn mono_wav_packet_frames(path: &Path, rate: u32) -> Option<usize> {
+    if !path.extension()?.to_str()?.eq_ignore_ascii_case("wav") {
+        return None;
+    }
+    let (probe, warning) =
+        crate::media_input::probe(path, &crate::track_metadata::header_options()).ok()?;
+    let params = &probe.format.default_track()?.codec_params;
+    if warning.is_some()
+        || params.frames_per_block != Some(1)
+        || params.sample_rate != Some(rate)
+        || params.channels?.count() != 1
+    {
+        return None;
+    }
+    usize::try_from(params.max_frames_per_packet?)
+        .ok()
+        .filter(|&n| n > 0)
+}
+
 fn rodio_clip(
     path: &Path,
     start: Duration,
@@ -90,17 +113,32 @@ fn rodio_clip(
     }
     let frame = frame_at(start, rate);
     let start = frame_time(frame, rate);
-    if !start.is_zero() && decoder.try_seek(start).is_err() {
-        // Some supported codecs cannot seek precisely. Skip on the worker without retaining PCM.
-        decoder = super::open_pcm_decoder(path)?;
-        for sample in 0..frame.saturating_mul(usize::from(channels)) {
-            if sample.is_multiple_of(4096) {
-                cancel.check()?;
-            }
-            decoder
-                .next()
-                .ok_or("Preview starts after the end of this track")?;
+    let mut skip = 0;
+    let mut seek = start;
+    if channels == 1 && frame > 0 {
+        if let Some(packet) = mono_wav_packet_frames(path, rate) {
+            skip = frame % packet;
+            // Stay inside the packet's first frame even if conversion to a
+            // fractional second rounds down. Advance the rest in integer frames.
+            seek = if frame == skip {
+                Duration::ZERO
+            } else {
+                frame_time(frame - skip, rate) + Duration::from_nanos(1)
+            };
         }
+    }
+    if !seek.is_zero() && decoder.try_seek(seek).is_err() {
+        // Some supported codecs cannot seek. Skip on the worker without retaining PCM.
+        decoder = super::open_pcm_decoder(path)?;
+        skip = frame.saturating_mul(usize::from(channels));
+    }
+    for sample in 0..skip {
+        if sample.is_multiple_of(4096) {
+            cancel.check()?;
+        }
+        decoder
+            .next()
+            .ok_or("Preview starts after the end of this track")?;
     }
     cancel.check()?;
     let limit = frame_at(duration, rate) * usize::from(channels);
@@ -264,6 +302,44 @@ impl PreviewClip {
             opus_clip(path, start, duration, cancel)
         } else {
             rodio_clip(path, start, duration, cancel)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_wav_preview_starts_on_requested_frame_through_packet_boundaries_and_eof() {
+        let cancel = Cancellation::default();
+        for rate in [44_100, 48_000, 96_000] {
+            let samples: Vec<_> = (0..rate * 2)
+                .map(|i| (i % 30_011) as i16 - 15_000)
+                .collect();
+            let file = crate::test_support::wav_samples(&samples, rate, 1);
+            let packet = mono_wav_packet_frames(file.path(), rate).unwrap();
+            for frame in [
+                1,
+                packet - 1,
+                packet,
+                packet + 1,
+                rate as usize / 2,
+                rate as usize,
+                samples.len() - 1,
+            ] {
+                let at = frame_time(frame, rate);
+                let clip = PreviewClip::open_sample(file.path(), at, &cancel).unwrap();
+                assert_eq!(clip.start, at);
+                assert_eq!(clip.pcm.len(), samples.len() - frame);
+                assert!(
+                    clip.pcm
+                        .iter()
+                        .zip(&samples[frame..])
+                        .all(|(&v, &s)| v == f32::from(s) / 32768.),
+                    "{rate} Hz, frame {frame}"
+                );
+            }
         }
     }
 }
