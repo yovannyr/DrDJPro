@@ -2,7 +2,7 @@ import { SectionJumpView } from "section-jump.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { BeatLine, HotCueRow, DjTheme } from "theme.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
-import { ModernTrackHeader, PerformanceDeck } from "modern-deck.slint";
+import { ModernTrackHeader, PerformanceDeck, TempoReadout } from "modern-deck.slint";
 import { ModernChannelStrip } from "modern-mixer.slint";
 import { ModernOverviewStrip, ModernDetailWaveform } from "modern-waveform.slint";
 import { HoldButton, ValueRail } from "modern-controls.slint";
@@ -126,6 +126,9 @@ export component ModernPair inherits Rectangle {
     // a compact centre mixer. The deck and header elements stay the same
     // instances so drop targets and controller bindings are unchanged.
     in property <bool> performance: false;
+    // A/B supply a separate, position-aware tempo. C/D already supply numbers.
+    private property <string> left-tempo: root.first-index == 0 ? root.left-platter-bpm : root.left-bpm;
+    private property <string> right-tempo: root.first-index == 0 ? root.right-platter-bpm : root.right-bpm;
     background: ModernTheme.background;
     callback action(int, DeckAction);
     callback hold-started(int, HoldAction, int);
@@ -166,7 +169,8 @@ export component ModernPair inherits Rectangle {
                 cancel-section => { root.cancel-section-jump(0); }
                 cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; artist: root.left-artist;
                 musical-key: root.left-musical-key; time-text: root.left-time-text;
-                show-bpm: root.performance; bpm: root.left-bpm; pitch-percent: root.left-pitch-percent;
+                show-bpm: root.performance; bpm: root.left-tempo; bpm-caption: root.left-bpm;
+                compact-time: root.left-platter-time; pitch-percent: root.left-pitch-percent;
                 loaded: root.left-loaded; label: root.first-index == 0 ? "A" : "C";
                 accent: root.left-accent; peaks: root.left-overview; colors: root.left-overview-colors;
                 overview-picture: root.left-overview-image;
@@ -184,7 +188,8 @@ export component ModernPair inherits Rectangle {
                 cancel-section => { root.cancel-section-jump(1); }
                 cover-image: root.right-cover-image; cover: root.right-cover; title: root.right-title; artist: root.right-artist;
                 musical-key: root.right-musical-key; time-text: root.right-time-text;
-                show-bpm: root.performance; bpm: root.right-bpm; pitch-percent: root.right-pitch-percent;
+                show-bpm: root.performance; bpm: root.right-tempo; bpm-caption: root.right-bpm;
+                compact-time: root.right-platter-time; pitch-percent: root.right-pitch-percent;
                 loaded: root.right-loaded; label: root.first-index == 0 ? "B" : "D";
                 accent: root.right-accent; peaks: root.right-overview; colors: root.right-overview-colors;
                 overview-picture: root.right-overview-image;
@@ -238,7 +243,7 @@ export component ModernPair inherits Rectangle {
             // Left deck
             left-performance-deck := PerformanceDeck {
                 peer-ready: root.right-supported;
-                cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; bpm: root.left-bpm;
+                cover-image: root.left-cover-image; cover: root.left-cover; title: root.left-title; bpm: root.left-tempo;
                 pitch-percent: root.left-pitch-percent; pitch-min: root.left-pitch-min; pitch-max: root.left-pitch-max;
                 loaded: root.left-loaded; playing: root.left-playing; loop-active: root.left-loop-active;
                 supported: root.left-supported; can-control: root.left-can-control;
@@ -259,7 +264,7 @@ export component ModernPair inherits Rectangle {
                 platter-time: root.left-platter-time;
                 platter-touched: root.left-platter-touched;
                 platter-position: root.left-platter-position;
-                platter-bpm: root.left-platter-bpm;
+                platter-bpm: root.left-tempo;
                 platter-pitch-percent: root.left-platter-pitch-percent;
             }
             // Left mixer strip
@@ -275,7 +280,7 @@ export component ModernPair inherits Rectangle {
             }
             // Center waveform area
             if !root.performance : Rectangle {
-                horizontal-stretch: 1.4; min-width: 180px; background: ModernTheme.surface;
+                horizontal-stretch: 1.4; min-width: 198px; background: ModernTheme.surface;
                 VerticalLayout {
                     padding: 10px; spacing: 8px;
                     // BPM / Sync row
@@ -283,7 +288,11 @@ export component ModernPair inherits Rectangle {
                         spacing: 6px;
                         VerticalLayout {
                             spacing: 5px;
-                            Text { text: root.left-bpm == "" ? "—" : root.left-bpm; color: root.left-accent; font-size: 32px; font-weight: 700; horizontal-alignment: center; }
+                            horizontal-stretch: 1; preferred-width: 0px;
+                            TempoReadout {
+                                label: root.first-index == 0 ? "A" : "C"; color: root.left-accent;
+                                bpm: root.left-tempo; caption: root.left-bpm;
+                            }
                             HoldButton {
                                 text: @tr("SYNC"); active: root.left-sync-active; accent: root.left-accent;
                                 enabled: root.active-view && root.left-supported && root.left-can-control && root.left-loaded;
@@ -305,7 +314,11 @@ export component ModernPair inherits Rectangle {
                         }
                         VerticalLayout {
                             spacing: 5px;
-                            Text { text: root.right-bpm == "" ? "—" : root.right-bpm; color: root.right-accent; font-size: 32px; font-weight: 700; horizontal-alignment: center; }
+                            horizontal-stretch: 1; preferred-width: 0px;
+                            TempoReadout {
+                                label: root.first-index == 0 ? "B" : "D"; color: root.right-accent;
+                                bpm: root.right-tempo; caption: root.right-bpm;
+                            }
                             HoldButton {
                                 text: @tr("SYNC"); active: root.right-sync-active; accent: root.right-accent;
                                 enabled: root.active-view && root.right-supported && root.right-can-control && root.right-loaded;
@@ -434,7 +447,7 @@ export component ModernPair inherits Rectangle {
             // Right deck
             right-performance-deck := PerformanceDeck {
                 peer-ready: root.left-supported;
-                cover-image: root.right-cover-image; cover: root.right-cover; title: root.right-title; bpm: root.right-bpm;
+                cover-image: root.right-cover-image; cover: root.right-cover; title: root.right-title; bpm: root.right-tempo;
                 pitch-percent: root.right-pitch-percent; pitch-min: root.right-pitch-min; pitch-max: root.right-pitch-max;
                 loaded: root.right-loaded; playing: root.right-playing; loop-active: root.right-loop-active;
                 supported: root.right-supported; can-control: root.right-can-control;
@@ -457,7 +470,7 @@ export component ModernPair inherits Rectangle {
                 platter-time: root.right-platter-time;
                 platter-touched: root.right-platter-touched;
                 platter-position: root.right-platter-position;
-                platter-bpm: root.right-platter-bpm;
+                platter-bpm: root.right-tempo;
                 platter-pitch-percent: root.right-platter-pitch-percent;
             }
         }

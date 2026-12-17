@@ -1718,6 +1718,13 @@ name = "drdj-remote"
 version = "0.1.0"
 
 [[package]]
+name = "drdj-spectrum"
+version = "0.1.0"
+dependencies = [
+ "rustfft",
+]
+
+[[package]]
 name = "drdj-usb"
 version = "0.1.0"
 dependencies = [
@@ -1748,6 +1755,7 @@ dependencies = [
  "drdj-ml",
  "drdj-proto",
  "drdj-remote",
+ "drdj-spectrum",
  "drdj-usb",
  "ebur128",
  "flate2",

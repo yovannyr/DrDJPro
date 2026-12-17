@@ -28,6 +28,9 @@ export component PerformanceBank inherits HorizontalLayout {
     spacing: 3px;
     Text { text:root.deck; color:DjTheme.text-primary; vertical-alignment:center; }
     mode := ComboBox {
+        // Native ComboBox otherwise reserves the longest translated mode on
+        // both decks, pushing the final pads past the edge of the scroll area.
+        min-width: 90px; preferred-width: 140px;
         current-index <=> root.selected-mode;
         model:[@tr("Hot Cue"),@tr("Beat Jump"),@tr("Sampler"),@tr("Saved Loop"),@tr("Roll"),@tr("Slicer")];
         accessible-label:root.deck+" "+@tr("Pad mode");
@@ -36,6 +39,7 @@ export component PerformanceBank inherits HorizontalLayout {
     if mode.current-index < 4 : HorizontalLayout {
     spacing:3px;
     for label[index] in ["−32","−16","−8","−4","+4","+8","+16","+32"]: DjButton {
+        min-width: 29px;
         text:mode.current-index == 1 ? label :
             mode.current-index == 3 && root.pending-loop == index ? @tr("OUT") :
             mode.current-index == 3 && !root.loops[index].occupied ? "+" + (index + 1) : "" + (index + 1);
@@ -68,6 +72,7 @@ export component PerformanceBank inherits HorizontalLayout {
     if mode.current-index >= 4 : HorizontalLayout {
         spacing:3px;
         for length[index] in ["1/16","1/8","1/4","1/2","1","2","4","8"] : NudgeHold {
+            min-width: 29px;
             enabled:root.ready && root.audio;
             background: root.token == index + (mode.current-index == 4 ? 1 : 9)
                 ? (mode.current-index == 4 ? #206989 : #7748aa) : DjTheme.control-bg;

@@ -650,19 +650,31 @@ export component TrackLibrary inherits Rectangle {
     VerticalLayout {
         visible: !root.import-review-open;
         padding: 3px; spacing: 2px;
-        HorizontalLayout {
-            spacing: 2px;
-            LibraryButton { text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
-            for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Prep Queue")] : LibraryButton {
-                text: title; active: root.tab == index;
-                enabled: !root.busy || root.analysis-running;
-                accessible-label: title + @tr(" library tab");
-                clicked => { root.tab-selected(index); }
+        Rectangle {
+            // Wrap the existing search and load controls together when translated tabs need the space.
+            private property <bool> stacked: tabs.preferred-width + 2px + actions.min-width > self.width;
+            height: self.stacked ? 52px : 28px;
+            tabs := HorizontalLayout {
+                x: 0px; y: 0px; width: self.preferred-width; height: 22px;
+                spacing: 2px;
+                LibraryButton { text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
+                for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Prep Queue")] : LibraryButton {
+                    text: title; active: root.tab == index;
+                    enabled: !root.busy || root.analysis-running;
+                    accessible-label: title + @tr(" library tab");
+                    clicked => { root.tab-selected(index); }
+                }
             }
-            search-input := LineEdit { height: 28px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
-            LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
-            LibraryButton { text: @tr("Load A"); accessible-label: @tr("Load selected into deck A"); enabled: can-load-left; clicked => { root.load-left(); } }
-            LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
+            actions := HorizontalLayout {
+                x: parent.stacked ? 0px : tabs.width + 2px;
+                y: parent.stacked ? 24px : 0px;
+                width: parent.width - self.x; height: 28px;
+                spacing: 2px;
+                search-input := LineEdit { height: 28px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
+                LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
+                LibraryButton { text: @tr("Load A"); accessible-label: @tr("Load selected into deck A"); enabled: can-load-left; clicked => { root.load-left(); } }
+                LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
+            }
         }
         if tab == 3 : HorizontalLayout {
             session-name := LineEdit { placeholder-text: @tr("Session name"); enabled: !root.mix-capture-active; }

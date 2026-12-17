@@ -5,12 +5,11 @@ mod tempo_histogram;
 use crate::local_harmony::{peak_chroma, KEY_PEAK_CONCENTRATION};
 use phrase_spectrum::PhraseSpectrum;
 
+use drdj_spectrum::{HannSpectrum, FFT_SIZE as CHROMA_FFT_SIZE};
 use ebur128::{EbuR128, Mode};
-use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
 use symphonia::core::audio::{Channels, SampleBuffer, SignalSpec};
 use symphonia::core::codecs::{CodecParameters, Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error;
@@ -43,8 +42,7 @@ const MIN_ANALYSIS_SECONDS: f64 = 8.0;
 
 // --- Key-Erkennung ---
 /// FFT-Größe und Schrittweite der Chroma-Analyse (bei 44,1 kHz: ca. 2,7 Hz pro Bin).
-const CHROMA_FFT_SIZE: usize = 16384;
-const CHROMA_HOP: usize = 8192;
+const CHROMA_HOP: usize = CHROMA_FFT_SIZE / 2;
 /// Frames unterhalb dieses RMS-Pegels (ca. -60 dBFS) gelten als Stille und werden übersprungen.
 const CHROMA_SILENCE_RMS: f32 = 1e-3;
 /// Mindest-Korrelation, ab der ein Key akzeptiert wird.
@@ -266,12 +264,8 @@ impl EnvelopeBuilder {
 
 /// Sammelt über den ganzen Track ein 12-dimensionales Chroma-Profil (Tonhöhenklassen C..B).
 struct ChromaBuilder {
-    fft: Arc<dyn Fft<f32>>,
-    window: Vec<f32>,
+    spectrum: HannSpectrum,
     hz_per_bin: f32,
-    data: Vec<Complex<f32>>,
-    scratch: Vec<Complex<f32>>,
-    power: Vec<f32>,
     buffer: Vec<f32>,
     chroma: [f64; 12],
     phrases: PhraseSpectrum,
@@ -293,23 +287,9 @@ impl ChromaBuilder {
     }
 
     fn new(sample_rate: u32) -> Self {
-        let fft = FftPlanner::<f32>::new().plan_fft_forward(CHROMA_FFT_SIZE);
-
-        // Hann-Fenster
-        let window = (0..CHROMA_FFT_SIZE)
-            .map(|i| {
-                let phase = 2.0 * std::f64::consts::PI * i as f64 / (CHROMA_FFT_SIZE - 1) as f64;
-                (0.5 - 0.5 * phase.cos()) as f32
-            })
-            .collect();
-
         Self {
-            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
-            data: vec![Complex::default(); CHROMA_FFT_SIZE],
-            power: vec![0.; CHROMA_FFT_SIZE / 2 + 1],
+            spectrum: HannSpectrum::default(),
             hz_per_bin: sample_rate as f32 / CHROMA_FFT_SIZE as f32,
-            fft,
-            window,
             buffer: Vec::with_capacity(CHROMA_FFT_SIZE + CHROMA_HOP),
             chroma: [0.0; 12],
             phrases: PhraseSpectrum::new(sample_rate),
@@ -318,31 +298,25 @@ impl ChromaBuilder {
 
     fn push_frame(&mut self, mono: f32) {
         self.buffer.push(mono);
-        if self.buffer.len() >= CHROMA_FFT_SIZE {
+        if self.buffer.len() == CHROMA_FFT_SIZE {
             self.process_block();
             self.buffer.drain(..CHROMA_HOP);
         }
     }
 
     fn process_block(&mut self) {
-        let block = &self.buffer[..CHROMA_FFT_SIZE];
-
+        let Some(block) = self.buffer.first_chunk::<CHROMA_FFT_SIZE>() else {
+            return;
+        };
         let rms = (block.iter().map(|s| s * s).sum::<f32>() / CHROMA_FFT_SIZE as f32).sqrt();
         if rms < CHROMA_SILENCE_RMS {
             self.phrases.push(None);
             return;
         }
 
-        for ((bin, sample), weight) in self.data.iter_mut().zip(block).zip(&self.window) {
-            *bin = Complex::new(sample * weight, 0.);
-        }
-        self.fft
-            .process_with_scratch(&mut self.data, &mut self.scratch);
-        for (power, bin) in self.power.iter_mut().zip(&self.data) {
-            *power = bin.norm_sqr();
-        }
-        self.phrases.push(Some(&self.power));
-        if let Some(frame) = peak_chroma(&self.power, self.hz_per_bin, KEY_PEAK_CONCENTRATION) {
+        let power = self.spectrum.power(block);
+        self.phrases.push(Some(power));
+        if let Some(frame) = peak_chroma(power, self.hz_per_bin, KEY_PEAK_CONCENTRATION) {
             for (sum, pitch) in self.chroma.iter_mut().zip(frame) {
                 *sum += f64::from(pitch);
             }

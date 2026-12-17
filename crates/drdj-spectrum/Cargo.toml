@@ -1,0 +1,9 @@
+[package]
+name = "drdj-spectrum"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+description = "Windowed power spectra for Dr. DJ Pro track analysis"
+
+[dependencies]
+rustfft = "6"
