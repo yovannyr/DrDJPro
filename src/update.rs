@@ -30,7 +30,7 @@ pub const APP_VERSION: &str = match option_env!("DRDJ_BUILD_RELEASE_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 /// GitHub repository (owner/repo).
-pub const GITHUB_REPO: &str = "yovannyr/DRDJPro-Rust";
+pub const GITHUB_REPO: &str = "yovannyr/DrDJPro";
 /// Default update check interval.
 pub const DEFAULT_CHECK_INTERVAL: Duration = Duration::from_secs(86400);
 /// Minimum time before the next automatic check.

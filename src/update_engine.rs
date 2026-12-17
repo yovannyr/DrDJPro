@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 /// Current application version.
 pub const APP_VERSION: &str = crate::update::APP_VERSION;
 /// GitHub repository (owner/repo).
-pub const GITHUB_REPO: &str = "yovannyr/DRDJPro-Rust";
+pub const GITHUB_REPO: &str = crate::update::GITHUB_REPO;
 /// Default update check interval.
 pub const DEFAULT_CHECK_INTERVAL: Duration = Duration::from_secs(86400);
 /// Minimum time between consecutive check attempts (prevents spam).
