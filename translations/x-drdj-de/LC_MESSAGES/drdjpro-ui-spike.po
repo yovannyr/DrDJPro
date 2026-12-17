@@ -6899,3 +6899,66 @@ msgstr "−1 Takt"
 
 msgid "Restore selection"
 msgstr "Auswahl wiederherstellen"
+
+msgid "BPM & Cues"
+msgstr "BPM & Cues"
+
+msgid "Selected: {}"
+msgstr "Ausgewählt: {}"
+
+msgid "No track selected"
+msgstr "Kein Titel ausgewählt"
+
+msgid "Marked: {}"
+msgstr "Markiert: {}"
+
+msgid "Prepare tools"
+msgstr "Vorbereitungswerkzeuge"
+
+msgid "Track list"
+msgstr "Titelliste"
+
+msgid "Show tools"
+msgstr "Werkzeuge einblenden"
+
+msgid "Hide tools"
+msgstr "Werkzeuge ausblenden"
+
+msgid "Details"
+msgstr "Details"
+
+msgid "Set preview"
+msgstr "Set-Vorschau"
+
+msgid "Playing now"
+msgstr "Läuft"
+
+msgid "Played"
+msgstr "Gespielt"
+
+msgid "Up next"
+msgstr "Als Nächstes"
+
+msgid "Later"
+msgstr "Danach"
+
+msgid "Last track"
+msgstr "Letzter Titel"
+
+msgid "Loading"
+msgstr "Lädt"
+
+msgid "My sets"
+msgstr "Meine Sets"
+
+msgid "Start set"
+msgstr "Set starten"
+
+msgid "Replace next set"
+msgstr "Vormerkung ersetzen"
+
+msgid "Clear next set"
+msgstr "Vormerkung aufheben"
+
+msgid "Prep list"
+msgstr "Prep-Liste"

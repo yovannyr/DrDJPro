@@ -58,6 +58,14 @@ fn prepare_tempo_controls_compare_apply_and_cancel_on_both_layouts() {
         let master = engine.snapshot(DeckId::A);
         assert!(master.playing && master.position > Duration::ZERO);
         let press = |label: &str| control(&ui, label).invoke_accessible_default_action();
+        let tabs: Vec<_> =
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "BPM & Cues")
+                .filter(|item| {
+                    item.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+                })
+                .collect();
+        assert_eq!(tabs.len(), 1);
+        tabs[0].invoke_accessible_default_action();
         press("Compare half and double tempo");
         let view = ui.get_tempo_comparison();
         assert!(

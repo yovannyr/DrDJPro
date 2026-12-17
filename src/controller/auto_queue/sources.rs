@@ -132,16 +132,16 @@ impl AudioController {
     pub(super) fn show_queue(&self, ui: &AppWindow, plan: &Plan, index: usize) {
         let panel = ui.planning_dialog();
         let library = self.library.borrow();
+        panel.set_queue_name(match &plan.origin {
+            Origin::Saved(_, name) => name.as_str().into(),
+            Origin::Playlist(_) => self.opened_queue_name().into(),
+            _ => native("Queue").into(),
+        });
         let order: Vec<slint::SharedString> = plan
             .entries
             .iter()
             .enumerate()
-            .map(|(i, item)| {
-                let title = library
-                    .track_by_id(item.id)
-                    .map_or("—", Track::display_title);
-                format!("{}. {title}", i + 1).into()
-            })
+            .map(|(i, item)| browser::row(i, library.track_by_id(item.id)))
             .collect();
         panel.set_auto_order(ModelRc::new(VecModel::from(order)));
         panel.set_auto_index(index as i32);
@@ -166,7 +166,7 @@ impl AudioController {
         match &run.plan.origin {
             Origin::Playlist(identity) => self.mix_playlist_current(*identity),
             Origin::Preparation(ids) => self.library.borrow().prep_queue() == ids.as_slice(),
-            Origin::Manual | Origin::Recommendations => true,
+            Origin::Saved(..) | Origin::Manual | Origin::Recommendations => true,
         }
     }
 
@@ -176,7 +176,7 @@ impl AudioController {
         let state = self.auto_queue.borrow();
         let Some(run) = state
             .as_ref()
-            .filter(|r| matches!(r.phase, Phase::Loading) && r.target() == id)
+            .filter(|r| matches!(r.phase, Phase::Starting | Phase::Loading) && r.target() == id)
         else {
             return true;
         };
@@ -191,6 +191,7 @@ impl AudioController {
             && same_renderer(&engine, run.program, &run.source_token)
             && engine.command_version(id) == run.next_version
             && engine.command_version(run.program) == run.source_version
-            && engine.snapshot(run.program).playing
+            && !engine.snapshot(id).playing
+            && engine.snapshot(run.program).playing != matches!(run.phase, Phase::Starting)
     }
 }

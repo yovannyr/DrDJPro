@@ -22,6 +22,19 @@ component MatchBadge inherits Rectangle {
 }
 
 export global PlanningDialog {
+    in property <[string]> queue-sets;
+    in property <[string]> queue-preview;
+    in property <int> queue-selection: -1;
+    in property <string> queue-name;
+    in property <string> queue-pending;
+    in property <string> queue-error;
+    in property <bool> queue-starting;
+    in property <bool> queue-locked;
+    in property <bool> queue-already-pending;
+    in property <bool> queue-can-start;
+    callback queue-select(int);
+    callback queue-commit(bool);
+    callback queue-clear();
     in property <bool> auto-active;
     in property <bool> auto-ready;
     in property <string> auto-status;

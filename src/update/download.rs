@@ -167,3 +167,14 @@ pub fn stage(
         .map_err(|e| e.error.to_string())?;
     Ok(target)
 }
+
+#[test]
+fn stable_assets_require_the_canonical_repository_and_matching_tag() {
+    let v = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+    let name = "SHA256SUMS.txt";
+    let url = format!("https://github.com/yovannyr/DrDJPro/releases/download/v{v}/{name}");
+    let urls = [url.clone()];
+    assert_eq!(asset(&urls, &v, name).unwrap(), url);
+    assert!(asset(&[url.replace("/DrDJPro/", "/other/")], &v, name).is_err());
+    assert!(asset(&[url.replace(&format!("/v{v}/"), "/v99.99.99/")], &v, name).is_err());
+}

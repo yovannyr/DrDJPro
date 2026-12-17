@@ -59,6 +59,7 @@ fn modal_crate_playlist_preview_filters_real_files_and_invalidates_changed_catal
     };
     click("Prepare library tab");
     finish_search(&c);
+    click("Tools");
     click("Open set planning");
     click("Smart playlist");
     let panel = ui.planning_dialog();
@@ -198,6 +199,7 @@ fn measure_modal_playlist_preview_with_1000_catalog_tracks() {
     };
     control("Prepare library tab").invoke_accessible_default_action();
     finish_search(&c);
+    control("Tools").invoke_accessible_default_action();
     control("Open set planning").invoke_accessible_default_action();
     control("Smart playlist").invoke_accessible_default_action();
     let button = control("Preview active crate");

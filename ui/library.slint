@@ -1,6 +1,7 @@
+import { PlanningDialog } from "set-planning.slint";
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
-import { Slider, SpinBox, LineEdit, ListView, ComboBox, CheckBox } from "std-widgets.slint";
+import { Slider, SpinBox, LineEdit, ListView, ScrollView, ComboBox, CheckBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, TempoComparisonView, CoverLabelEditor, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 import { LibraryButton } from "controls.slint";
@@ -351,7 +352,132 @@ component TrackTileInput inherits DragArea {
     }
 }
 
+// Highlight the native thumb without intercepting drag or wheel events.
+component ScrollContrast inherits Rectangle {
+    in property <length> edge;
+    in property <length> viewport;
+    in property <length> extent;
+    in property <length> offset;
+    visible: extent > viewport;
+    x: root.edge - self.width - 4px;
+    y: 16px; height: max(0px, viewport - 32px);
+    width: 6px; border-radius: 3px; background: #283340;
+    Rectangle {
+        width: parent.width; border-radius: 3px; background: #91b6ce;
+        height: min(parent.height, max(16px, parent.height * (root.viewport / max(1px, root.extent))));
+        y: (parent.height - self.height) * clamp(-root.offset / max(1px, root.extent - root.viewport), 0, 1);
+    }
+}
+
+component LibraryTabButton inherits LibraryButton {
+    tab-style: true;
+}
+
+component QueueRows inherits Rectangle {
+    in property <[string]> rows;
+    in property <int> current: -1;
+    in property <int> next: -1;
+    in property <bool> live;
+    clip: true;
+    background: #10161c;
+    function follow() {
+        list.content-y = -clamp(root.current * 23px - 23px, 0px, max(0px, list.content-height - list.height));
+    }
+    changed current => { root.follow(); }
+    changed height => { root.follow(); }
+    changed rows => { root.follow(); }
+    list := ScrollView {
+        width: parent.width; height: parent.height;
+        accessible-role: groupbox; accessible-label: root.live ? @tr("Queue") : @tr("Set preview");
+        content-width: self.visible-width;
+        content-height: root.rows.length * 23px;
+        for title[i] in root.rows : Rectangle {
+            y: i * 23px; height: 23px; width: list.content-width - 14px;
+            background: i == root.current ? #174b49 : mod(i, 2) == 0 ? #171f28 : #111922;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 14px; spacing: 6px;
+                Text { text: title; color: i < root.current ? #93a6b8 : #edf4fa; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                if root.live : Text {
+                    text: (i == root.current ? @tr("Playing now") : i < root.current ? @tr("Played") : i == root.next ? @tr("Up next") : @tr("Later"))
+                        + (i + 1 == root.rows.length ? "  ·  " + @tr("Last track") : "");
+                    font-size: 11px; vertical-alignment: center; color: i == root.current ? #75ffda : #a9c5df;
+                }
+            }
+        }
+    }
+    ScrollContrast { edge: list.width; viewport: list.height; extent: list.content-height; offset: list.content-y; }
+}
+
+component LiveQueuePane inherits VerticalLayout {
+    spacing: 3px;
+    HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text {
+            text: PlanningDialog.auto-active ? (PlanningDialog.queue-starting ? @tr("Loading") : @tr("Playing now")) + "  ·  " + PlanningDialog.queue-name : @tr("Queue");
+            color: #73e5cb; font-size: 13px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+        }
+        if PlanningDialog.auto-active && !PlanningDialog.queue-starting : Text {
+            text: @tr("Track {} of {}", PlanningDialog.auto-index + 1, PlanningDialog.auto-order.length);
+            vertical-alignment: center; color: #cfdeed; font-size: 12px;
+        }
+        Text {
+            text: PlanningDialog.auto-active && !PlanningDialog.auto-play ? @tr("DJ mix") : @tr("Auto Play") + "  ·  " + PlanningDialog.auto-play-seconds + " s";
+            vertical-alignment: center; color: #a7c7e5; font-size: 12px;
+        }
+        if PlanningDialog.auto-active : LibraryButton { text: @tr("Take over"); clicked => { PlanningDialog.auto-action(3, 0); } }
+    }
+    if PlanningDialog.auto-active : QueueRows {
+        live: true; rows: PlanningDialog.auto-order;
+        current: PlanningDialog.auto-index; next: PlanningDialog.auto-next-index;
+        vertical-stretch: 1;
+    }
+    if PlanningDialog.queue-pending != "" : HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text { text: @tr("Up next") + "  ·  " + PlanningDialog.queue-pending; color: #ffc474; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; font-size: 12px; }
+        LibraryButton { text: @tr("Clear next set"); enabled: !PlanningDialog.queue-locked; clicked => { PlanningDialog.queue-clear(); } }
+    }
+    HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text { text: @tr("My sets"); color: #bdd9f2; font-size: 12px; vertical-alignment: center; }
+        ComboBox {
+            height: 22px; min-width: 90px; horizontal-stretch: 1;
+            model: PlanningDialog.queue-sets; current-index: PlanningDialog.queue-selection;
+            accessible-label: @tr("My sets");
+            selected(value) => { PlanningDialog.queue-select(self.current-index); }
+        }
+        LibraryButton {
+            text: !PlanningDialog.auto-active ? @tr("Start set") : PlanningDialog.queue-pending == "" ? @tr("Up next") : @tr("Replace next set");
+            active: self.enabled;
+            enabled: PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
+            clicked => { PlanningDialog.queue-commit(PlanningDialog.auto-active); }
+        }
+    }
+    if PlanningDialog.queue-error != "" : Text { text: MessageText.display(PlanningDialog.queue-error); color: #ffc474; font-size: 11px; height: 16px; overflow: elide; }
+    QueueRows { rows: PlanningDialog.queue-preview; vertical-stretch: 1; }
+}
+
 export component TrackLibrary inherits Rectangle {
+    private property <int> prepare-group;
+    private property <bool> tools-folded;
+    private property <bool> prepare-details;
+    private property <length> prepare-gutter: root.tab == 4 ? 118px : 0px;
+    private property <length> scroll-margin: root.tab == 4 ? 16px : 0px;
+    private property <length> columns-width: root.table-width * 1px + root.prepare-gutter + root.scroll-margin;
+    changed tab => {
+        if root.tab == 4 { root.prepare-group = 0; root.tools-folded = false; }
+    }
+    // unified page: 0..3 = task groups, 4..11 = editor panels
+    private property <int> editor-page:
+        root.tab != 4 ? -1 :
+        root.cover-label-editor.open ? 4 :
+        root.tempo-comparison.open   ? 5 :
+        root.cue-trim-open && root.cue-trim-track == root.selection ? 6 :
+        root.chord-pair-open         ? 7 :
+        root.local-keys-open         ? 8 :
+        root.clip-check-open         ? 9 :
+        root.gig-visible             ? 10 :
+        root.diagnosis-visible       ? 11 :
+        root.prepare-group;
     in property <bool> import-review-open;
     in property <int> prep-queue-count;
     callback prep-action(int);
@@ -365,7 +491,9 @@ export component TrackLibrary inherits Rectangle {
     private property <length> card-height: 86px;
     changed cards => { root.table-scroll-x = 0px; root.cancel-deck-drag(); }
     callback focus-tracks();
-    private property <length> track-row-height: DjTheme.row-height + (root.tab == 4 || root.tab == 2 ? 22px : 0px);
+    private property <length> track-row-height: root.tab == 4
+        ? max(28px, DjTheme.row-height) + (root.prepare-details ? 20px : 0px)
+        : DjTheme.row-height + (root.tab == 2 ? 22px : 0px);
     focus-tracks => { nav.focus(); }
     callback reveal-row(int);
     reveal-row(index) => {
@@ -653,25 +781,27 @@ export component TrackLibrary inherits Rectangle {
         padding: 3px; spacing: 2px;
         Rectangle {
             // Wrap the existing search and load controls together when translated tabs need the space.
-            private property <bool> stacked: tabs.preferred-width + 2px + actions.min-width > self.width;
-            height: self.stacked ? 52px : 28px;
+            private property <bool> stacked: tabs.preferred-width + 6px + actions.min-width > self.width;
+            height: self.stacked && root.tab != 6 ? 48px : 22px;
             tabs := HorizontalLayout {
                 x: 0px; y: 0px; width: self.preferred-width; height: 22px;
                 spacing: 2px;
-                LibraryButton { text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
-                for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Prep Queue")] : LibraryButton {
-                    text: title; active: root.tab == index;
+                LibraryButton { active: root.tab == 4 && root.can-analyze; text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
+                for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Queue"), @tr("Prep Queue")] : LibraryTabButton {
+                    private property <int> target: index == 5 ? 6 : index == 6 ? 5 : index;
+                    text: index == 6 && root.width < 820px ? @tr("Prep list") : title; active: root.tab == self.target;
                     enabled: !root.busy || root.analysis-running;
                     accessible-label: title + @tr(" library tab");
-                    clicked => { root.tab-selected(index); }
+                    clicked => { root.tab-selected(self.target); }
                 }
             }
             actions := HorizontalLayout {
-                x: parent.stacked ? 0px : tabs.width + 2px;
-                y: parent.stacked ? 24px : 0px;
-                width: parent.width - self.x; height: 28px;
+                visible: root.tab != 6;
+                x: parent.stacked ? 0px : tabs.width + 6px;
+                y: parent.stacked ? 26px : 0px;
+                width: parent.width - self.x; height: 22px;
                 spacing: 2px;
-                search-input := LineEdit { height: 28px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
+                search-input := LineEdit { height: 22px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
                 LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
                 LibraryButton {
                     min-width: 28px;
@@ -685,6 +815,17 @@ export component TrackLibrary inherits Rectangle {
                 LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
             }
         }
+        // Only one pane participates in height allocation. Keep the table alive
+        // so its scroll position and keyboard references survive browsing sets.
+        Rectangle {
+            vertical-stretch: 1;
+            if root.tab == 6 : LiveQueuePane {
+                width: parent.width; height: parent.height;
+            }
+            VerticalLayout {
+                visible: root.tab != 6;
+                width: parent.width; height: parent.height;
+                spacing: 2px;
         if tab == 3 : HorizontalLayout {
             session-name := LineEdit { placeholder-text: @tr("Session name"); enabled: !root.mix-capture-active; }
             LibraryButton {
@@ -984,401 +1125,471 @@ export component TrackLibrary inherits Rectangle {
             text: @tr("Crates: select on the left; + / + Sub / + Smart create groups. Add / Remove manage the selected track.");
             color: #bbbbbb; font-size: 11px; wrap: word-wrap;
         }
-        if tab == 4 && !root.diagnosis-visible && !root.gig-visible && !root.clip-check-open && !root.local-keys-open && !root.chord-pair-open && !root.cue-trim-open : VerticalLayout {
-            spacing: 2px;
-            HorizontalLayout {
-                LibraryButton { text: @tr("Re-analyze track"); accessible-label: @tr("Re-analyze selected track"); enabled: root.can-reanalyze && root.selection > 0 && !root.can-relocate; clicked => { root.reanalyze-selected(); } }
-                LibraryButton { text: @tr("Re-analyze all"); accessible-label: @tr("Re-analyze all available library files"); enabled: root.can-reanalyze; clicked => { root.reanalyze(); } }
-                if root.analysis-progress != "" : Text {
-                    height: 14px;
-                    text: (root.analysis-current == 0 && root.analysis-total > 0
-                        ? (root.analysis-cancelled ? @tr("Analysis cancelled") + " · " : "")
-                            + @tr("Batch {}%", root.analysis-batch-percent) + " · "
-                            + @tr("{} succeeded, {} failed", root.analysis-succeeded, root.analysis-failed)
-                        : root.analysis-track-percent == -1 ? @tr("Track duration unknown · Batch {}%", root.analysis-batch-percent)
-                        : root.analysis-track-percent >= 0 ? @tr("Track {}% · Batch {}%", root.analysis-track-percent, root.analysis-batch-percent)
-                        : @tr("Batch {}%", root.analysis-batch-percent))
-                        + (root.analysis-eta == "" ? "" : " · " + @tr("About {} left", root.analysis-eta))
-                        + " · " + MessageText.display(root.analysis-progress);
-                    accessible-role: text; accessible-label: @tr("Library analysis progress");
-                    accessible-description: self.text; font-size: 11px; color: #cccccc; overflow: elide;
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            if root.analysis-track-title != "" : Text {
-                text: root.analysis-current > 0
-                    ? @tr("Track {} of {}", root.analysis-current, root.analysis-total) + " · " + root.analysis-track-title
-                    : @tr("Analyzing {}", root.analysis-track-title);
-                accessible-role: text; accessible-label: self.text;
-                height: 15px; color: DjTheme.text-secondary; overflow: elide;
-            }
-            if root.analysis-track-percent >= 0 && root.analysis-total > 0 : Rectangle {
-                height: 4px; background: DjTheme.control-bg;
-                accessible-role: progress-indicator;
-                accessible-value: root.analysis-track-percent + "%";
-                accessible-label: @tr("Track {}%", root.analysis-track-percent);
-                Rectangle {
-                    width: parent.width * root.analysis-track-percent / 100;
-                    height: parent.height; background: DjTheme.deck-b;
-                }
-            }
-            if root.analysis-total > 0 && (root.analysis-total > 1 || root.analysis-track-percent < 0) : Rectangle {
-                height: 4px; background: DjTheme.control-bg;
-                accessible-role: progress-indicator;
-                accessible-value: root.analysis-batch-percent + "%";
-                accessible-label: @tr("Batch {}%", root.analysis-batch-percent);
-                Rectangle {
-                    width: parent.width * root.analysis-batch-percent / 100;
-                    height: parent.height; background: root.analysis-cancelled || root.analysis-failed > 0 ? #ffbb70 : DjTheme.deck-a;
-                }
-            }
-            HorizontalLayout {
-                spacing: 3px;
-                if root.assistant-enabled : LibraryButton { text: @tr("Similar"); accessible-label: @tr("Suggest a similar track"); enabled: !root.busy && !root.assistant-running && root.selection > 0; clicked => { root.suggest-track(false); } }
-                if root.assistant-enabled : LibraryButton { text: @tr("Transition"); accessible-label: @tr("Suggest next track and transition"); enabled: !root.busy && !root.assistant-running && root.selection > 0; clicked => { root.suggest-track(true); } }
-                LibraryButton { text: @tr("Add phrase cues"); accessible-label: @tr("Add suggested phrase cues to empty slots"); enabled: !root.busy && root.selection > 0 && root.analysis-waveform.length > 0; clicked => { root.add-phrase-cues(); } }
-                if !root.tempo-comparison.open : LibraryButton {
-                    text: @tr("Compare BPM"); accessible-label: @tr("Compare half and double tempo");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-tempo-comparison(); }
-                }
-                if !root.cover-label-editor.open : LibraryButton {
-                    text: @tr("Cover labels / Piano"); accessible-label: @tr("Edit confirmed cover labels");
-                    accessible-description: @tr("Compare the key with a reference piano in your headphones.");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-cover-labels(); }
-                }
-                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
-                    text: @tr("BPM / key info"); accessible-label: @tr("Open metadata diagnosis");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-metadata-diagnosis(); }
-                }
-                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
-                    text: @tr("Gig plan"); accessible-label: @tr("Open gig planning");
-                    clicked => { root.gig-planning-open = true; }
-                }
-                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
-                    text: @tr("Clip check"); accessible-label: @tr("Find clipped peaks");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-clip-check(); }
-                }
-                Text { horizontal-stretch: 1; vertical-alignment: center; text: root.analysis-title; font-size: 11px; color: #eeeeee; overflow: elide; }
-            }
-            if !root.tempo-comparison.open && !root.cover-label-editor.open : HorizontalLayout {
-                spacing: 3px;
-                LibraryButton {
-                    text: @tr("Local keys"); accessible-label: @tr("Inspect local key changes");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-local-keys(); }
-                }
-                LibraryButton {
-                    text: @tr("Chord pair"); accessible-label: @tr("Compare two chord passages");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-chord-pair(); }
-                }
-                LibraryButton {
-                    text: @tr("Cue trim"); accessible-label: @tr("Fine-tune a hot cue");
-                    enabled: root.selection > 0;
-                    clicked => { root.open-cue-trim(); }
-                }
-                LibraryButton {
-                    text: @tr("Set planning"); accessible-label: @tr("Open set planning");
-                    clicked => { root.open-set-planning(); }
-                }
-                LibraryButton {
-                    text: root.split-waveform ? @tr("Regular waveform") : @tr("Percussive / tonal");
-                    accessible-label: @tr("Switch Prepare waveform layers"); enabled: root.selection > 0 || root.split-waveform;
-                    clicked => { root.split-waveform = !root.split-waveform; }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                LineEdit {
-                    width: 110px; height: 24px; text <=> root.bpm-input;
-                    enabled: root.selection > 0 && !root.busy && !root.can-relocate;
-                    placeholder-text: root.prepare-grid-bpm != "" ? root.prepare-grid-bpm + " BPM" : @tr("Manual BPM");
-                    accessible-label: @tr("Manual BPM");
-                    accessible-description: @tr("Keeps the saved downbeat or uses the analyzed downbeat. If neither exists, the grid starts at zero.");
-                    edited => { root.bpm-track = root.selection; }
-                    accepted => { root.save-bpm(); }
-                }
-                LibraryButton {
-                    text: @tr("Save BPM");
-                    enabled: root.selection > 0 && root.selection == root.bpm-track
-                        && root.bpm-input != "" && !root.busy && !root.can-relocate;
-                    clicked => { root.save-bpm(); }
-                }
-            }
-            HorizontalLayout {
+        VerticalLayout {
+            visible: root.tab == 4;
+            spacing: root.tab == 4 ? 4px : 0px;
+            if root.editor-page >= 0 && root.editor-page < 4 : HorizontalLayout {
                 spacing: 4px;
-                Text { text: MessageText.display(root.analysis-summary); accessible-role: text; accessible-label: @tr("Prepare analysis results"); accessible-description: self.text; font-size: 11px; color: #cccccc; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
-                LibraryButton { text: @tr("Edit metadata"); enabled: root.selection > 0 && !root.busy; clicked => { PrepareTagsDialog.open-editor(); } }
-                LibraryButton { text: @tr("Camelot wheel"); clicked => { CamelotWheelDialog.open-wheel(root.key-notation); } }
-                LibraryButton { text: @tr("Stem mixer"); clicked => { StemDialog.open-editor(); } }
-                LibraryButton { text: @tr("Live remix"); clicked => { RemixDialog.open-editor(); } }
+                for title[index] in [@tr("Analysis"), @tr("BPM & Cues"), @tr("Key"), @tr("Tools")] : LibraryTabButton {
+                    text: title; active: root.prepare-group == index;
+                    clicked => { root.prepare-group = index; root.tools-folded = false; }
+                }
+                Text {
+                    text: root.selection > 0 ? @tr("Selected: {}", root.analysis-title != "" ? root.analysis-title : "#" + root.selection) : @tr("No track selected");
+                    font-size: 11px; color: DjTheme.text-primary; vertical-alignment: center;
+                    horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                }
+                Text {
+                    text: @tr("Marked: {}", root.analysis-marked-count);
+                    font-size: 11px; color: #80dc97; vertical-alignment: center;
+                }
                 LibraryButton {
-                    text: @tr("Analyze marked ({})", root.analysis-marked-count);
-                    enabled: root.can-reanalyze && root.analysis-marked-count > 0;
-                    clicked => { root.analyze-marked(); }
-                }
-                if root.analysis-marked-count > 0 : LibraryButton {
-                    text: @tr("Clear marks"); enabled: !root.busy; clicked => { root.clear-analysis-marks(); }
+                    text: root.tools-folded ? "▼" : "▲";
+                    accessible-label: root.tools-folded ? @tr("Show tools") : @tr("Hide tools");
+                    clicked => { root.tools-folded = !root.tools-folded; }
                 }
             }
-            if root.analysis-meter != "" : Text {
-                text: (root.analysis-meter == "?" ? @tr("Meter undetermined") : @tr("Estimated meter {}", root.analysis-meter))
-                    + (root.analysis-bpm-confidence == -2 ? "" : " · " + (root.analysis-bpm-confidence == -3
-                    ? @tr("No clear pulse. Set BPM manually or use tap tempo.")
-                    : root.analysis-bpm-confidence < 0 ? @tr("Tempo confidence unavailable")
-                    : @tr("Tempo confidence {}% (uncalibrated)", root.analysis-bpm-confidence)
-                        + (root.analysis-bpm-confidence < 50 ? @tr(" · Check with tap tempo or edit the beatgrid") : "")));
-                color: root.analysis-bpm-confidence > 80 ? #80dc97
-                    : (root.analysis-bpm-confidence == -3 || (root.analysis-bpm-confidence >= 0 && root.analysis-bpm-confidence < 50) ? #ff9090 : DjTheme.text-secondary);
-                accessible-role: text; accessible-label: @tr("Tempo analysis confidence"); accessible-description: self.text;
-                font-size: 11px; wrap: word-wrap;
-            }
-            if root.analysis-beat-count >= 0 : Text {
-                text: @tr("{} detected beats", root.analysis-beat-count)
-                    + (root.analysis-variation < 0 ? "" : " · " + @tr("Interval variation {}%", root.analysis-variation))
-                    + (root.analysis-beat-intervals == "" ? "" : " · " + MessageText.display(root.analysis-beat-intervals));
-                accessible-role: text; accessible-label: self.text;
-                font-size: 11px; color: DjTheme.text-secondary; wrap: word-wrap;
-            }
-            if root.analysis-date != "" : Text {
-                text: @tr("Last analysis: {}", root.analysis-date);
-                accessible-role: text; accessible-label: self.text;
-                font-size: 11px; color: DjTheme.text-secondary;
-            }
-            if root.pitch-classes.length == 12 : CheckBox {
-                text: @tr("Show pitch class distribution"); checked <=> root.show-chromagram;
-            }
-            if root.analysis-energy-percent >= 0 || root.analysis-danceability >= 0 : Text {
-                text: (root.analysis-energy-percent >= 0 ? @tr("Estimated energy: {}/100", root.analysis-energy-percent) : "")
-                    + (root.analysis-energy-percent >= 0 && root.analysis-danceability >= 0 ? " · " : "")
-                    + (root.analysis-danceability >= 0 ? @tr("Rhythm-based danceability: {}/100", root.analysis-danceability) : "");
-                accessible-role: text; accessible-label: self.text;
-                font-size: 11px; color: DjTheme.text-secondary; wrap: word-wrap;
-            }
-            if root.show-chromagram && root.pitch-classes.length == 12 : HorizontalLayout {
-                height: 48px; spacing: 2px;
-                for energy[i] in root.pitch-classes : Rectangle {
-                    private property <[string]> names: ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-                    horizontal-stretch: 1;
-                    accessible-role: text; accessible-label: self.names[i];
-                    accessible-description: @tr("{}% of peak", round(100 * energy / 255));
-                    Rectangle {
-                        width: parent.width; height: 32px * energy / 255;
-                        y: 32px - self.height; background: DjTheme.deck-a;
-                    }
-                    Text {
-                        y: 32px; width: parent.width; height: 16px;
-                        text: parent.names[i]; color: DjTheme.text-primary;
-                        font-size: 11px; horizontal-alignment: center;
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                LibraryButton { text: @tr("Mixing assistant"); clicked => { HarmonicFinderDialog.open-finder(); } }
-                if root.analysis-key != "" || root.prepare-confirmed-key >= 0 : ComboBox {
-                    model: [@tr("Camelot"), "Open Key", @tr("Traditional notation")];
-                    current-index <=> root.key-notation; accessible-label: @tr("Key notation");
-                }
-                if root.prepare-confirmed-key >= 0 && root.prepare-confirmed-key < CamelotWheelDialog.keys.length : Text {
-                    text: @tr("DJ-confirmed key {} · {}%", root.key-notation == 0 ? CamelotWheelDialog.keys[root.prepare-confirmed-key].camelot
-                        : root.key-notation == 1 ? CamelotWheelDialog.keys[root.prepare-confirmed-key].open-key
-                        : CamelotWheelDialog.traditional(CamelotWheelDialog.keys[root.prepare-confirmed-key]), root.prepare-key-confidence);
-                    color: DjTheme.text-primary; vertical-alignment: center;
-                    accessible-role: text; accessible-label: self.text;
-                }
-                if root.analysis-key != "" : Text {
-                    text: root.analysis-key-confidence < 0 ? @tr("Estimated key {} · Confidence unavailable", root.formatted-analysis-key)
-                        : @tr("Estimated key {} · Profile confidence {}% (uncalibrated)", root.formatted-analysis-key, root.analysis-key-confidence)
-                            + (root.prepare-confirmed-key < 0 && root.analysis-key-confidence < 50 ? @tr(" · Verify by ear") : "");
-                    color: root.prepare-confirmed-key < 0 && root.analysis-key-confidence >= 0 && root.analysis-key-confidence < 50 ? #ffbb70 : DjTheme.text-secondary;
-                    accessible-role: text; accessible-label: @tr("Key analysis confidence"); accessible-description: self.text;
-                    font-size: 11px; wrap: word-wrap; horizontal-stretch: 1;
-                }
-            }
-            if root.cover-label-editor.open : VerticalLayout {
-                spacing: 2px;
-                HorizontalLayout {
-                    spacing: 4px;
-                    Text { text: @tr("Key"); color: #eee; font-size: 11px; vertical-alignment: center; }
-                    LineEdit {
-                        width: 108px; height: 24px; text: root.cover-label-editor.key;
-                        placeholder-text: "8A / 1m / Am"; accessible-label: @tr("Confirmed Camelot key");
-                        edited => {
-                            if root.reference-active { root.stop-reference(); }
-                            root.cover-label-editor.key = self.text;
+            Rectangle {
+                height: root.tab != 4 || (root.tools-folded && root.editor-page < 4) ? 0px
+                    : root.editor-page >= 4 ? 96px : 56px;
+                visible: self.height > 0px;
+                clip: true;
+                background: DjTheme.panel-dark;
+                tool-scroll := ScrollView {
+                    width: parent.width; height: parent.height;
+                    accessible-role: groupbox; accessible-label: @tr("Prepare tools");
+                    content-width: max(self.visible-width, body.min-width + 16px);
+                    content-height: body.preferred-height + (self.content-width > self.visible-width ? 16px : 0px);
+                    private property <int> page: root.editor-page;
+                    changed page => { self.content-x = 0px; self.content-y = 0px; }
+                    body := VerticalLayout {
+                        width: tool-scroll.content-width - 16px;
+                        height: self.preferred-height;
+                        padding: 4px;
+                        if root.editor-page == 0 : VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LibraryButton { text: @tr("Re-analyze track"); accessible-label: @tr("Re-analyze selected track"); enabled: root.can-reanalyze && root.selection > 0 && !root.can-relocate; clicked => { root.reanalyze-selected(); } }
+                                LibraryButton {
+                                    text: @tr("Analyze marked ({})", root.analysis-marked-count);
+                                    enabled: root.can-reanalyze && root.analysis-marked-count > 0;
+                                    clicked => { root.analyze-marked(); }
+                                }
+                                if root.analysis-marked-count > 0 : LibraryButton {
+                                    text: @tr("Clear marks"); enabled: !root.busy; clicked => { root.clear-analysis-marks(); }
+                                }
+                                LibraryButton { text: @tr("Re-analyze all"); accessible-label: @tr("Re-analyze all available library files"); enabled: root.can-reanalyze; clicked => { root.reanalyze(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if root.analysis-progress != "" : Text {
+                                height: 14px;
+                                text: (root.analysis-current == 0 && root.analysis-total > 0
+                                    ? (root.analysis-cancelled ? @tr("Analysis cancelled") + " · " : "")
+                                        + @tr("Batch {}%", root.analysis-batch-percent) + " · "
+                                        + @tr("{} succeeded, {} failed", root.analysis-succeeded, root.analysis-failed)
+                                    : root.analysis-track-percent == -1 ? @tr("Track duration unknown · Batch {}%", root.analysis-batch-percent)
+                                    : root.analysis-track-percent >= 0 ? @tr("Track {}% · Batch {}%", root.analysis-track-percent, root.analysis-batch-percent)
+                                    : @tr("Batch {}%", root.analysis-batch-percent))
+                                    + (root.analysis-eta == "" ? "" : " · " + @tr("About {} left", root.analysis-eta))
+                                    + " · " + MessageText.display(root.analysis-progress);
+                                accessible-role: text; accessible-label: @tr("Library analysis progress");
+                                accessible-description: self.text; font-size: 11px; color: #cccccc; overflow: elide;
+                            }
+                            if root.analysis-track-title != "" : Text {
+                                text: root.analysis-current > 0
+                                    ? @tr("Track {} of {}", root.analysis-current, root.analysis-total) + " · " + root.analysis-track-title
+                                    : @tr("Analyzing {}", root.analysis-track-title);
+                                accessible-role: text; accessible-label: self.text;
+                                height: 15px; color: DjTheme.text-secondary; overflow: elide;
+                            }
+                            if root.analysis-track-percent >= 0 && root.analysis-total > 0 : Rectangle {
+                                height: 4px; background: DjTheme.control-bg;
+                                accessible-role: progress-indicator;
+                                accessible-value: root.analysis-track-percent + "%";
+                                accessible-label: @tr("Track {}%", root.analysis-track-percent);
+                                Rectangle {
+                                    width: parent.width * root.analysis-track-percent / 100;
+                                    height: parent.height; background: DjTheme.deck-b;
+                                }
+                            }
+                            if root.analysis-total > 0 && (root.analysis-total > 1 || root.analysis-track-percent < 0) : Rectangle {
+                                height: 4px; background: DjTheme.control-bg;
+                                accessible-role: progress-indicator;
+                                accessible-value: root.analysis-batch-percent + "%";
+                                accessible-label: @tr("Batch {}%", root.analysis-batch-percent);
+                                Rectangle {
+                                    width: parent.width * root.analysis-batch-percent / 100;
+                                    height: parent.height; background: root.analysis-cancelled || root.analysis-failed > 0 ? #ffbb70 : DjTheme.deck-a;
+                                }
+                            }
+                            Text { text: MessageText.display(root.analysis-summary); accessible-role: text; accessible-label: @tr("Prepare analysis results"); accessible-description: self.text; font-size: 11px; color: #cccccc; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            if root.analysis-meter != "" : Text {
+                                text: (root.analysis-meter == "?" ? @tr("Meter undetermined") : @tr("Estimated meter {}", root.analysis-meter))
+                                    + (root.analysis-bpm-confidence == -2 ? "" : " · " + (root.analysis-bpm-confidence == -3
+                                    ? @tr("No clear pulse. Set BPM manually or use tap tempo.")
+                                    : root.analysis-bpm-confidence < 0 ? @tr("Tempo confidence unavailable")
+                                    : @tr("Tempo confidence {}% (uncalibrated)", root.analysis-bpm-confidence)
+                                        + (root.analysis-bpm-confidence < 50 ? @tr(" · Check with tap tempo or edit the beatgrid") : "")));
+                                color: root.analysis-bpm-confidence > 80 ? #80dc97
+                                    : (root.analysis-bpm-confidence == -3 || (root.analysis-bpm-confidence >= 0 && root.analysis-bpm-confidence < 50) ? #ff9090 : DjTheme.text-secondary);
+                                accessible-role: text; accessible-label: @tr("Tempo analysis confidence"); accessible-description: self.text;
+                                font-size: 11px; wrap: word-wrap;
+                            }
+                            if root.analysis-beat-count >= 0 : Text {
+                                text: @tr("{} detected beats", root.analysis-beat-count)
+                                    + (root.analysis-variation < 0 ? "" : " · " + @tr("Interval variation {}%", root.analysis-variation))
+                                    + (root.analysis-beat-intervals == "" ? "" : " · " + MessageText.display(root.analysis-beat-intervals));
+                                accessible-role: text; accessible-label: self.text;
+                                font-size: 11px; color: DjTheme.text-secondary; wrap: word-wrap;
+                            }
+                            if root.analysis-date != "" : Text {
+                                text: @tr("Last analysis: {}", root.analysis-date);
+                                accessible-role: text; accessible-label: self.text;
+                                font-size: 11px; color: DjTheme.text-secondary;
+                            }
+                            if root.analysis-energy-percent >= 0 || root.analysis-danceability >= 0 : Text {
+                                text: (root.analysis-energy-percent >= 0 ? @tr("Estimated energy: {}/100", root.analysis-energy-percent) : "")
+                                    + (root.analysis-energy-percent >= 0 && root.analysis-danceability >= 0 ? " · " : "")
+                                    + (root.analysis-danceability >= 0 ? @tr("Rhythm-based danceability: {}/100", root.analysis-danceability) : "");
+                                accessible-role: text; accessible-label: self.text;
+                                font-size: 11px; color: DjTheme.text-secondary; wrap: word-wrap;
+                            }
                         }
-                    }
-                    ComboBox {
-                        width: 118px; accessible-label: @tr("Choose a key");
-                        model: CamelotWheelDialog.picker-labels;
-                        current-index: 0;
-                        selected(_) => {
-                            if self.current-index > 0 {
-                                if root.reference-active { root.stop-reference(); }
-                                root.cover-label-editor.key = CamelotWheelDialog.keys[self.current-index - 1].camelot;
-                                self.current-index = 0;
+                        if root.editor-page == 1 : VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LibraryButton { text: @tr("Add phrase cues"); accessible-label: @tr("Add suggested phrase cues to empty slots"); enabled: !root.busy && root.selection > 0 && root.analysis-waveform.length > 0; clicked => { root.add-phrase-cues(); } }
+                                if !root.tempo-comparison.open : LibraryButton {
+                                    text: @tr("Compare BPM"); accessible-label: @tr("Compare half and double tempo");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-tempo-comparison(); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Cue trim"); accessible-label: @tr("Fine-tune a hot cue");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-cue-trim(); }
+                                }
+                                LibraryButton {
+                                    text: root.split-waveform ? @tr("Regular waveform") : @tr("Percussive / tonal");
+                                    accessible-label: @tr("Switch Prepare waveform layers"); enabled: root.selection > 0 || root.split-waveform;
+                                    clicked => { root.split-waveform = !root.split-waveform; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    width: 110px; height: 22px; text <=> root.bpm-input;
+                                    enabled: root.selection > 0 && !root.busy && !root.can-relocate;
+                                    placeholder-text: root.prepare-grid-bpm != "" ? root.prepare-grid-bpm + " BPM" : @tr("Manual BPM");
+                                    accessible-label: @tr("Manual BPM");
+                                    accessible-description: @tr("Keeps the saved downbeat or uses the analyzed downbeat. If neither exists, the grid starts at zero.");
+                                    edited => { root.bpm-track = root.selection; }
+                                    accepted => { root.save-bpm(); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Save BPM");
+                                    enabled: root.selection > 0 && root.selection == root.bpm-track
+                                        && root.bpm-input != "" && !root.busy && !root.can-relocate;
+                                    clicked => { root.save-bpm(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if root.split-waveform : Text { height: 14px; text: MessageText.display(root.layer-status); color: DjTheme.text-secondary; overflow: elide; }
+                            if root.selection == PrepareTimeline.track-id && (PrepareTimeline.count > 0 || PrepareTimeline.cues.length > 0) : PrepareBeatTools {}
+                            if root.split-waveform && root.layer-percussion.length > 0 : Rectangle {
+                                height: 24px; background: #0a0a0a; accessible-role: image; accessible-label: @tr("Percussive and tonal energy on the track timeline");
+                                for peak[i] in root.layer-percussion : Rectangle {
+                                    x: i * parent.width / max(1, root.layer-percussion.length);
+                                    width: max(1px, parent.width / max(1,root.layer-percussion.length));
+                                    height: peak * parent.height / 2;
+                                    y: parent.height / 2 - self.height; background: #f5a94c;
+                                }
+                                for peak[i] in root.layer-tonal : Rectangle {
+                                    x: i * parent.width / max(1,root.layer-tonal.length);
+                                    width: max(1px, parent.width / max(1,root.layer-tonal.length));
+                                    height: peak * parent.height / 2; y: parent.height / 2; background: #5ddbd4;
+                                }
+                                if root.selection == PrepareTimeline.track-id : PrepareMarkers { width: 100%; height: 100%; }
+                            }
+                            if (root.analysis-waveform.length > 0 || (root.selection == PrepareTimeline.track-id &&
+                                (PrepareTimeline.count > 0 || PrepareTimeline.cues.length > 0))) && (!root.split-waveform || root.layer-percussion.length == 0) : Rectangle {
+                                height: 30px; background: #0a0a0a;
+                                for peak[index] in root.analysis-waveform : Rectangle {
+                                    x: index * parent.width / root.analysis-waveform.length;
+                                    width: max(1px, parent.width / root.analysis-waveform.length);
+                                    height: peak * parent.height;
+                                    y: (parent.height - self.height) / 2;
+                                    background: #209ac4;
+                                }
+                                if root.selection == PrepareTimeline.track-id : PrepareMarkers { width: 100%; height: 100%; }
+                            }
+                        }
+                        if root.editor-page == 2 : VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                if !root.cover-label-editor.open : LibraryButton {
+                                    text: @tr("Cover labels / Piano"); accessible-label: @tr("Edit confirmed cover labels");
+                                    accessible-description: @tr("Compare the key with a reference piano in your headphones.");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-cover-labels(); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Local keys"); accessible-label: @tr("Inspect local key changes");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-local-keys(); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Chord pair"); accessible-label: @tr("Compare two chord passages");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-chord-pair(); }
+                                }
+                                LibraryButton { text: @tr("Camelot wheel"); clicked => { CamelotWheelDialog.open-wheel(root.key-notation); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                LibraryButton { text: @tr("Mixing assistant"); clicked => { HarmonicFinderDialog.open-finder(); } }
+                                if root.analysis-key != "" || root.prepare-confirmed-key >= 0 : ComboBox {
+                                    model: [@tr("Camelot"), "Open Key", @tr("Traditional notation")];
+                                    current-index <=> root.key-notation; accessible-label: @tr("Key notation");
+                                }
+                                if root.prepare-confirmed-key >= 0 && root.prepare-confirmed-key < CamelotWheelDialog.keys.length : Text {
+                                    text: @tr("DJ-confirmed key {} · {}%", root.key-notation == 0 ? CamelotWheelDialog.keys[root.prepare-confirmed-key].camelot
+                                        : root.key-notation == 1 ? CamelotWheelDialog.keys[root.prepare-confirmed-key].open-key
+                                        : CamelotWheelDialog.traditional(CamelotWheelDialog.keys[root.prepare-confirmed-key]), root.prepare-key-confidence);
+                                    color: DjTheme.text-primary; vertical-alignment: center;
+                                    accessible-role: text; accessible-label: self.text;
+                                }
+                                if root.analysis-key != "" : Text {
+                                    text: root.analysis-key-confidence < 0 ? @tr("Estimated key {} · Confidence unavailable", root.formatted-analysis-key)
+                                        : @tr("Estimated key {} · Profile confidence {}% (uncalibrated)", root.formatted-analysis-key, root.analysis-key-confidence)
+                                            + (root.prepare-confirmed-key < 0 && root.analysis-key-confidence < 50 ? @tr(" · Verify by ear") : "");
+                                    color: root.prepare-confirmed-key < 0 && root.analysis-key-confidence >= 0 && root.analysis-key-confidence < 50 ? #ffbb70 : DjTheme.text-secondary;
+                                    accessible-role: text; accessible-label: @tr("Key analysis confidence"); accessible-description: self.text;
+                                    font-size: 11px; wrap: word-wrap; horizontal-stretch: 1;
+                                }
+                            }
+                            if root.pitch-classes.length == 12 : CheckBox {
+                                text: @tr("Show pitch class distribution"); checked <=> root.show-chromagram;
+                            }
+                            if root.show-chromagram && root.pitch-classes.length == 12 : HorizontalLayout {
+                                height: 48px; spacing: 2px;
+                                for energy[i] in root.pitch-classes : Rectangle {
+                                    private property <[string]> names: ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+                                    horizontal-stretch: 1;
+                                    accessible-role: text; accessible-label: self.names[i];
+                                    accessible-description: @tr("{}% of peak", round(100 * energy / 255));
+                                    Rectangle {
+                                        width: parent.width; height: 32px * energy / 255;
+                                        y: 32px - self.height; background: DjTheme.deck-a;
+                                    }
+                                    Text {
+                                        y: 32px; width: parent.width; height: 16px;
+                                        text: parent.names[i]; color: DjTheme.text-primary;
+                                        font-size: 11px; horizontal-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                        if root.editor-page == 3 : VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LibraryButton { text: @tr("Edit metadata"); enabled: root.selection > 0 && !root.busy; clicked => { PrepareTagsDialog.open-editor(); } }
+                                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
+                                    text: @tr("BPM / key info"); accessible-label: @tr("Open metadata diagnosis");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-metadata-diagnosis(); }
+                                }
+                                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
+                                    text: @tr("Clip check"); accessible-label: @tr("Find clipped peaks");
+                                    enabled: root.selection > 0;
+                                    clicked => { root.open-clip-check(); }
+                                }
+                                LibraryButton { text: @tr("Stem mixer"); clicked => { StemDialog.open-editor(); } }
+                                LibraryButton { text: @tr("Live remix"); clicked => { RemixDialog.open-editor(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                if !root.tempo-comparison.open && !root.cover-label-editor.open : LibraryButton {
+                                    text: @tr("Gig plan"); accessible-label: @tr("Open gig planning");
+                                    clicked => { root.gig-planning-open = true; }
+                                }
+                                LibraryButton {
+                                    text: @tr("Set planning"); accessible-label: @tr("Open set planning");
+                                    clicked => { root.open-set-planning(); }
+                                }
+                                if root.assistant-enabled : LibraryButton { text: @tr("Similar"); accessible-label: @tr("Suggest a similar track"); enabled: !root.busy && !root.assistant-running && root.selection > 0; clicked => { root.suggest-track(false); } }
+                                if root.assistant-enabled : LibraryButton { text: @tr("Transition"); accessible-label: @tr("Suggest next track and transition"); enabled: !root.busy && !root.assistant-running && root.selection > 0; clicked => { root.suggest-track(true); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        if root.editor-page == 4 : VerticalLayout {
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: @tr("Key"); color: #eee; font-size: 11px; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 108px; height: 22px; text: root.cover-label-editor.key;
+                                    placeholder-text: "8A / 1m / Am"; accessible-label: @tr("Confirmed Camelot key");
+                                    edited => {
+                                        if root.reference-active { root.stop-reference(); }
+                                        root.cover-label-editor.key = self.text;
+                                    }
+                                }
+                                ComboBox {
+                                    width: 118px; accessible-label: @tr("Choose a key");
+                                    model: CamelotWheelDialog.picker-labels;
+                                    current-index: 0;
+                                    selected(_) => {
+                                        if self.current-index > 0 {
+                                            if root.reference-active { root.stop-reference(); }
+                                            root.cover-label-editor.key = CamelotWheelDialog.keys[self.current-index - 1].camelot;
+                                            self.current-index = 0;
+                                        }
+                                    }
+                                }
+                                Text { text: @tr("Energy"); color: #eee; font-size: 11px; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 60px; height: 22px; text: root.cover-label-editor.energy;
+                                    placeholder-text: "1–10"; accessible-label: @tr("Confirmed energy");
+                                    accessible-description: @tr("Optional. Leave blank for unknown energy.");
+                                    edited => { root.cover-label-editor.energy = self.text; }
+                                }
+                                LibraryButton {
+                                    text: @tr("Save"); accessible-label: @tr("Save cover labels");
+                                    enabled: root.cover-label-editor.track-id == root.selection;
+                                    clicked => { root.save-cover-labels(root.cover-label-editor.track-id, root.cover-label-editor.key, root.cover-label-editor.energy); }
+                                }
+                                LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel cover labels"); clicked => { root.cancel-cover-labels(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: @tr("Piano · Start (s)"); color: #eee; vertical-alignment: center; font-size: 11px; }
+                                passage := LineEdit {
+                                    width: 56px; height: 22px; text: "0"; accessible-label: @tr("Passage start in seconds");
+                                    edited => { if root.reference-active { root.stop-reference(); } }
+                                }
+                                LibraryButton {
+                                    text: @tr("Root"); accessible-label: @tr("Audition reference root");
+                                    enabled: root.reference-route && root.cover-label-editor.track-id == root.selection;
+                                    clicked => { root.audition-reference(root.selection, root.cover-label-editor.key, passage.text, false); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Chord"); accessible-label: @tr("Audition reference chord");
+                                    enabled: root.reference-route && root.cover-label-editor.track-id == root.selection;
+                                    clicked => { root.audition-reference(root.selection, root.cover-label-editor.key, passage.text, true); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Stop"); accessible-label: @tr("Stop reference piano"); enabled: root.reference-active;
+                                    clicked => { root.stop-reference(); }
+                                }
+                                LibraryButton {
+                                    text: @tr("Reset key"); accessible-label: @tr("Restore analyzed key");
+                                    enabled: root.cover-label-editor.track-id == root.selection;
+                                    clicked => { root.reset-confirmed-key(root.selection); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if root.reference-status != "" || !root.reference-route : Text {
+                                text: MessageText.display(root.reference-status) != "" ? MessageText.display(root.reference-status) : @tr("Choose a separate headphone output to hear the piano.");
+                                color: #ddd; font-size: 11px; wrap: word-wrap;
+                                accessible-role: text; accessible-label: @tr("Reference piano status"); accessible-description: self.text;
+                            }
+                            if root.cover-label-editor.status != "" : Text {
+                                text: MessageText.display(root.cover-label-editor.status); wrap: word-wrap; color: #ffcf95; font-size: 11px;
+                                accessible-role: text; accessible-label: @tr("Cover label status"); accessible-description: self.text;
+                            }
+                        }
+                        if root.editor-page == 5 : TempoComparisonPanel {
+                            comparison: root.tempo-comparison;
+                            select-variant(fast) => { root.select-tempo-variant(fast); }
+                            apply-comparison => { root.apply-tempo-comparison(); }
+                            cancel-comparison => { root.cancel-tempo-comparison(); }
+                            toggle-lock => { root.toggle-tempo-grid-lock(); }
+                        }
+                        CueTrimPanel {
+                            visible: root.editor-page == 6;
+                            busy: root.cue-trim-busy; route: root.cue-trim-route;
+                            slots: root.cue-trim-slots; slot: root.cue-trim-slot;
+                            reference: root.cue-trim-reference; suggested: root.cue-trim-suggested;
+                            position-seconds: root.cue-trim-position; status: root.cue-trim-status;
+                            select-slot(i) => { root.select-cue-trim-slot(i); }
+                            select-reference(i) => { root.select-cue-trim-reference(i); }
+                            move-step(direction) => { root.move-cue-trim(direction); }
+                            set-position(seconds) => { root.set-cue-trim-position(seconds); }
+                            audition => { root.audition-cue-trim(); }
+                            stop => { root.stop-cue-trim(); }
+                            save => { root.save-cue-trim(); }
+                            close => { root.close-cue-trim(); root.focus-tracks(); }
+                        }
+                        chord-editor := ChordPairPanel {
+                            visible: root.editor-page == 7; busy: root.chord-pair-busy; route: root.chord-pair-route;
+                            a: root.chord-pair-a; b: root.chord-pair-b; has-selection: root.selection > 0;
+                            status: root.chord-pair-status; rows: root.chord-pair-rows; index: root.chord-pair-index;
+                            use-track(side) => { root.use-chord-track(side); }
+                            compare(settings) => { root.compare-chord-pair(settings); }
+                            select-row(index) => { root.select-chord-row(index); }
+                            confirm(side, label) => { root.confirm-chord-event(side, label); }
+                            audition => { root.audition-chord-pair(); }
+                            export-midi(side)=>{root.export-chord-midi(side);}
+                            stop => { root.stop-chord-pair(); }
+                            close => { root.close-chord-pair(); root.focus-tracks(); }
+                        }
+                        key-panel := LocalKeysPanel {
+                            visible: root.editor-page == 8;
+                            sections: root.local-keys-sections; busy: root.local-keys-busy;
+                            status: root.local-keys-status; entry: root.local-keys-entry; exit-key: root.local-keys-exit;
+                            select-times(entry, exit) => { root.select-local-key-times(entry, exit); }
+                            close => { root.close-local-keys(); root.focus-tracks(); }
+                        }
+                        if root.editor-page == 9 : ClipCheckPanel {
+                            markers: root.clip-check-markers; index: root.clip-check-index;
+                            status: root.clip-check-status; headphones: root.clip-check-route; busy: root.clip-check-busy;
+                            select-marker(index) => { root.select-clip-marker(index); }
+                            audition(processed) => { root.audition-clip-check(processed); }
+                            stop => { root.stop-clip-check(); }
+                            export-copy => { root.export-clip-check(); }
+                            close => { root.close-clip-check(); root.focus-tracks(); }
+                        }
+                        gig-panel := GigPlanningPanel {
+                            visible: root.editor-page == 10;
+                            min-height: self.visible ? 112px : 0px; preferred-height: self.visible ? 123px : 0px;
+                            max-height: self.visible ? 135px : 0px;
+                            names: root.gig-names; selection-index: root.gig-selection-index;
+                            selected-track: root.selection; rule: root.gig-rule-view;
+                            close => { root.gig-planning-open = false; root.focus-tracks(); }
+                            create-gig(name) => { root.create-gig(name); }
+                            select-gig(index) => { root.select-gig(index); }
+                            save-rule(id, status, reason) => { root.save-gig-rule(id, status, reason); }
+                        }
+                        diagnosis-panel := MetadataDiagnosisPanel {
+                            visible: root.editor-page == 11;
+                            min-height: self.visible ? 76px : 0px;
+                            preferred-height: self.visible ? 120px : 0px;
+                            max-height: self.visible ? 140px : 0px;
+                            diagnosis: root.metadata-diagnosis;
+                            close => { root.close-metadata-diagnosis(); root.focus-tracks(); }
+                            compare-tempo => {
+                                if root.diagnosis-visible && root.metadata-diagnosis.compare {
+                                    root.close-metadata-diagnosis();
+                                    root.open-tempo-comparison();
+                                }
                             }
                         }
                     }
-                    Text { text: @tr("Energy"); color: #eee; font-size: 11px; vertical-alignment: center; }
-                    LineEdit {
-                        width: 60px; height: 24px; text: root.cover-label-editor.energy;
-                        placeholder-text: "1–10"; accessible-label: @tr("Confirmed energy");
-                        accessible-description: @tr("Optional. Leave blank for unknown energy.");
-                        edited => { root.cover-label-editor.energy = self.text; }
-                    }
-                    LibraryButton {
-                        text: @tr("Save"); accessible-label: @tr("Save cover labels");
-                        enabled: root.cover-label-editor.track-id == root.selection;
-                        clicked => { root.save-cover-labels(root.cover-label-editor.track-id, root.cover-label-editor.key, root.cover-label-editor.energy); }
-                    }
-                    LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel cover labels"); clicked => { root.cancel-cover-labels(); } }
-                    Rectangle { horizontal-stretch: 1; }
                 }
-                HorizontalLayout {
-                    spacing: 4px;
-                    Text { text: @tr("Piano · Start (s)"); color: #eee; vertical-alignment: center; font-size: 11px; }
-                    passage := LineEdit {
-                        width: 56px; height: 24px; text: "0"; accessible-label: @tr("Passage start in seconds");
-                        edited => { if root.reference-active { root.stop-reference(); } }
-                    }
-                    LibraryButton {
-                        text: @tr("Root"); accessible-label: @tr("Audition reference root");
-                        enabled: root.reference-route && root.cover-label-editor.track-id == root.selection;
-                        clicked => { root.audition-reference(root.selection, root.cover-label-editor.key, passage.text, false); }
-                    }
-                    LibraryButton {
-                        text: @tr("Chord"); accessible-label: @tr("Audition reference chord");
-                        enabled: root.reference-route && root.cover-label-editor.track-id == root.selection;
-                        clicked => { root.audition-reference(root.selection, root.cover-label-editor.key, passage.text, true); }
-                    }
-                    LibraryButton {
-                        text: @tr("Stop"); accessible-label: @tr("Stop reference piano"); enabled: root.reference-active;
-                        clicked => { root.stop-reference(); }
-                    }
-                    LibraryButton {
-                        text: @tr("Reset key"); accessible-label: @tr("Restore analyzed key");
-                        enabled: root.cover-label-editor.track-id == root.selection;
-                        clicked => { root.reset-confirmed-key(root.selection); }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                if root.reference-status != "" || !root.reference-route : Text {
-                    text: MessageText.display(root.reference-status) != "" ? MessageText.display(root.reference-status) : @tr("Choose a separate headphone output to hear the piano.");
-                    color: #ddd; font-size: 11px; wrap: word-wrap;
-                    accessible-role: text; accessible-label: @tr("Reference piano status"); accessible-description: self.text;
-                }
-                if root.cover-label-editor.status != "" : Text {
-                    text: MessageText.display(root.cover-label-editor.status); wrap: word-wrap; color: #ffcf95; font-size: 11px;
-                    accessible-role: text; accessible-label: @tr("Cover label status"); accessible-description: self.text;
-                }
-            }
-            if root.tempo-comparison.open : TempoComparisonPanel {
-                comparison: root.tempo-comparison;
-                select-variant(fast) => { root.select-tempo-variant(fast); }
-                apply-comparison => { root.apply-tempo-comparison(); }
-                cancel-comparison => { root.cancel-tempo-comparison(); }
-                toggle-lock => { root.toggle-tempo-grid-lock(); }
-            }
-            if root.split-waveform : Text { height: 14px; text: MessageText.display(root.layer-status); color: DjTheme.text-secondary; overflow: elide; }
-            if root.selection == PrepareTimeline.track-id && (PrepareTimeline.count > 0 || PrepareTimeline.cues.length > 0) : PrepareBeatTools {}
-            if root.split-waveform && root.layer-percussion.length > 0 : Rectangle {
-                height: 24px; background: #0a0a0a; accessible-role: image; accessible-label: @tr("Percussive and tonal energy on the track timeline");
-                for peak[i] in root.layer-percussion : Rectangle {
-                    x: i * parent.width / max(1, root.layer-percussion.length);
-                    width: max(1px, parent.width / max(1,root.layer-percussion.length));
-                    height: peak * parent.height / 2;
-                    y: parent.height / 2 - self.height; background: #f5a94c;
-                }
-                for peak[i] in root.layer-tonal : Rectangle {
-                    x: i * parent.width / max(1,root.layer-tonal.length);
-                    width: max(1px, parent.width / max(1,root.layer-tonal.length));
-                    height: peak * parent.height / 2; y: parent.height / 2; background: #5ddbd4;
-                }
-                if root.selection == PrepareTimeline.track-id : PrepareMarkers { width: 100%; height: 100%; }
-            }
-            if (root.analysis-waveform.length > 0 || (root.selection == PrepareTimeline.track-id &&
-                (PrepareTimeline.count > 0 || PrepareTimeline.cues.length > 0))) && (!root.split-waveform || root.layer-percussion.length == 0) : Rectangle {
-                height: 30px; background: #0a0a0a;
-                for peak[index] in root.analysis-waveform : Rectangle {
-                    x: index * parent.width / root.analysis-waveform.length;
-                    width: max(1px, parent.width / root.analysis-waveform.length);
-                    height: peak * parent.height;
-                    y: (parent.height - self.height) / 2;
-                    background: #209ac4;
-                }
-                if root.selection == PrepareTimeline.track-id : PrepareMarkers { width: 100%; height: 100%; }
-            }
-        }
-        CueTrimPanel {
-            visible: root.cue-trim-open && root.cue-trim-track == root.selection;
-            busy: root.cue-trim-busy; route: root.cue-trim-route;
-            slots: root.cue-trim-slots; slot: root.cue-trim-slot;
-            reference: root.cue-trim-reference; suggested: root.cue-trim-suggested;
-            position-seconds: root.cue-trim-position; status: root.cue-trim-status;
-            select-slot(i) => { root.select-cue-trim-slot(i); }
-            select-reference(i) => { root.select-cue-trim-reference(i); }
-            move-step(direction) => { root.move-cue-trim(direction); }
-            set-position(seconds) => { root.set-cue-trim-position(seconds); }
-            audition => { root.audition-cue-trim(); }
-            stop => { root.stop-cue-trim(); }
-            save => { root.save-cue-trim(); }
-            close => { root.close-cue-trim(); root.focus-tracks(); }
-        }
-        chord-editor := ChordPairPanel {
-            visible: root.chord-pair-open; busy: root.chord-pair-busy; route: root.chord-pair-route;
-            a: root.chord-pair-a; b: root.chord-pair-b; has-selection: root.selection > 0;
-            status: root.chord-pair-status; rows: root.chord-pair-rows; index: root.chord-pair-index;
-            use-track(side) => { root.use-chord-track(side); }
-            compare(settings) => { root.compare-chord-pair(settings); }
-            select-row(index) => { root.select-chord-row(index); }
-            confirm(side, label) => { root.confirm-chord-event(side, label); }
-            audition => { root.audition-chord-pair(); }
-            export-midi(side)=>{root.export-chord-midi(side);}
-            stop => { root.stop-chord-pair(); }
-            close => { root.close-chord-pair(); root.focus-tracks(); }
-        }
-        key-panel := LocalKeysPanel {
-            visible: root.local-keys-open;
-            sections: root.local-keys-sections; busy: root.local-keys-busy;
-            status: root.local-keys-status; entry: root.local-keys-entry; exit-key: root.local-keys-exit;
-            select-times(entry, exit) => { root.select-local-key-times(entry, exit); }
-            close => { root.close-local-keys(); root.focus-tracks(); }
-        }
-        if root.clip-check-open : ClipCheckPanel {
-            markers: root.clip-check-markers; index: root.clip-check-index;
-            status: root.clip-check-status; headphones: root.clip-check-route; busy: root.clip-check-busy;
-            select-marker(index) => { root.select-clip-marker(index); }
-            audition(processed) => { root.audition-clip-check(processed); }
-            stop => { root.stop-clip-check(); }
-            export-copy => { root.export-clip-check(); }
-            close => { root.close-clip-check(); root.focus-tracks(); }
-        }
-        gig-panel := GigPlanningPanel {
-            visible: root.gig-visible;
-            min-height: self.visible ? 112px : 0px; preferred-height: self.visible ? 123px : 0px;
-            max-height: self.visible ? 135px : 0px;
-            names: root.gig-names; selection-index: root.gig-selection-index;
-            selected-track: root.selection; rule: root.gig-rule-view;
-            close => { root.gig-planning-open = false; root.focus-tracks(); }
-            create-gig(name) => { root.create-gig(name); }
-            select-gig(index) => { root.select-gig(index); }
-            save-rule(id, status, reason) => { root.save-gig-rule(id, status, reason); }
-        }
-        diagnosis-panel := MetadataDiagnosisPanel {
-            visible: root.diagnosis-visible;
-            min-height: self.visible ? 76px : 0px;
-            preferred-height: self.visible ? 120px : 0px;
-            max-height: self.visible ? 140px : 0px;
-            diagnosis: root.metadata-diagnosis;
-            close => { root.close-metadata-diagnosis(); root.focus-tracks(); }
-            compare-tempo => {
-                if root.diagnosis-visible && root.metadata-diagnosis.compare {
-                    root.close-metadata-diagnosis();
-                    root.open-tempo-comparison();
+                ScrollContrast {
+                    edge: tool-scroll.width;
+                    viewport: tool-scroll.height;
+                    extent: tool-scroll.content-height;
+                    offset: tool-scroll.content-y;
                 }
             }
         }
@@ -1391,12 +1602,13 @@ export component TrackLibrary inherits Rectangle {
           content-x <=> root.table-scroll-x;
           // The column header and one selectable row must fit together.
           min-width: 0px; min-height: 28px + root.track-row-height; vertical-stretch: 1;
-          content-width: root.cards ? self.width : max(self.width, root.table-width * 1px);
+          content-width: root.cards ? self.width : max(self.width, root.columns-width);
           content-height: self.height;
           VerticalLayout {
           width: table-scroll.content-width; height: table-scroll.height; spacing: 0px; padding: 0px;
           if !root.cards : HorizontalLayout {
             spacing: 0px; horizontal-stretch: 0;
+            if root.tab == 4 : Rectangle { width: root.prepare-gutter; }
             for column in root.columns : LibraryButton {
                 width: column.width * 1px;
                 enabled: root.tab != 5 && column.id != 11;
@@ -1417,6 +1629,13 @@ export component TrackLibrary inherits Rectangle {
                 return reject;
             }
             library-list := ListView {
+                // Pin the viewport to the visible table. Only cells follow the horizontal offset.
+                x: -root.table-scroll-x; width: table-scroll.width;
+                y: 0px;
+                // Start and end the compact list on complete rows.
+                height: root.tab == 4 ? floor(parent.height / root.track-row-height) * root.track-row-height : parent.height;
+                accessible-label: @tr("Track list");
+                vertical-scrollbar-policy: root.tab == 4 ? ScrollBarPolicy.always-on : ScrollBarPolicy.as-needed;
                 visible: !root.cards;
                 content-height: root.rows.length * root.track-row-height;
                 for row[index] in root.rows : Rectangle {
@@ -1428,7 +1647,10 @@ export component TrackLibrary inherits Rectangle {
                     accessible-description: (row.available ? "" : @tr("Missing file: ")) + row.name + " " + row.artist + @tr(" BPM ") + row.bpm + @tr(" Key ") + row.key + @tr(" Energy ") + row.energy + " " + row.album + " " + row.prepare-duration + @tr(" Gain dB ") + row.gain + " " + (root.tab == 0 || root.tab == 4 ? self.preparation : MessageText.display(row.analysis-status)) + " " + row.path + (MessageText.display(row.metadata-error) == "" ? "" : @tr(" Metadata unavailable: ") + MessageText.display(row.metadata-error));
                     accessible-action-default => { root.select-track(row.id); nav.focus(); }
                     HorizontalLayout {
-                        y: 0px; height: DjTheme.row-height; spacing: 0px;
+                        x: root.table-scroll-x + root.prepare-gutter;
+                        width: table-scroll.content-width - root.prepare-gutter;
+                        y: root.tab == 4 ? max(0px, (28px - DjTheme.row-height) / 2) : 0px;
+                        height: DjTheme.row-height; spacing: 0px;
                         for column in root.columns : Rectangle {
                             width: column.width * 1px; height: DjTheme.row-height;
                             private property <length> badge-space: root.tab == 0 && column.id == 0 ? 83px : 0px;
@@ -1481,9 +1703,18 @@ export component TrackLibrary inherits Rectangle {
                         }
                         Rectangle { horizontal-stretch: 1; }
                     }
-                    if root.tab == 4 : Text {
-                        x: 32px - root.table-scroll-x; y: DjTheme.row-height;
-                        width: max(0px, table-scroll.width - 36px); height: 22px;
+                    if root.tab == 4 : Rectangle {
+                        x: parent.width - root.scroll-margin; width: root.scroll-margin;
+                        background: DjTheme.panel-dark;
+                    }
+                    if root.tab == 4 : Rectangle {
+                        x: 0px; y: 0px; width: root.prepare-gutter; height: max(28px, DjTheme.row-height);
+                        background: parent.background;
+                        PreparationBadge { x: 28px; width: parent.width - 32px; item: row; }
+                    }
+                    if root.tab == 4 && root.prepare-details : Text {
+                        x: 28px; y: max(28px, DjTheme.row-height);
+                        width: max(0px, table-scroll.width - 48px); height: 20px;
                         text: (!row.available || row.analysis-status != "Analyzed" ? "⚠ " : "") + parent.preparation;
                         color: parent.ready ? #80dc97 : (!row.available || row.analysis-status != "Analyzed" ? #ffbb70 : DjTheme.text-secondary);
                         font-size: 11px; vertical-alignment: center; overflow: elide;
@@ -1496,19 +1727,25 @@ export component TrackLibrary inherits Rectangle {
                         drop-track(deck, payload) => { root.drop-on-deck(deck, payload); }
                     }
                     if root.tab == 4 : CheckBox {
-                        x: 2px - root.table-scroll-x; y: DjTheme.row-height; width: 28px; height: 22px;
+                        x: 2px; y: 0px; width: 26px; height: max(28px, DjTheme.row-height);
                         checked: row.analysis-marked;
                         enabled: !root.busy && !root.analysis-running && (row.available || row.analysis-marked);
                         accessible-label: @tr("Mark {} for batch analysis", row.name);
                         toggled => { root.toggle-analysis-mark(row.id); }
                     }
                     if root.tab == 2 : CheckBox {
-                        x: 2px - root.table-scroll-x; y: DjTheme.row-height; height: 22px;
+                        x: 2px; y: DjTheme.row-height; height: 22px;
                         text: @tr("Mark"); checked: row.crate-marked; enabled: !root.busy;
                         accessible-label: @tr("Mark track {} for crate", row.name);
                         toggled => { root.mark-crate-track(row.id); }
                     }
                 }
+            }
+            if root.tab == 4 : ScrollContrast {
+                edge: library-list.x + library-list.width;
+                viewport: library-list.height;
+                extent: library-list.content-height;
+                offset: library-list.content-y;
             }
             grid-list := ListView {
                 visible: root.cards;
@@ -1561,6 +1798,15 @@ export component TrackLibrary inherits Rectangle {
             Text { text: MessageText.display(empty-text); visible: rows.length == 0; color: #9faec2; horizontal-alignment: center; vertical-alignment: center; }
         }
           }
+          if root.tab == 4 : Rectangle {
+              x: table-scroll.width - root.table-scroll-x - root.scroll-margin;
+              y: 0px; width: root.scroll-margin; height: 22px; background: DjTheme.panel-dark;
+          }
+          if root.tab == 4 : LibraryButton {
+              x: -root.table-scroll-x; y: 0px; width: root.prepare-gutter;
+              text: @tr("Details"); active: root.prepare-details;
+              clicked => { root.prepare-details = !root.prepare-details; }
+          }
         }
         if !root.gig-visible && root.gig-selection-index > 0 && root.selection > 0
             && root.gig-rule-view.track-id == root.selection && root.gig-rule-view.status == "avoid"
@@ -1569,6 +1815,7 @@ export component TrackLibrary inherits Rectangle {
             accessible-description: self.text; color: #ffd379; font-size: 12px; height: 17px; overflow: elide;
         }
         HorizontalLayout {
+            spacing: root.tab == 4 ? 4px : 0px;
             LibraryButton { text: @tr("Columns"); accessible-label: @tr("Configure track columns"); clicked => { root.open-columns(); } }
             if root.tab < 4 || LibraryFilterDialog.active-expression != "" : LibraryButton {
                 text: @tr("Filters"); accessible-label: @tr("Library filters"); active: LibraryFilterDialog.active-expression != "";
@@ -1576,7 +1823,7 @@ export component TrackLibrary inherits Rectangle {
             }
             if root.tab < 4 : LibraryButton { text: root.cards ? @tr("List view") : @tr("Grid view"); enabled: root.view-switch-enabled; clicked => { root.toggle-grid(); } }
             if !root.cards : LibraryButton { text: "◀"; accessible-label: @tr("Scroll track columns left"); enabled: root.table-scroll-x < 0px; clicked => { root.table-scroll-x = min(0px, root.table-scroll-x + 240px); } }
-            if !root.cards : LibraryButton { text: "▶"; accessible-label: @tr("Scroll track columns right"); enabled: root.table-scroll-x > min(0px, table-scroll.width - root.table-width * 1px); clicked => { root.table-scroll-x = max(min(0px, table-scroll.width - root.table-width * 1px), root.table-scroll-x - 240px); } }
+            if !root.cards : LibraryButton { text: "▶"; accessible-label: @tr("Scroll track columns right"); enabled: root.table-scroll-x > min(0px, table-scroll.width - root.columns-width); clicked => { root.table-scroll-x = max(min(0px, table-scroll.width - root.columns-width), root.table-scroll-x - 240px); } }
             Text { text: MessageText.display(count-text); color: #9faec2; font-size: 11px; vertical-alignment: center; }
             LibraryButton { text: @tr("To Prep"); accessible-label: @tr("Add selected track to prep queue"); enabled: !root.busy && root.selection > 0; clicked => { root.prep-action(0); } }
             if root.tab == 2 || root.tab == 4 : LibraryButton {
@@ -1591,6 +1838,8 @@ export component TrackLibrary inherits Rectangle {
             Text { text: MessageText.display(storage-text); accessible-role: text; accessible-label: @tr("Library storage status"); color: save-failed ? #ffae58 : #9faec2; font-size: 11px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
             if root.job-active : LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel background load or import"); clicked => { root.cancel-job(); } }
             if save-failed : LibraryButton { text: @tr("Retry save"); accessible-label: @tr("Retry library save"); clicked => { root.retry-save(); } }
+        }
+            }
         }
     }
 }

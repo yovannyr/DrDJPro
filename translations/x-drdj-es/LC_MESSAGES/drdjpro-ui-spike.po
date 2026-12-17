@@ -6899,3 +6899,66 @@ msgstr "−1 compás"
 
 msgid "Restore selection"
 msgstr "Restaurar selección"
+
+msgid "BPM & Cues"
+msgstr "BPM y cues"
+
+msgid "Selected: {}"
+msgstr "Selección: {}"
+
+msgid "No track selected"
+msgstr "Ningún tema seleccionado"
+
+msgid "Marked: {}"
+msgstr "Marcados: {}"
+
+msgid "Prepare tools"
+msgstr "Herramientas de preparación"
+
+msgid "Track list"
+msgstr "Lista de temas"
+
+msgid "Show tools"
+msgstr "Mostrar herramientas"
+
+msgid "Hide tools"
+msgstr "Ocultar herramientas"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Set preview"
+msgstr "Vista previa"
+
+msgid "Playing now"
+msgstr "Sonando"
+
+msgid "Played"
+msgstr "Reproducido"
+
+msgid "Up next"
+msgstr "A continuación"
+
+msgid "Later"
+msgstr "Después"
+
+msgid "Last track"
+msgstr "Última pista"
+
+msgid "Loading"
+msgstr "Cargando"
+
+msgid "My sets"
+msgstr "Mis sets"
+
+msgid "Start set"
+msgstr "Iniciar set"
+
+msgid "Replace next set"
+msgstr "Sustituir siguiente"
+
+msgid "Clear next set"
+msgstr "Cancelar siguiente"
+
+msgid "Prep list"
+msgstr "Lista prep."

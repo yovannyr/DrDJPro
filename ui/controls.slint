@@ -277,6 +277,7 @@ component NudgeHold inherits Rectangle {
 }
 
 export component LibraryButton inherits Rectangle {
+    in property <bool> tab-style;
     in property <string> text;
     in property <string> compact-text;
     in property <bool> enabled: true;
@@ -286,8 +287,9 @@ export component LibraryButton inherits Rectangle {
     preferred-width: label.preferred-width + 14px;
     horizontal-stretch: 0;
     height: 22px;
-    background: active ? #07577e : (touch.has-hover && enabled ? #343434 : #242424);
-    border-color: focus.has-focus ? #eeeeee : (active ? #258db5 : #414141);
+    background: tab-style ? (active ? #0d3f57 : touch.has-hover && enabled ? #293847 : transparent)
+        : active ? #07577e : (touch.has-hover && enabled ? #343434 : #242424);
+    border-color: focus.has-focus ? #eeeeee : tab-style ? transparent : (active ? #258db5 : #414141);
     border-width: 1px;
     border-radius: 2px;
     accessible-role: button;
@@ -305,6 +307,10 @@ export component LibraryButton inherits Rectangle {
         text: root.compact-text; font-size: 11px;
         opacity: 1 - label.opacity; color: label.color;
         horizontal-alignment: center; vertical-alignment: center;
+    }
+    if root.tab-style : Rectangle {
+        x: 4px; width: parent.width - 8px; height: 2px; y: parent.height - self.height;
+        background: root.active ? #52caff : touch.has-hover && root.enabled ? #67889c : transparent;
     }
     touch := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.clicked(); } }
     focus := FocusScope {

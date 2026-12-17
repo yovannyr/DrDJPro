@@ -6899,3 +6899,66 @@ msgstr "−1 bar"
 
 msgid "Restore selection"
 msgstr "Restore selection"
+
+msgid "BPM & Cues"
+msgstr "BPM & Cues"
+
+msgid "Selected: {}"
+msgstr "Selected: {}"
+
+msgid "No track selected"
+msgstr "No track selected"
+
+msgid "Marked: {}"
+msgstr "Marked: {}"
+
+msgid "Prepare tools"
+msgstr "Prepare tools"
+
+msgid "Track list"
+msgstr "Track list"
+
+msgid "Show tools"
+msgstr "Show tools"
+
+msgid "Hide tools"
+msgstr "Hide tools"
+
+msgid "Details"
+msgstr "Details"
+
+msgid "Set preview"
+msgstr "Set preview"
+
+msgid "Playing now"
+msgstr "Playing now"
+
+msgid "Played"
+msgstr "Played"
+
+msgid "Up next"
+msgstr "Up next"
+
+msgid "Later"
+msgstr "Later"
+
+msgid "Last track"
+msgstr "Last track"
+
+msgid "Loading"
+msgstr "Loading"
+
+msgid "My sets"
+msgstr "My sets"
+
+msgid "Start set"
+msgstr "Start set"
+
+msgid "Replace next set"
+msgstr "Replace next set"
+
+msgid "Clear next set"
+msgstr "Clear next set"
+
+msgid "Prep list"
+msgstr "Prep list"

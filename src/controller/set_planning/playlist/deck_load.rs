@@ -20,6 +20,16 @@ pub(super) fn missing_rows(library: &crate::library::Library, entries: &[Entry])
 }
 
 impl AudioController {
+    pub(in crate::controller) fn opened_queue_name(&self) -> String {
+        self.set_planning
+            .borrow()
+            .stored_playlists
+            .opened
+            .as_ref()
+            .map(|saved| saved.summary.name.clone())
+            .unwrap_or_default()
+    }
+
     pub(in crate::controller) fn open_mix_identity(&self) -> Result<(i64, i64), String> {
         let state = self.set_planning.borrow();
         let storage = &state.stored_playlists;

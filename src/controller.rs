@@ -570,6 +570,7 @@ pub struct AudioController {
     source_monitor: RefCell<source_monitor::State>,
     recorder: RefCell<recorder::State>,
     broadcasting: RefCell<broadcasting::State>,
+    queue_browser: RefCell<auto_queue::Browser>,
     auto_queue: RefCell<Option<auto_queue::Run>>,
     auto_queue_preview: RefCell<Option<auto_queue::Plan>>,
     mix_preferences: RefCell<auto_queue::preferences::State>,
@@ -858,6 +859,7 @@ impl AudioController {
             source_monitor: RefCell::default(),
             recorder: RefCell::default(),
             broadcasting: RefCell::default(),
+            queue_browser: RefCell::default(),
             auto_queue: RefCell::default(),
             auto_queue_preview: RefCell::default(),
             mix_preferences: RefCell::default(),
@@ -2146,6 +2148,11 @@ impl AudioController {
         ui.on_library_tab_selected(move |tab| {
             if let Some(c) = weak.upgrade() {
                 let Some(ui) = c.ui.upgrade() else { return };
+                if tab == 6 {
+                    ui.set_library_tab(tab);
+                    c.list_queue_sets(&ui);
+                    return;
+                }
                 if !(0..=5).contains(&tab) {
                     ui.set_status("Invalid library tab".into());
                     return;
@@ -8929,6 +8936,7 @@ impl AudioController {
         self.maintain_sync(self.engine.borrow().control_now());
         self.poll_mix_preferences();
         self.poll_auto_queue();
+        self.poll_queue_browser();
         self.save_library();
         self.poll_device_switch();
         self.poll_metadata_diagnosis();
@@ -9896,7 +9904,12 @@ impl AudioController {
                 17 => {
                     c.controller_browse_pending.set(0);
                     c.controller_browse_row.set(None);
-                    ui.invoke_library_tab_selected((ui.get_library_tab() + 1) % 6);
+                    ui.invoke_library_tab_selected(match ui.get_library_tab() {
+                        4 => 6,
+                        6 => 5,
+                        5 => 0,
+                        tab => tab + 1,
+                    });
                 }
                 27 => c.prep_action(0),
                 16 => {
@@ -11472,6 +11485,7 @@ mod tests {
     mod smart_playlist_workflow {
         use super::*;
         include!("controller/set_planning/playlist_tests.rs");
+        include!("controller/auto_queue/browser_tests.rs");
     }
     mod gig_workflow {
         use super::*;
@@ -15369,6 +15383,25 @@ mod tests {
         assert!(c.library.borrow().catalog().tracks[0].metadata.scanned);
         assert!(!ui.get_library_busy());
     }
+    // The bounded worker can still be serving startup reads. Wait only for
+    // admission, without polling away the acknowledgement under test.
+    fn start_test_save(c: &AudioController) {
+        assert!(!c.saving.get());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            c.save_library();
+            if c.saving.get() {
+                return;
+            }
+            assert!(
+                c.dirty.get() && !c.save_failed.get(),
+                "save was not eligible"
+            );
+            assert!(Instant::now() < deadline, "save was not accepted");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     pub(super) fn finish_storage(c: &AudioController) {
         let until = Instant::now() + Duration::from_secs(15);
         loop {
@@ -19219,8 +19252,7 @@ mod tests {
                 ui.invoke_monitor_changed();
                 ui.set_monitor_cue_a(true);
                 ui.invoke_monitor_cue_changed(0);
-                c.save_library();
-                assert!(c.saving.get());
+                start_test_save(&c);
                 ui.set_monitor_gain(20.);
                 ui.set_monitor_mix(75.);
                 ui.set_monitor_split(true);
@@ -19366,8 +19398,7 @@ mod tests {
             if edit {
                 ui.set_output_pair_index(1);
                 ui.invoke_output_pair_changed();
-                c.save_library();
-                assert!(c.saving.get());
+                start_test_save(&c);
                 ui.set_output_pair_index(0);
                 ui.invoke_output_pair_changed();
                 finish_storage(&c);
@@ -19404,8 +19435,7 @@ mod tests {
             if !retry {
                 ui.set_output_pair_index(1);
                 ui.invoke_output_pair_changed();
-                c.save_library();
-                assert!(c.saving.get());
+                start_test_save(&c);
                 ui.set_output_pair_index(0);
                 ui.invoke_output_pair_changed();
                 c.close_library().unwrap();
@@ -19647,8 +19677,7 @@ mod tests {
         ui.set_right_quantize_triggers(true);
         ui.set_left_quantize_step(0);
         ui.set_right_quantize_step(5);
-        c.save_library();
-        assert!(c.saving.get());
+        start_test_save(&c);
         ui.set_left_quantize_triggers(true);
         ui.set_left_auto_loop_snap(true);
         ui.set_right_auto_loop_snap(true);
@@ -19748,8 +19777,7 @@ mod tests {
             if !closing_during_restore {
                 finish_storage(&c);
                 ui.set_quantize_enabled(false);
-                c.save_library();
-                assert!(c.saving.get());
+                start_test_save(&c);
                 ui.set_quantize_enabled(true);
             } else {
                 ui.set_quantize_enabled(false);
@@ -21971,7 +21999,8 @@ mod tests {
         ] {
             slint::select_bundled_translation(locale).unwrap();
             let mut right = 0.;
-            for label in [selected, all, progress] {
+            let mut bottom = 0_f32;
+            for label in [selected, all] {
                 let element = control(&ui, label);
                 let x = element.absolute_position().x;
                 let width = element.size().width;
@@ -21980,7 +22009,17 @@ mod tests {
                     "{locale}: {label}"
                 );
                 right = x + width;
+                bottom = bottom.max(element.absolute_position().y + element.size().height);
             }
+            let status = control(&ui, progress);
+            let position = status.absolute_position();
+            assert!(
+                position.y >= bottom
+                    && position.x >= 0.
+                    && status.size().width > 0.
+                    && position.x + status.size().width <= 851.,
+                "{locale}: {progress}"
+            );
         }
         c.close_library().unwrap();
     }
@@ -23067,8 +23106,7 @@ mod tests {
         let file = wav_file(8192, 48000);
         c.library.borrow_mut().insert([file.path().to_path_buf()]);
         c.library_changed();
-        c.save_library();
-        assert!(c.saving.get());
+        start_test_save(&c);
         let first = c.inflight_revision.get().unwrap();
         let cue =
             |name| crate::hot_cues::HotCue::new(Duration::from_millis(50), name, 0x112233).unwrap();
@@ -24089,8 +24127,7 @@ mod tests {
             )
             .unwrap();
         c.set_session_track(DeckId::A, Some(1));
-        c.save_library();
-        assert!(c.saving.get());
+        start_test_save(&c);
         // Leave the controller's in-flight state unacknowledged, as at GUI shutdown.
         let event = c
             .persistence

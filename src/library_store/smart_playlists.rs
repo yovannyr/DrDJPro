@@ -237,6 +237,7 @@ pub(super) fn bpm_sequence_schema(db: &Connection) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())
 }
+type TryPending<T> = Result<Option<Receiver<Result<T, String>>>, String>;
 type Pending<T> = Result<Receiver<Result<T, String>>, String>;
 type StoreResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -292,11 +293,26 @@ impl SmartPlaylists {
     }
 
     fn begin<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Pending<T> {
+        self.try_begin(request)?
+            .ok_or_else(|| "sending on a full channel".into())
+    }
+
+    // Only the queue browser retries reads. Never retry a submitted write.
+    fn try_begin<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> TryPending<T> {
         let (reply, result) = mpsc::channel();
-        self.0
-            .try_send(Command::SmartPlaylist(request(reply)))
-            .map_err(|e| e.to_string())?;
-        Ok(result)
+        match self.0.try_send(Command::SmartPlaylist(request(reply))) {
+            Ok(()) => Ok(Some(result)),
+            Err(mpsc::TrySendError::Full(_)) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    pub(crate) fn try_queue_list(&self) -> TryPending<Vec<Summary>> {
+        self.try_begin(Request::List)
+    }
+
+    pub(crate) fn try_queue_read(&self, id: i64) -> TryPending<Saved> {
+        self.try_begin(|reply| Request::Read(id, reply))
     }
 
     pub(crate) fn begin_list(&self) -> Pending<Vec<Summary>> {
