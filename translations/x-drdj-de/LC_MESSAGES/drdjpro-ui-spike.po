@@ -6899,3 +6899,27 @@ msgstr "−1 Takt"
 
 msgid "Restore selection"
 msgstr "Auswahl wiederherstellen"
+
+msgid "Return to decks"
+msgstr "Zurück zu den Decks"
+
+msgid "BPM & Cues"
+msgstr "BPM & Cues"
+
+msgid "Selected: {}"
+msgstr "Ausgewählt: {}"
+
+msgid "No track selected"
+msgstr "Kein Titel ausgewählt"
+
+msgid "Marked: {}"
+msgstr "Markiert: {}"
+
+msgid "Prepare tools"
+msgstr "Vorbereitungswerkzeuge"
+
+msgid "Track list"
+msgstr "Titelliste"
+
+msgid "‹ Decks"
+msgstr "‹ Decks"

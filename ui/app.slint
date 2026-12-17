@@ -579,7 +579,7 @@ export component AppWindow inherits Window {
     in-out property <string> library-performance;
     pure callback external-drop-target(float, float) -> int;
     external-drop-target(px, py) => {
-        if py < deck-scroll.absolute-position.y / 1px || py >= (deck-scroll.absolute-position.y + deck-scroll.height) / 1px {
+        if root.prepare-workspace || py < deck-scroll.absolute-position.y / 1px || py >= (deck-scroll.absolute-position.y + deck-scroll.height) / 1px {
             return -1;
         }
         if root.menu-info-open || root.settings-open || !root.audio-enabled || root.audio-device-open || root.monitor-open || root.fx-open || root.sampler-open || root.usb-finder-open {
@@ -1198,7 +1198,8 @@ export component AppWindow inherits Window {
     callback apply-tempo-comparison();
     callback cancel-tempo-comparison();
     callback toggle-tempo-grid-lock();
-    private property <bool> prepare-visible: root.library-tab == 4 && !root.settings-open && !root.menu-info-open
+    private property <bool> prepare-visible: root.prepare-workspace && !root.settings-open && !root.menu-info-open;
+    private property <bool> prepare-workspace: root.library-tab == 4
         && (root.view-mode == LayoutMode.Classic || root.modern-library-open);
     out property <bool> reference-editor-visible: root.prepare-visible && root.cover-label-editor.open && !root.import-review-open;
     out property <bool> cue-trim-visible: root.prepare-visible && root.cue-trim-open
@@ -1540,8 +1541,11 @@ export component AppWindow inherits Window {
                 accessible-label:@tr("Audio startup fallback warning");accessible-description:MessageText.display(root.audio-startup-warning);}
         }
         deck-scroll := ScrollView {
-            min-height: 100px;
-            preferred-height: root.modern-deck-height + (root.view-mode == LayoutMode.Classic ? (root.four-decks ? 656px : 532px) : 0px)
+            visible: !root.prepare-workspace;
+            // Hidden ScrollViews still participate in the parent layout.
+            min-height: root.prepare-workspace ? 0px : 100px;
+            max-height: root.prepare-workspace ? 0px : self.preferred-height;
+            preferred-height: root.prepare-workspace ? 0px : root.modern-deck-height + (root.view-mode == LayoutMode.Classic ? (root.four-decks ? 656px : 532px) : 0px)
                 + 100px + (root.four-decks ? 152px : 0px)
                 + (root.eq-open ? 188px : 0px) + (root.mastering-open ? 200px : 0px);
             vertical-stretch: 0;
@@ -2312,7 +2316,7 @@ Rectangle {
         y: deck-scroll.absolute-position.y - root.absolute-position.y;
         width: modern-view.width;
         height: max(0px, min(deck-scroll.height, modern-view.absolute-position.y + modern-view.height - deck-scroll.absolute-position.y));
-        enabled: !root.panel-open && root.view-mode != LayoutMode.Classic;
+        enabled: !root.prepare-workspace && !root.panel-open && root.view-mode != LayoutMode.Classic;
         pure function deck-at(position: Point) -> int {
             return root.external-drop-target((self.absolute-position.x + position.x) / 1px,
                 (self.absolute-position.y + position.y) / 1px);

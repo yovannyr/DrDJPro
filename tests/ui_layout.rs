@@ -282,8 +282,10 @@ fn preparation_tools_are_reachable_in_both_layouts() {
         let planning = invoked.clone();
         ui.on_open_set_planning(move || planning.set("planning"));
         ui.show().unwrap();
+        click(&ui, "BPM & Cues");
         click(&ui, "Fine-tune a hot cue");
         assert_eq!(invoked.get(), "cue trim");
+        click(&ui, "Tools");
         click(&ui, "Open set planning");
         assert_eq!(invoked.get(), "planning");
     }
@@ -525,6 +527,7 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
             update_timers_and_animations();
         };
         let open = || {
+            click(&ui, "Tools");
             click(&ui, "Open gig planning");
             update_timers_and_animations();
         };
@@ -571,12 +574,8 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
         } else {
             "PAUSE"
         };
-        let control = find(transport).unwrap();
-        assert!(
-            control.absolute_position().y + control.size().height <= reason().absolute_position().y
-        );
-        click(&ui, transport);
-        assert!(played.get());
+        assert!(!played.get());
+        assert!(ui.get_left_playing());
         click(&ui, "Clear gig rule");
         update_timers_and_animations();
         assert_eq!(summary(), "No saved rule");
@@ -598,6 +597,8 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
         ui.set_gig_selection_index(1);
         ui.set_gig_rule_view(avoid.clone());
         ui.set_library_tab(0);
+        click(&ui, transport);
+        assert!(played.get());
         let warning = "Gig warning for selected track";
         assert_eq!(
             find(warning).unwrap().accessible_description(),
@@ -663,6 +664,7 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
         ui.on_open_tempo_comparison(move || logged.borrow_mut().push("compare"));
         let button = "Hear tempo interpretations from diagnosis";
         let find = |label| ElementHandle::find_by_accessible_label(&ui, label).next();
+        click(&ui, "Tools");
         click(&ui, "Open metadata diagnosis");
         let content = find("Tag, analysis and catalog values").unwrap();
         assert_eq!(content.accessible_read_only(), Some(true));
@@ -673,16 +675,10 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
         } else {
             "PAUSE"
         };
-        let transport = find(play).unwrap();
-        assert!(
-            transport.absolute_position().y + transport.size().height
-                <= content.absolute_position().y
-        );
         let requested = Rc::new(Cell::new(false));
         let observed = requested.clone();
         ui.on_toggle_left(move || observed.set(true));
-        click(&ui, play);
-        assert!(requested.get());
+        assert!(ui.get_left_playing());
         click(&ui, button);
         assert_eq!(&*events.borrow(), &["close", "compare"]);
 
@@ -708,6 +704,9 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
         click(&ui, "Open metadata diagnosis");
         ui.set_library_tab(0);
         slint::platform::update_timers_and_animations();
+        assert!(!requested.get());
+        click(&ui, play);
+        assert!(requested.get());
         assert_eq!(
             &*events.borrow(),
             &["close", "compare", "close", "close", "close"]
@@ -1105,6 +1104,7 @@ fn chord_pair_pins_independent_tracks_and_confirms_the_selected_source_interval(
                 .next()
                 .unwrap()
         };
+        click(&ui, "Key");
         click(&ui, "Compare two chord passages");
         click(&ui, "Choose library track for B");
         slint::platform::update_timers_and_animations();
@@ -1185,6 +1185,7 @@ fn local_keys_query_both_positions_and_close_on_selection_change() {
         });
         ui.window().set_size(slint::LogicalSize::new(850., 860.));
         ui.show().unwrap();
+        click(&ui, "Key");
         click(&ui, "Inspect local key changes");
         assert!(ui.get_local_keys_visible());
         slint::platform::update_timers_and_animations();
@@ -1256,6 +1257,7 @@ fn clipped_peak_inspection_exposes_matched_auditions_and_an_explicit_export() {
         ui.on_export_clip_check(move || seen.set(seen.get() + 1));
         ui.window().set_size(slint::LogicalSize::new(850., 860.));
         ui.show().unwrap();
+        click(&ui, "Tools");
         click(&ui, "Find clipped peaks");
         assert!(ui.get_clip_check_visible());
         click(&ui, "Hear original passage");
@@ -1426,6 +1428,7 @@ fn cover_label_editor_preserves_typed_values_and_cancels_on_track_change() {
             ..Default::default()
         })
     });
+    click(&ui, "Key");
     click(&ui, "Edit confirmed cover labels");
     let control = |label| {
         ElementHandle::find_by_accessible_label(&ui, label)
@@ -1485,6 +1488,7 @@ fn prepare_tempo_comparison_exposes_variants_and_protects_the_grid_in_both_layou
         let opened = Rc::new(Cell::new(false));
         let observed = opened.clone();
         ui.on_open_tempo_comparison(move || observed.set(true));
+        click(&ui, "BPM & Cues");
         click(&ui, "Compare half and double tempo");
         assert!(opened.get());
 
@@ -2366,4 +2370,147 @@ fn escape_dismisses_each_centered_panel_from_the_keyboard() {
     slint::platform::update_timers_and_animations();
     tap_key(&ui, Key::Escape);
     assert!(!ui.get_sampler_open());
+}
+
+#[test]
+fn prepare_workspace_keeps_the_list_and_search_in_view() {
+    i_slint_backend_testing::init_no_event_loop();
+    for (width, height, mode) in [
+        (850., 600., LayoutMode::Classic),
+        (1280., 720., LayoutMode::Modern),
+        (1920., 1080., LayoutMode::Performance),
+    ] {
+        let ui = AppWindow::new().unwrap();
+        message_text::wire(&ui);
+        ui.set_view_mode(mode);
+        ui.set_audio_enabled(true);
+        ui.set_library_has_analysis_targets(true);
+        ui.set_library_has_available_tracks(true);
+        ui.set_selected_track(1);
+        ui.set_analysis_title("Memorias".into());
+        ui.set_analysis_marked_count(2);
+        ui.set_library_query("Memorias".into());
+        ui.set_left_playing(true);
+        ui.set_library_rows(
+            Rc::new(slint::VecModel::from(
+                (1..=60)
+                    .map(|id| LibraryRow {
+                        id,
+                        name: format!("Memorias {id}").into(),
+                        artist: "Orquesta Azul".into(),
+                        available: true,
+                        analysis_marked: id == 2 || id == 4,
+                        analysis_status: "Analyzed".into(),
+                        bpm: "124".into(),
+                        key: "8A".into(),
+                        prepare_duration: "04:15".into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+            .into(),
+        );
+        let columns = [
+            (0, "Title", 240.),
+            (3, "Artist", 180.),
+            (7, "BPM", 75.),
+            (8, "Key", 75.),
+            (5, "Duration", 100.),
+            (10, "Analysis", 150.),
+            (2, "Path", 1300.),
+        ];
+        ui.set_table_width(columns.iter().map(|c| c.2).sum());
+        ui.set_table_columns(
+            Rc::new(slint::VecModel::from(
+                columns
+                    .map(|(id, title, width)| TableColumn {
+                        id,
+                        title: title.into(),
+                        sort_label: title.into(),
+                        width,
+                        visible: true,
+                    })
+                    .to_vec(),
+            ))
+            .into(),
+        );
+        let weak = ui.as_weak();
+        ui.on_library_tab_selected(move |tab| weak.unwrap().set_library_tab(tab));
+        let hits = Rc::new(Cell::new(0));
+        let h = hits.clone();
+        ui.on_toggle_left(move || h.set(h.get() + 1));
+        ui.window().set_size(slint::LogicalSize::new(width, height));
+        ui.show().unwrap();
+        click(&ui, "Prepare library tab");
+        slint::platform::update_timers_and_animations();
+        let find = |label: &str| {
+            ElementHandle::find_by_accessible_label(&ui, label)
+                .next()
+                .unwrap_or_else(|| panic!("missing {label} at {width}"))
+        };
+        let search = find("Library search");
+        let clear = find("Clear library search");
+        assert_eq!(search.size().height, clear.size().height);
+        assert!((search.absolute_position().y - clear.absolute_position().y).abs() < 1.);
+        let list = find("Track list");
+        assert!(
+            list.size().height >= height * 0.4,
+            "{width}: {:?}",
+            list.size()
+        );
+        assert!(list.absolute_position().y + list.size().height <= height);
+        assert!(list.absolute_position().x + list.size().width <= width);
+        let mark = find("Mark Memorias 1 for batch analysis");
+        let x = mark.absolute_position().x;
+        assert!(
+            mark.absolute_position().y + mark.size().height
+                <= find("Library track 2").absolute_position().y + 0.5
+        );
+        click(&ui, "Scroll track columns right");
+        assert!(ui.get_table_scroll_x() < 0.);
+        assert!(
+            (x - find("Mark Memorias 1 for batch analysis")
+                .absolute_position()
+                .x)
+                .abs()
+                < 1.
+        );
+        click(&ui, "BPM & Cues");
+        find("Manual BPM");
+        assert!(
+            ElementHandle::find_by_accessible_label(&ui, "Re-analyze selected track")
+                .next()
+                .is_none()
+        );
+        click(&ui, "Analysis");
+        find("Re-analyze selected track");
+        // A long analysis must scroll independently of the track viewport.
+        ui.set_analysis_summary("Long analysis report\n".repeat(32).into());
+        slint::platform::update_timers_and_animations();
+        let tools = find("Prepare tools");
+        let before = find("Prepare analysis results").absolute_position().y;
+        let list_y = list.absolute_position().y;
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(
+                    tools.absolute_position().x + 20.,
+                    tools.absolute_position().y + 60.,
+                ),
+                delta_x: 0.,
+                delta_y: -64.,
+            });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(100);
+        assert!(find("Prepare analysis results").absolute_position().y < before);
+        assert_eq!(list.absolute_position().y, list_y);
+        assert_eq!(ui.get_library_scroll_y(), 0.);
+        ui.invoke_library_scroll_page(true);
+        assert!(ui.get_library_scroll_y() < 0.);
+        click(&ui, "Return to decks");
+        assert_eq!(ui.get_library_tab(), 0);
+        assert_eq!(ui.get_selected_track(), 1);
+        assert_eq!(ui.get_analysis_marked_count(), 2);
+        assert_eq!(ui.get_library_query(), "Memorias");
+        assert!(ui.get_left_playing());
+        assert_eq!(hits.get(), 0);
+    }
 }
