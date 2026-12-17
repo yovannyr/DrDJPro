@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/drdj-keylock", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
+members = [".", "crates/drdj-keylock", "crates/drdj-spectrum", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
 resolver = "2"
 
 [patch.crates-io]
@@ -34,6 +34,7 @@ drdj-itunes = { path = "crates/drdj-itunes" }
 url = "=2.5.8"
 drdj-remote = { path = "crates/drdj-remote" }
 drdj-keylock = { path = "crates/drdj-keylock" }
+drdj-spectrum = { path = "crates/drdj-spectrum" }
 drdj-proto = { path = "crates/drdj-proto" }
 drdj-usb = { path = "crates/drdj-usb" }
 drdj-dvs = { path = "crates/drdj-dvs", optional = true }
@@ -123,6 +124,11 @@ codegen-units = 16
 
 [profile.dev.package.drdjpro-ui-spike]
 opt-level = 1
+
+# RustFFT specializes the f32 kernels in the calling crate. Keep the window
+# transform fast in both dev and test builds without optimizing the UI tests.
+[profile.dev.package.drdj-spectrum]
+opt-level = 2
 
 [profile.dev.package.rodio]
 opt-level = 2

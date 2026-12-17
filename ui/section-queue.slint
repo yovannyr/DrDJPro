@@ -1,0 +1,102 @@
+import { MessageText } from "message-text.slint";
+import { ComboBox } from "std-widgets.slint";
+import { LibraryButton } from "controls.slint";
+import { DjTheme } from "theme.slint";
+
+export struct SectionQueueView {
+    choices: [string], rows: [string], active: string, boundary: string, next: string, status: string,
+}
+
+export global SectionQueue {
+    in property <SectionQueueView> left;
+    in property <SectionQueueView> right;
+    callback action(int, int, int);
+}
+
+component QueueText inherits Text {
+    horizontal-stretch: 1;
+    color: DjTheme.text-primary;
+    overflow: elide;
+    font-size: 11px;
+    vertical-alignment: center;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+export component SectionQueueControls inherits VerticalLayout {
+    in property <int> deck;
+    in property <bool> armed;
+    in property <string> jump-status;
+    private property <SectionQueueView> view: root.deck == 0 ? SectionQueue.left : SectionQueue.right;
+    callback back();
+    callback dismiss();
+    function move-row(index: int, step: int) {
+        SectionQueue.action(root.deck, step < 0 ? 30 : 31, index);
+        queue.current-index = min(index + step, root.view.rows.length - 1);
+    }
+    spacing: 4px; padding: 7px;
+    HorizontalLayout {
+        spacing: 4px;
+        LibraryButton { text: @tr("Back"); clicked => { root.back(); } }
+        QueueText { text: (root.deck == 0 ? @tr("Deck A") : @tr("Deck B")) + " · " + root.view.active; }
+        LibraryButton { text: @tr("Close"); clicked => { root.dismiss(); } }
+    }
+    HorizontalLayout {
+        spacing: 3px;
+        section := ComboBox {
+            model: root.view.choices; horizontal-stretch: 1; min-width: 90px;
+            accessible-label: @tr("Section target");
+        }
+        LibraryButton { text: @tr("Jump"); enabled: section.current-index >= 0;
+            clicked => { SectionQueue.action(root.deck, 0, section.current-index); } }
+        LibraryButton { text: @tr("Quantize"); enabled: section.current-index >= 0;
+            clicked => { SectionQueue.action(root.deck, 4, section.current-index); } }
+        LibraryButton { text: @tr("Loop"); enabled: section.current-index >= 0;
+            clicked => { SectionQueue.action(root.deck, 2, section.current-index); } }
+        LibraryButton { text: @tr("Queue"); enabled: section.current-index >= 0;
+            clicked => { SectionQueue.action(root.deck, 3, section.current-index); } }
+    }
+    HorizontalLayout {
+        spacing: 3px;
+        cmd := ComboBox {
+            model: [@tr("Hot cue"), @tr("Pause"), @tr("Play other deck"), @tr("Swap decks"),
+                @tr("Loop next section"), @tr("Loop at boundary"), @tr("Loop nearest phrase"),
+                @tr("Mute stem"), @tr("Unmute stem"), @tr("Solo stem"), @tr("End solo")];
+            accessible-label: @tr("Boundary action"); horizontal-stretch: 1; min-width: 100px;
+        }
+        arg := ComboBox {
+            model: cmd.current-index >= 7 ? [@tr("Vocals"), @tr("Drums"), @tr("Bass"), @tr("Other")]
+                : (cmd.current-index == 5 || cmd.current-index == 6) ? [@tr("2 beats"), @tr("4 beats"), @tr("8 beats")]
+                : ["1","2","3","4","5","6","7","8"];
+            min-width: 72px;
+            enabled: cmd.current-index == 0 || cmd.current-index >= 5;
+            accessible-label: @tr("Cue, beats or stem");
+        }
+        LibraryButton {
+            text: cmd.current-index == 6 ? @tr("Loop") : @tr("Arm");
+            clicked => { SectionQueue.action(root.deck, 10 + cmd.current-index, arg.current-index); }
+        }
+    }
+    QueueText { text: (root.view.rows.length > 0 ? @tr("Pending") + " · " : "") + root.view.boundary; }
+    QueueText { text: (root.view.rows.length > 0 ? "▶ " : "") + root.view.next; }
+    queue := ComboBox {
+        model: root.view.rows; enabled: root.view.rows.length > 0; accessible-label: @tr("Action queue");
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        LibraryButton { text: "↑"; accessible-label: @tr("Move up"); enabled: queue.current-index > 0;
+            clicked => { root.move-row(queue.current-index, -1); } }
+        LibraryButton { text: "↓"; accessible-label: @tr("Move down"); enabled: queue.current-index >= 0 && queue.current-index + 1 < root.view.rows.length;
+            clicked => { root.move-row(queue.current-index, 1); } }
+        LibraryButton { text: @tr("Remove"); enabled: queue.current-index >= 0;
+            clicked => { SectionQueue.action(root.deck, 32, queue.current-index); } }
+        LibraryButton { text: @tr("Cancel all"); enabled: root.view.rows.length > 0 || root.armed;
+            clicked => { SectionQueue.action(root.deck, 33, 0); } }
+        LibraryButton { text: @tr("Exit loop"); clicked => { SectionQueue.action(root.deck, 34, 0); } }
+    }
+    Text {
+        text: MessageText.display(root.view.rows.length == 0 && root.armed ? root.jump-status : root.view.status); color: DjTheme.text-secondary;
+        font-size: 11px; wrap: word-wrap; vertical-stretch: 1;
+        accessible-role: text; accessible-label: self.text;
+    }
+}

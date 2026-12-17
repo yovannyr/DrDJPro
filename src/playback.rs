@@ -11,6 +11,7 @@ mod preview_clip;
 mod quantized_start;
 mod sample_preview;
 mod scene_loop;
+pub(crate) mod section_actions;
 pub(crate) use scene_loop::SceneLoopControl;
 pub(crate) mod master_dynamics;
 pub(crate) mod master_meter;
@@ -547,6 +548,7 @@ pub struct DualDeckEngine {
     output_device_key: Option<crate::output_preferences::OutputDeviceKey>,
     output_device_label: String,
     output_failed: Arc<AtomicBool>,
+    output_errors: Arc<std::sync::atomic::AtomicU64>,
     retired: RefCell<Vec<RetiredTrack>>,
     // Shared producer timeline; completed-frame stamps are consumed by one-shot sync.
     render_clock: Arc<crate::render_bus::RenderClock>,
@@ -645,8 +647,11 @@ impl DualDeckEngine {
         // Format fallback stays on this device: a different device cannot inherit its route.
         let output_failed = Arc::new(AtomicBool::new(false));
         let failure = output_failed.clone();
+        let output_errors = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let reports = output_errors.clone();
         let stream = OutputStreamBuilder::from_device(device)?
             .with_error_callback(move |_| {
+                reports.fetch_add(1, Ordering::Relaxed);
                 failure.store(true, Ordering::Release);
             })
             .open_stream_or_fallback()?;
@@ -661,6 +666,7 @@ impl DualDeckEngine {
         )?;
         engine._stream = Some(stream);
         engine.output_failed = output_failed;
+        engine.output_errors = output_errors;
         engine.output_device_label = name
             .clone()
             .unwrap_or_else(|| "Unnamed output device".into());
@@ -813,6 +819,7 @@ impl DualDeckEngine {
             output_device_key: None,
             output_device_label: "Injected audio output".into(),
             output_failed: Arc::new(AtomicBool::new(false)),
+            output_errors: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             retired: RefCell::new(Vec::new()),
             render_clock,
             beat_start: Arc::default(),
@@ -1172,7 +1179,7 @@ impl DualDeckEngine {
             ),
             Arc::clone(&self.mix_controls[id.index()]),
         )
-        .with_stems(render.stems.clone());
+        .with_render(render.clone());
         self.deck_inputs[id.index()].replace(Some(DeckOutput {
             source,
             render: Arc::clone(&render),
@@ -1687,6 +1694,17 @@ impl DualDeckEngine {
         target: Duration,
         step: crate::beatgrid::QuantizeStep,
     ) -> Result<(), String> {
+        let (render, at, target_frame) = self.quantized_target(id, target, step)?;
+        render.schedule_trigger(at, target_frame);
+        Ok(())
+    }
+
+    fn quantized_target(
+        &self,
+        id: DeckId,
+        target: Duration,
+        step: crate::beatgrid::QuantizeStep,
+    ) -> Result<(Arc<RenderControl>, usize, usize), String> {
         if self.censoring(id) {
             return Err("Release Censor before scheduling a cue".into());
         }
@@ -1716,8 +1734,7 @@ impl DualDeckEngine {
         if at >= track.samples.frames() || target_frame >= track.samples.frames() {
             return Err("Scheduled cue or next grid step is outside the loaded track".into());
         }
-        render.schedule_trigger(at, target_frame);
-        Ok(())
+        Ok((Arc::clone(render), at, target_frame))
     }
     /// One-shot tempo matching from confirmed constant grids; no beat-phase alignment.
     pub(crate) fn beat_transport_playing(&self, id: DeckId) -> bool {
@@ -1989,6 +2006,10 @@ impl DualDeckEngine {
     }
     pub fn output_failed(&self) -> bool {
         self.output_failed.load(Ordering::Acquire)
+    }
+    /// Reports from the stream error callback. Silent glitches are not counted.
+    pub(crate) fn output_error_reports(&self) -> u64 {
+        self.output_errors.load(Ordering::Relaxed)
     }
     #[cfg(test)]
     pub(crate) fn inject_output_failure(&self) {
@@ -2779,6 +2800,11 @@ impl DualDeckEngine {
         self.publish_mixer_gains(false);
     }
     fn publish_mixer_gains(&self, smooth: bool) {
+        // The cut uses the incoming channel's endpoint, including strip
+        // level, mute and solo. No mixer work or gain writes on the audio thread.
+        for (i, control) in self.mix_controls.iter().enumerate() {
+            control.set_cut_gain(self.routed_gains_at(i as f32)[i]);
+        }
         for (control, gain) in self
             .mix_controls
             .iter()

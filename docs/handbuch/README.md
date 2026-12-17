@@ -26,6 +26,8 @@ Die Performance-Übungen zeigen die Windows-App vom 7. Dezember 2026. Die frühe
 12. [Einstellungen, Hilfe und Fehlerdiagnose](10-einstellungen-und-diagnose.md)
 13. [Dr. DJ Pro vorstellen](11-projektvorstellung.md)
 
+**Ergänzung für den Entwicklungsstand von TrackSense** · [Einen Übergang nach Abschnitten vorbereiten und spielen](04a-tracksense.md). Die Übung beschreibt die neue Bedienung auf dem Entwicklungsbranch. Die bisherigen PDF- und HTML-Ausgaben zeigen noch die frühere Fassung.
+
 ## Drei Wege durch das Buch
 
 - **Der erste Abend am Pult.** Beginne mit Installation und erstem Mix. Richte anschließend den Kopfhörer ein und spiele denselben Übergang mit einem vorbereiteten Cue.

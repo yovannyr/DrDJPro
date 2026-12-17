@@ -51,6 +51,12 @@ impl AudioController {
         let mut inserted = false;
         match mode {
             0 => {
+                if let Some(cues) = self.extra_automatic_cues(index, &path) {
+                    if let (false, Some(cue)) = (clear, &cues.slots()[slot]) {
+                        return engine.extra_pad_action(index, PadAction::Cue(cue.position()));
+                    }
+                    return Err("Switch to manual pads to edit a cue.".into());
+                }
                 let cues = self.library.borrow().hot_cues(&path);
                 let value = match (&cues.slots()[slot], clear) {
                     (Some(cue), false) => {

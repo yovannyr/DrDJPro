@@ -20,7 +20,7 @@ impl AudioController {
             .ok_or("Load a track on the source deck.")?;
         let source = e.source.identity;
         let mut project = e.project.clone();
-        project.mode = d.get_mode().clamp(0, 3) as u8;
+        project.mode = d.get_mode().clamp(0, 4) as u8;
         project.interval = d
             .get_interval()
             .clamp(0, if project.mode == 2 { 1 } else { 2 }) as u8;

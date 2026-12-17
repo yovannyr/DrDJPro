@@ -46,14 +46,16 @@ export component HoldButton inherits Rectangle {
         font-family: DjTheme.font-numeric; overflow: elide;
     }
     Text {
-        x: root.stripe != transparent ? 12px : 6px;
-        width: parent.width - (root.stripe != transparent ? 18px : 12px);
+        // Preserve the full translated transport labels in compact deck columns.
+        property <bool> dense: parent.width < 94px && root.stripe == transparent;
+        x: root.stripe != transparent ? 12px : (self.dense ? 3px : 6px);
+        width: parent.width - self.x - (self.dense ? 3px : 6px);
         y: root.caption != "" ? 4px : 0px;
         height: root.caption != "" ? 18px : parent.height;
         horizontal-alignment: root.stripe != transparent ? left : center;
         text: root.text;
         color: !root.enabled ? ModernTheme.muted : (root.engaged ? ModernTheme.background : (root.active ? root.accent.brighter(0.3) : ModernTheme.text));
-        font-size: 11px; font-weight: 600; letter-spacing: 0.3px;
+        font-size: self.dense ? 10px : 11px; font-weight: 600; letter-spacing: self.dense ? 0px : 0.3px;
         vertical-alignment: center; overflow: elide;
     }
     touch := TouchArea {

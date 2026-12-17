@@ -71,6 +71,20 @@ pub(crate) fn fingerprint(path: &Path, cancel: &Cancellation) -> Result<[u8; 32]
     clip_diagnosis::digest(path, cancel)
 }
 
+/// Use the same key estimator on the actual source loaded by a deck, without
+/// reopening a path that may since have been replaced.
+pub(crate) fn loaded_sections(
+    pcm: &[f32],
+    channels: u16,
+    rate: u32,
+    cancel: &Cancellation,
+) -> Result<Vec<KeySection>, String> {
+    let mut analyzer = spectrum::Spectrum::new(rate);
+    analyzer.push(channels, pcm, cancel)?;
+    let (observations, duration) = analyzer.finish()?;
+    sections::summarize(&observations, duration, cancel)
+}
+
 pub(crate) fn analyze(path: &Path, cancel: &Cancellation) -> Result<LocalKeyProfile, String> {
     cancel.check()?;
     let stamp = Stamp::at(path).ok();

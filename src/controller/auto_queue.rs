@@ -1,9 +1,16 @@
-//! Saved-playlist automation on the control thread. The engine's output clock
+//! Local queue automation on the control thread. The engine's output clock
 //! drives the fade. Decoder jobs and SQLite operations stay off the audio thread.
 pub(super) mod preferences;
+mod sources;
+mod transition;
 use super::*;
+use crate::playback::{
+    section_actions::{Action, Ticket},
+    SectionJumpStatus,
+};
 use crate::{library_store::smart_playlists::Vote, message_text::native, playback::DeckSnapshot};
 use drdjpro_ui_spike::{compare_catalog_pair, PairFeatures};
+use transition::Transition;
 
 #[cfg(test)]
 #[test]
@@ -33,19 +40,31 @@ fn p1_02_automix_guard_checks_bypass_and_hidden_solo() {
     }
 }
 
+#[derive(PartialEq)]
 pub(super) struct Item {
     pub id: i32,
     pub path: PathBuf,
     pub hint: f32,
 }
+#[derive(PartialEq)]
+pub(super) enum Origin {
+    Playlist((i64, i64)),
+    Recommendations,
+    Preparation(Vec<i32>),
+    Manual,
+}
+
+#[derive(PartialEq)]
 pub(super) struct Plan {
-    pub identity: (i64, i64),
+    pub generation: u64,
+    pub origin: Origin,
     pub entries: Vec<Item>,
 }
 enum Phase {
     Loading,
     Ready,
     Fading { first_frame: u64, frames: u64 },
+    LastTrack { stop: Duration, revision: u64 },
 }
 
 // Keep the incoming deck paused during preparation. Its intro and the full
@@ -70,23 +89,50 @@ impl TempoRamp {
 
 pub(super) struct Run {
     plan: Plan,
-    generation: u64,
     load: u64,
+    cancel_load: Option<crate::cancellation::Cancellation>,
     program: DeckId,
     index: usize,
     next: usize,
-    length: u32,
-    match_bpm: bool,
-    same_genre: bool,
+    options: crate::library_store::smart_playlists::MixPreferences,
+    program_entry: Duration,
+    transition: Option<Transition>,
+    cut: Option<Ticket>,
     ramp: Option<TempoRamp>,
     fader: f32,
     source_version: Option<u64>,
     next_version: Option<u64>,
+    source_token: Option<std::sync::Weak<crate::deck_render::RenderControl>>,
+    next_token: Option<std::sync::Weak<crate::deck_render::RenderControl>>,
     phase: Phase,
     trigger: bool,
     chosen: bool,
 }
+fn same_renderer(
+    engine: &DualDeckEngine,
+    deck: DeckId,
+    token: &Option<std::sync::Weak<crate::deck_render::RenderControl>>,
+) -> bool {
+    match (token.as_ref(), engine.renderer_token(deck)) {
+        (Some(a), Some(b)) => a.ptr_eq(&b),
+        (None, None) => true,
+        _ => false,
+    }
+}
 impl Run {
+    // The render thread can win the race with a manual command. In that case
+    // leave the fired ticket in place until its gains and transport are adopted.
+    fn cancel_cut(&mut self) -> bool {
+        if let Some(ticket) = &self.cut {
+            ticket.cancel();
+            if ticket.status() == SectionJumpStatus::Executed {
+                return false;
+            }
+            self.cut = None;
+        }
+        true
+    }
+
     fn target(&self) -> DeckId {
         if self.program == DeckId::A {
             DeckId::B
@@ -102,13 +148,11 @@ fn end(deck: DeckId) -> f32 {
         1.
     }
 }
-fn seconds_left(s: &DeckSnapshot) -> f64 {
-    s.duration.saturating_sub(s.position).as_secs_f64() / s.effective_speed.max(0.01)
-}
 fn matches_track(s: &DeckSnapshot, item: &Item) -> bool {
-    s.path
-        .as_deref()
-        .is_some_and(|p| crate::library::identity(p) == crate::library::identity(&item.path))
+    s.path.as_deref().is_some_and(|p| {
+        p == item.path.as_path()
+            || crate::library::identity(p) == crate::library::identity(&item.path)
+    })
 }
 fn deck_bpm(s: &DeckSnapshot) -> Option<f64> {
     s.grid
@@ -146,17 +190,30 @@ impl AudioController {
             let Some(ui) = c.ui.upgrade() else { return };
             let panel = ui.planning_dialog();
             let result = match op {
-                1 => c.arm_mix(&ui),
+                1 => c.arm_mix(&ui, false),
                 2 => c.trigger_mix(),
                 3 => {
                     c.release_mix("Manual control");
                     Ok(())
                 }
-                4 => c.change_next(index),
+                4 => c.change_next(index, true),
+                5 => c.preview_mix(&ui),
+                6 => c.arm_mix(&ui, true),
+                7 => c.edit_mix_points(&ui, false),
+                8 => c.edit_mix_points(&ui, true),
+                9 => c.change_next(index, false),
+                10 => {
+                    if !panel.get_auto_active() {
+                        c.auto_queue_preview.borrow_mut().take();
+                        panel.set_auto_order(Default::default());
+                        panel.set_auto_status(Default::default());
+                    }
+                    Ok(())
+                }
                 _ => Err("Unknown Automix action".into()),
             };
             if let Err(message) = result {
-                panel.set_auto_status(message.into());
+                panel.set_auto_status(native(&message).into());
             }
         });
     }
@@ -201,62 +258,71 @@ impl AudioController {
         }
         for deck in [DeckId::A, DeckId::B] {
             let s = engine.snapshot(deck);
-            if s.loop_active || s.nudge_direction != 0 || engine.censoring(deck) {
+            if s.loop_active
+                || s.nudge_direction != 0
+                || engine.censoring(deck)
+                || engine.platter_touched(deck)
+                || engine.mix_timecode_speed(deck).is_some()
+            {
                 return Err("Release loops, nudge and Censor before Automix".into());
             }
         }
         Ok(())
     }
-    fn arm_mix(&self, ui: &AppWindow) -> Result<(), String> {
+    fn arm_mix(&self, ui: &AppWindow, from_preview: bool) -> Result<(), String> {
         if self.auto_queue.borrow().is_some() || self.pending.borrow().is_some() {
             return Err("Another transition or load is in progress".into());
         }
         self.mix_guard(ui)?;
         let panel = ui.planning_dialog();
-        let plan = self.playlist_mix_plan()?;
+        let (plan, program, index) = self.resolve_queue(ui, from_preview)?;
+        if from_preview
+            && (self.auto_queue_preview.borrow().as_ref() != Some(&plan)
+                || panel.get_auto_index() != index as i32)
+        {
+            return Err("Queue changed. Preview it again.".into());
+        }
         let engine = self.engine.borrow();
-        let a = engine.snapshot(DeckId::A);
-        let b = engine.snapshot(DeckId::B);
-        let (program, playing) = match (a.playing, b.playing) {
-            (true, false) => (DeckId::A, a),
-            (false, true) => (DeckId::B, b),
-            _ => return Err("Play one playlist track and pause the other deck".into()),
-        };
-        let index = plan
-            .entries
-            .iter()
-            .position(|item| matches_track(&playing, item))
-            .ok_or("The playing track is not in this playlist")?;
-        if index + 1 >= plan.entries.len() {
-            return Err("No following track".into());
+        let options = preferences::selection(&panel);
+        if options.auto_play && (engine.snapshot(program).effective_speed - 1.).abs() > 1e-6 {
+            return Err("Reset the playing deck to original tempo before Auto Play.".into());
         }
         if (ui.get_crossfader() - end(program)).abs() > 0.001 {
             return Err(format!(
                 "Move the crossfader fully to {program:?} before starting"
             ));
         }
+        let manual = matches!(&plan.origin, Origin::Manual);
         let mut run = Run {
             plan,
-            generation: self.library_generation.get(),
             load: 0,
+            cancel_load: None,
             program,
             index,
             next: index + 1,
-            length: panel.get_auto_seconds().clamp(15, 60) as u32,
-            match_bpm: panel.get_auto_tempo(),
-            same_genre: panel.get_auto_same_genre(),
+            options,
+            program_entry: Duration::ZERO,
+            transition: None,
+            cut: None,
             ramp: None,
             fader: ui.get_crossfader(),
             source_version: engine.command_version(program),
             next_version: None,
+            source_token: engine.renderer_token(program),
+            next_token: None,
             phase: Phase::Loading,
             trigger: false,
-            chosen: false,
+            chosen: manual,
         };
         drop(engine);
         self.preload_mix(&mut run)?;
+        self.show_queue(ui, &run.plan, run.index);
+        self.auto_queue_preview.borrow_mut().take();
         *self.auto_queue.borrow_mut() = Some(run);
         panel.set_auto_active(true);
+        if !from_preview {
+            panel.set_auto_source(0);
+        }
         Ok(())
     }
     fn describe_mix_pair(&self, run: &Run, loaded: bool) -> Result<String, String> {
@@ -276,13 +342,16 @@ impl AudioController {
             &features(b, incoming.as_ref()),
         );
         let mut warnings = Vec::new();
+        if run.options.auto_play {
+            return Ok(b.display_title().to_string());
+        }
         if score.exceeds_tempo_limit {
             if !run.chosen {
                 return Err(native("Tempo difference exceeds 10 BPM."));
             }
             warnings.push(native("Tempo difference exceeds 10 BPM."));
         }
-        if run.same_genre && score.genre != Some(1.) {
+        if run.options.same_genre && score.genre != Some(1.) {
             if !run.chosen {
                 return Err(native("Automix requires matching genre tags."));
             }
@@ -325,12 +394,18 @@ impl AudioController {
         }
         run.phase = Phase::Loading;
         run.ramp = None;
+        run.transition = None;
         run.load = self.load_generation.get();
-        run.next_version = None;
+        run.cancel_load = self.pending_cancel.borrow().clone();
+        run.next_version = self.engine.borrow().command_version(target);
+        run.next_token = self.engine.borrow().renderer_token(target);
         run.trigger = false;
         if let Some(ui) = self.ui.upgrade() {
             let panel = ui.planning_dialog();
             panel.set_auto_ready(false);
+            panel.set_auto_pair(Default::default());
+            panel.set_auto_index(run.index as i32);
+            panel.set_auto_next_index(run.next as i32);
             panel.set_auto_status(format!("{target:?} · {description} · …").into());
         }
         Ok(())
@@ -358,7 +433,9 @@ impl AudioController {
             }
         };
         run.phase = Phase::Ready;
+        run.cancel_load = None;
         run.next_version = self.engine.borrow().command_version(id);
+        run.next_token = self.engine.borrow().renderer_token(id);
         if let Some(ui) = self.ui.upgrade() {
             ui.planning_dialog().set_auto_ready(true);
             ui.planning_dialog()
@@ -374,12 +451,14 @@ impl AudioController {
         run.trigger = true;
         Ok(())
     }
-    fn change_next(&self, index: i32) -> Result<(), String> {
-        let identity = self.open_mix_identity()?;
+    fn change_next(&self, index: i32, playlist_row: bool) -> Result<(), String> {
         let mut state = self.auto_queue.borrow_mut();
         let run = state.as_mut().ok_or("Start Automix first")?;
+        let ui = self.ui.upgrade().ok_or("Window closed")?;
+        self.mix_guard(&ui)?;
+        self.validate_mix_owner(run, &ui, &self.engine.borrow())?;
         let index = index as usize;
-        if run.plan.identity != identity
+        if (playlist_row && run.plan.origin != Origin::Playlist(self.open_mix_identity()?))
             || !matches!(run.phase, Phase::Ready)
             || index <= run.index
             || index >= run.plan.entries.len()
@@ -389,10 +468,13 @@ impl AudioController {
         if index == run.next {
             return Ok(());
         }
+        if !run.cancel_cut() {
+            return Err("Wait for the next deck".into());
+        }
         let before = run.next;
         let was_chosen = run.chosen;
         run.next = index;
-        run.chosen = index != run.index + 1;
+        run.chosen = true;
         if let Err(e) = self.preload_mix(run) {
             run.next = before;
             run.chosen = was_chosen;
@@ -400,73 +482,86 @@ impl AudioController {
         }
         Ok(())
     }
+    // A user fader gesture must revoke ownership even if it returns to the
+    // previous value before the next timer tick.
+    pub(super) fn manual_mix_change(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let changed = self.auto_queue.try_borrow().is_ok_and(|state| {
+            state
+                .as_ref()
+                .is_some_and(|run| (ui.get_crossfader() - run.fader).abs() > 0.0001)
+        });
+        if changed {
+            self.release_mix("Manual control");
+        }
+    }
     pub(super) fn release_mix(&self, message: &str) {
-        let Some(run) = self.auto_queue.borrow_mut().take() else {
+        let Some(mut run) = self.auto_queue.borrow_mut().take() else {
             return;
         };
-        if matches!(run.phase, Phase::Loading)
-            && self.load_generation.get() == run.load
-            && self
-                .pending
-                .borrow()
-                .as_ref()
-                .is_some_and(|(id, _)| *id == run.target())
-        {
-            if let Some(cancel) = self.pending_cancel.borrow().as_ref() {
-                cancel.request();
-            }
+        if !run.cancel_cut() {
+            self.adopt_cut(&mut run);
+        }
+        // Hold the loader's own token. A subsequent manual request can
+        // advance load_generation even while this worker is still decoding.
+        if let Some(cancel) = run.cancel_load {
+            cancel.request();
         }
         if let Some(ui) = self.ui.upgrade() {
             let panel = ui.planning_dialog();
             panel.set_auto_ready(false);
             panel.set_auto_active(false);
-            panel.set_auto_status(message.into());
-            ui.set_status(message.into());
+            panel.set_auto_order(Default::default());
+            panel.set_auto_pair(Default::default());
+            panel.set_auto_status(native(message).into());
+            ui.set_status(native(message).into());
         }
     }
+    // Publish the ordinary endpoint before clearing the audio-side override.
+    // A fader gesture after the cut has priority over the automatic endpoint.
+    fn adopt_cut(&self, run: &mut Run) {
+        let Some(ticket) = run.cut.take() else { return };
+        let engine = self.engine.borrow();
+        if let Some(ui) = self.ui.upgrade() {
+            if (ui.get_crossfader() - run.fader).abs() <= 0.0001 {
+                run.fader = end(run.target());
+                ui.set_crossfader(run.fader);
+            }
+            engine.set_levels(MixerLevels {
+                crossfader: ui.get_crossfader(),
+                channel_a: ui.get_channel_a(),
+                channel_b: ui.get_channel_b(),
+            });
+        }
+        engine.accept_boundary(run.program, &ticket);
+    }
+
     pub(super) fn poll_auto_queue(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let result = {
             let mut state = self.auto_queue.borrow_mut();
             let Some(run) = state.as_mut() else { return };
             self.advance_mix(run, &ui)
+                .map(|finished| (finished, matches!(run.phase, Phase::LastTrack { .. })))
         };
         match result {
-            Ok(true) => self.release_mix("Final track playing"),
+            Ok((true, true)) => self.release_mix("Queue finished"),
+            Ok((true, false)) => self.release_mix("Final track playing"),
             Err(e) => self.release_mix(&e),
-            Ok(false) => {}
+            Ok((false, _)) => {}
         }
     }
     fn prepare_mix_tempo(
         &self,
         run: &mut Run,
-        source: &DeckSnapshot,
         incoming: &DeckSnapshot,
         lead: f64,
+        factor: f64,
     ) -> Result<(), String> {
         let target = run.target();
         let engine = self.engine.borrow();
         let clock = engine.rendered_frames();
         if run.ramp.is_none() {
-            let factor = if source.grid.is_some() && incoming.grid.is_some() {
-                self.tempo_match_target(target)?
-            } else {
-                // Only tempo, never phase, can be inferred from a plain BPM estimate.
-                if [source, incoming]
-                    .iter()
-                    .any(|s| s.grid.is_some_and(|grid| !grid.is_constant_tempo()))
-                {
-                    return Err("Tempo matching currently requires constant-tempo grids".into());
-                }
-                let (from, to) = deck_bpm(source).zip(deck_bpm(incoming)).ok_or_else(|| {
-                    native("No reliable tempo. Disable Auto BPM or analyze both tracks.")
-                })?;
-                let factor = from * source.effective_speed / to;
-                if !self.pitch_ranges.get()[Self::grid_index(target)].contains(factor) {
-                    return Err("Widen the target pitch range before matching tempo".into());
-                }
-                factor
-            };
             let prepared = engine.keylock_factor(target);
             let locked = self.keylock_requested(target) || prepared.is_some();
             if locked && prepared.is_none_or(|value| (value - factor).abs() > 1e-10) {
@@ -496,55 +591,150 @@ impl AudioController {
         Ok(())
     }
 
-    fn advance_mix(&self, run: &mut Run, ui: &AppWindow) -> Result<bool, String> {
-        self.mix_guard(ui)?;
-        let engine = self.engine.borrow();
+    fn validate_mix_owner(
+        &self,
+        run: &Run,
+        ui: &AppWindow,
+        engine: &DualDeckEngine,
+    ) -> Result<(), String> {
         let target = run.target();
-        let source = engine.snapshot(run.program);
-        let incoming = engine.snapshot(target);
-        if self.library_generation.get() != run.generation
+        if self.library_generation.get() != run.plan.generation
             || run.load != self.load_generation.get()
             || engine.command_version(run.program) != run.source_version
+            || !same_renderer(engine, run.program, &run.source_token)
             || (ui.get_crossfader() - run.fader).abs() > 0.0001
-            || !matches_track(&source, &run.plan.entries[run.index])
+            || !self.current_mix_order(run)
         {
             return Err("Manual control · playlist automation released".into());
         }
+        if engine.command_version(target) != run.next_version
+            || !same_renderer(engine, target, &run.next_token)
+        {
+            return Err("Next deck changed. Manual control.".into());
+        }
+        Ok(())
+    }
+
+    fn advance_mix(&self, run: &mut Run, ui: &AppWindow) -> Result<bool, String> {
+        self.mix_guard(ui)?;
+        let engine = self.engine.borrow();
+        self.validate_mix_owner(run, ui, &engine)?;
+        let target = run.target();
+        let source = engine.snapshot(run.program);
+        let incoming = engine.snapshot(target);
+        if !matches_track(&source, &run.plan.entries[run.index]) {
+            return Err("Manual control · playlist automation released".into());
+        }
+        if let Phase::LastTrack { mut stop, revision } = run.phase {
+            if incoming.playing || (!source.playing && source.position < source.duration) {
+                return Err("Transport changed. Manual control.".into());
+            }
+            let current = self.track_section_revision(run.program);
+            if revision != current {
+                stop = self.final_stop(run, &source);
+                run.phase = Phase::LastTrack {
+                    stop,
+                    revision: current,
+                };
+            }
+            if source.position >= stop {
+                if source.playing {
+                    engine.pause(run.program);
+                }
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         if matches!(run.phase, Phase::Loading) {
-            if self.pending.borrow().is_none() || !source.playing {
+            if self.pending.borrow().is_none() || !source.playing || incoming.playing {
                 return Err("Automix preload interrupted".into());
             }
             return Ok(false);
         }
-        if engine.command_version(target) != run.next_version
-            || !matches_track(&incoming, &run.plan.entries[run.next])
-        {
+        if !matches_track(&incoming, &run.plan.entries[run.next]) {
             return Err("Next deck changed. Manual control.".into());
         }
+        if let Some(ticket) = &run.cut {
+            let replan = run
+                .transition
+                .is_some_and(|p| p.revisions != self.mix_revisions(run));
+            if run.trigger || replan {
+                ticket.cancel();
+            } else if let Ticket::Transport(t) = ticket {
+                t.fire_cut_at(engine.rendered_frames());
+            }
+            match ticket.status() {
+                SectionJumpStatus::Pending => return Ok(false),
+                SectionJumpStatus::Cancelled if replan || run.trigger => run.cut = None,
+                SectionJumpStatus::Cancelled => {
+                    return Err("Transport changed. Manual control.".into())
+                }
+                SectionJumpStatus::Executed => {
+                    self.adopt_cut(run);
+                    run.phase = Phase::Fading {
+                        first_frame: engine.rendered_frames(),
+                        frames: 0,
+                    };
+                    self.record_history(target);
+                    ui.planning_dialog().set_auto_ready(false);
+                }
+            }
+        }
         if matches!(run.phase, Phase::Ready) {
-            if !source.playing || incoming.playing {
+            if (!source.playing && source.position < source.duration) || incoming.playing {
                 return Err("Transport changed. Manual control.".into());
             }
-            let left = seconds_left(&source);
-            let lead = left - f64::from(run.length);
-            let preparation = if run.match_bpm { 1.5 } else { 0. };
+            let plan = match run.transition {
+                Some(plan) if plan.revisions == self.mix_revisions(run) => plan,
+                Some(plan) if plan.manual => {
+                    return Err("Structure changed. Manual control.".into())
+                }
+                _ => {
+                    let plan = self.plan_transition(run, ui, &source, &incoming, None)?;
+                    run.transition = Some(plan);
+                    plan
+                }
+            };
+            let speed = source.effective_speed.max(0.01);
+            let lead = plan.exit.saturating_sub(source.position).as_secs_f64() / speed;
+            if !run.trigger && plan.seconds == 0. && lead > 0. {
+                // Reuse the section clock. A newly started renderer may not
+                // have published a coherent stamp yet. Retry on the next poll.
+                // Planning may just have sought past leading silence.
+                let prepared = engine.snapshot(target);
+                if prepared.position.abs_diff(plan.entry) > Duration::from_millis(2) {
+                    return Err("Check both mix points.".into());
+                }
+                if let Ok((ticket, _)) =
+                    engine.schedule_boundary(run.program, plan.exit, Action::AutoCut, 0, None)
+                {
+                    run.cut = Some(ticket);
+                }
+                return Ok(false);
+            }
+            let preparation = if plan.factor.is_some() { 1.5 } else { 0. };
             if !run.trigger && lead > preparation {
                 return Ok(false);
             }
-            if left < 1. {
-                return Err("Too little time left to crossfade".into());
-            }
-            if run.match_bpm {
-                self.prepare_mix_tempo(run, &source, &incoming, lead)?;
+            if let Some(factor) = plan.factor {
+                self.prepare_mix_tempo(run, &incoming, lead, factor)?;
             }
             if !run.trigger && lead > 0. {
                 return Ok(false);
             }
-            // Metadata or the active tempo segment may have changed since preload.
+            // Metadata and target position may have changed since preload.
             self.describe_mix_pair(run, true)?;
-            let available = seconds_left(&engine.snapshot(target));
-            let seconds = f64::from(run.length).min(left);
-            if available <= seconds + 0.5 {
+            let prepared = engine.snapshot(target);
+            let available = plan
+                .next_end
+                .saturating_sub(prepared.position)
+                .as_secs_f64()
+                / prepared.effective_speed.max(0.01);
+            let left = plan.end.saturating_sub(source.position).as_secs_f64() / speed;
+            let seconds = plan.seconds.min(left);
+            if available <= seconds
+                || prepared.position.abs_diff(plan.entry) > Duration::from_millis(2)
+            {
                 return Err("Next track is too short for this fade".into());
             }
             engine.play(target);
@@ -552,16 +742,25 @@ impl AudioController {
                 return Err("Next deck did not start".into());
             }
             run.next_version = engine.command_version(target);
+            run.next_token = engine.renderer_token(target);
             run.phase = Phase::Fading {
                 first_frame: engine.rendered_frames(),
-                frames: (seconds * f64::from(engine.output_rate())).round().max(1.) as u64,
+                frames: (seconds * f64::from(engine.output_rate())).round() as u64,
             };
-            drop(engine);
             self.record_history(target);
             ui.planning_dialog().set_auto_ready(false);
-            ui.planning_dialog()
-                .set_auto_status(format!("{:?} → {target:?} · {seconds:.1} s", run.program).into());
-            return Ok(false);
+            ui.planning_dialog().set_auto_status(
+                format!(
+                    "{:?} {:.3} s → {target:?} {:.3} s · {seconds:.2} s",
+                    run.program,
+                    source.position.as_secs_f64(),
+                    prepared.position.as_secs_f64()
+                )
+                .into(),
+            );
+            if seconds > 0. {
+                return Ok(false);
+            }
         }
         let Phase::Fading {
             first_frame,
@@ -570,11 +769,13 @@ impl AudioController {
         else {
             return Ok(false);
         };
-        if !incoming.playing || (!source.playing && source.position < source.duration) {
+        if !engine.snapshot(target).playing
+            || (frames != 0 && !source.playing && source.position < source.duration)
+        {
             return Err("Transport changed. Manual control.".into());
         }
         let elapsed = engine.rendered_frames().saturating_sub(first_frame);
-        let amount = if !source.playing {
+        let amount = if frames == 0 || !source.playing {
             1.
         } else {
             (elapsed as f64 / frames as f64).min(1.) as f32
@@ -591,6 +792,9 @@ impl AudioController {
         }
         engine.pause(run.program);
         run.source_version = engine.command_version(target);
+        run.source_token = engine.renderer_token(target);
+        run.next_version = engine.command_version(run.program);
+        run.next_token = engine.renderer_token(run.program);
         drop(engine);
         if run.chosen {
             let from = &run.plan.entries[run.index];
@@ -609,10 +813,28 @@ impl AudioController {
             }
         }
         run.program = target;
+        run.program_entry = run.transition.take().ok_or("Check both mix points.")?.entry;
         run.index = run.next;
         run.next += 1;
         run.chosen = false;
         if run.next == run.plan.entries.len() {
+            let source = self.engine.borrow().snapshot(run.program);
+            let stop = self.final_stop(run, &source);
+            if stop < source.duration
+                || (run.options.auto_play
+                    && (run.options.skip_trim || run.options.limit_seconds > 0))
+            {
+                run.phase = Phase::LastTrack {
+                    stop,
+                    revision: self.track_section_revision(run.program),
+                };
+                let panel = ui.planning_dialog();
+                panel.set_auto_index(run.index as i32);
+                panel.set_auto_next_index(-1);
+                panel.set_auto_pair(Default::default());
+                panel.set_auto_status(native("Final track playing").into());
+                return Ok(false);
+            }
             return Ok(true);
         }
         self.preload_mix(run)?;

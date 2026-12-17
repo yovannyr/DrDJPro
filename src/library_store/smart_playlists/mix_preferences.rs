@@ -9,6 +9,14 @@ pub(crate) struct MixPreferences {
     pub tempo: bool,
     pub same_genre: bool,
     pub flow: i32,
+    #[serde(default)]
+    pub auto_play: bool,
+    #[serde(default)]
+    pub skip_trim: bool,
+    #[serde(default)]
+    pub play_seconds: i32,
+    #[serde(default)]
+    pub limit_seconds: i32,
 }
 
 impl Default for MixPreferences {
@@ -18,13 +26,21 @@ impl Default for MixPreferences {
             tempo: false,
             same_genre: false,
             flow: 2,
+            auto_play: false,
+            skip_trim: false,
+            play_seconds: 0,
+            limit_seconds: 0,
         }
     }
 }
 
 impl MixPreferences {
     fn validate(self) -> StoreResult<Self> {
-        if !(15..=60).contains(&self.seconds) || !(0..=3).contains(&self.flow) {
+        if !(15..=60).contains(&self.seconds)
+            || !(0..=3).contains(&self.flow)
+            || !(0..=10).contains(&self.play_seconds)
+            || !(0..=3600).contains(&self.limit_seconds)
+        {
             return Err("Invalid Automix settings".into());
         }
         Ok(self)

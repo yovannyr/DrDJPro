@@ -710,6 +710,22 @@ impl SearchProjection {
             .collect()
     }
 
+    /// Full ordered selection for background processing, including off-screen pages.
+    pub(crate) fn cue_sources(
+        &self,
+        spec: &SearchSpec,
+    ) -> impl ExactSizeIterator<Item = (i32, &Path)> {
+        self.sorted_records(spec).into_iter().map(|record| {
+            let text = &record.search;
+            (
+                record.id,
+                text.native_path
+                    .as_deref()
+                    .unwrap_or_else(|| Path::new(&text.path)),
+            )
+        })
+    }
+
     pub(crate) fn playlist_entries(
         &self,
         spec: &SearchSpec,

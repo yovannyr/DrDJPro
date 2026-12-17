@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc::{self, Receiver, Sender, TrySendError},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,14 +60,38 @@ impl Worker {
     pub(crate) fn phrase_guide(
         &self,
         action: Action,
-    ) -> Result<Receiver<Result<GuideData, String>>, String> {
+    ) -> Result<Receiver<Result<GuideData, String>>, TrySendError<()>> {
         let (reply, rx) = mpsc::channel();
         self.tx
             .try_send(Command::PhraseGuide(Request(action, reply)))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| match e {
+                TrySendError::Full(_) => TrySendError::Full(()),
+                TrySendError::Disconnected(_) => TrySendError::Disconnected(()),
+            })?;
         Ok(rx)
     }
 }
+
+/// Let controller tests hold the shared queue full and deliver replies on demand.
+#[cfg(test)]
+pub(crate) fn test_worker() -> (Worker, impl Fn(Result<GuideData, String>) -> bool) {
+    let (tx, queue) = mpsc::sync_channel(1);
+    let worker = Worker {
+        requested_path: Default::default(),
+        tx,
+        events: mpsc::channel().1,
+        join: std::thread::spawn(|| Ok(())),
+    };
+    (worker, move |result| match queue.try_recv() {
+        Ok(Command::PhraseGuide(Request(Action::Load, reply))) => {
+            assert!(reply.send(result).is_ok());
+            true
+        }
+        Err(mpsc::TryRecvError::Empty) => false,
+        _ => panic!("expected a phrase settings load"),
+    })
+}
+
 pub(super) fn load(db: &Connection) -> Result<GuideData, String> {
     let raw:Option<String>=db.query_row("SELECT CASE WHEN length(CAST(value AS BLOB))<=16384 THEN value ELSE '' END FROM library_meta WHERE key='phrase_guide_v1'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
     let data: GuideData = raw

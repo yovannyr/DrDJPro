@@ -7,6 +7,20 @@ import { PlatterCues } from "controls.slint";
 import { HoldButton, ValueRail } from "modern-controls.slint";
 import { ModernOverviewStrip, ModernDetailWaveform } from "modern-waveform.slint";
 
+// Keep source/current details available without sizing the deck from a sentence.
+export component TempoReadout inherits Text {
+    in property <string> label;
+    in property <string> bpm;
+    in property <string> caption;
+    text: root.bpm == "" ? "—" : root.bpm;
+    min-width: 0px; overflow: elide;
+    font-weight: 700; font-size: 22px; font-family: DjTheme.font-numeric;
+    horizontal-alignment: center; vertical-alignment: center;
+    accessible-role: text;
+    accessible-label: @tr("Deck ") + root.label + " " + @tr("BPM");
+    accessible-description: MessageText.display(root.caption);
+}
+
 export component ModernTrackHeader inherits Rectangle {
     in property <int> deck-index;
     in property <SectionJumpView> section-jump;
@@ -33,12 +47,14 @@ export component ModernTrackHeader inherits Rectangle {
     // Performance shows tempo and pitch in the header, in the deck colour.
     in property <bool> show-bpm: false;
     in property <string> bpm: "";
+    in property <string> bpm-caption;
+    in property <string> compact-time;
     in property <float> pitch-percent: 0;
     background: ModernTheme.surface;
     height: 104px;
     Rectangle { x: 0; width: 3px; height: parent.height; background: root.accent; }
     HorizontalLayout {
-        padding: 10px; padding-left: 14px; spacing: 12px;
+        padding: 8px; spacing: 6px;
         Rectangle {
             width: 64px; height: 64px; border-radius: 4px; clip: true; background: #202831; border-width: 1px; border-color: root.accent;
             Rectangle {
@@ -52,17 +68,23 @@ export component ModernTrackHeader inherits Rectangle {
             HorizontalLayout {
                 Text { text: root.label; color: root.accent; width: 22px; font-size: 12px; font-weight: 700; }
                 Text { text: root.title == "" ? @tr("No track loaded") : root.title; color: ModernTheme.text; font-size: 16px; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                if root.show-bpm : Text {
-                    text: root.bpm == "" ? "—" : root.bpm;
-                    color: root.accent; font-size: 22px; font-weight: 600; font-family: DjTheme.font-numeric;
-                    horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+                if root.show-bpm : TempoReadout {
+                    width: 82px; label: root.label; bpm: root.bpm; caption: root.bpm-caption;
+                    color: root.accent; horizontal-alignment: right;
                 }
                 if root.show-bpm : Text {
                     width: 52px; text: root.loaded ? (root.pitch-percent > 0 ? "+" : "") + round(root.pitch-percent * 10) / 10 + " %" : "";
                     color: ModernTheme.muted; font-size: 11px; font-family: DjTheme.font-numeric;
                     horizontal-alignment: right; vertical-alignment: center;
                 }
-                if !root.show-bpm : Text { width: 150px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                // Leave the second row to the jump controls, even when armed.
+                Text {
+                    width: root.show-bpm ? 72px : 150px;
+                    text: root.show-bpm ? root.compact-time : (root.time-text == "" ? "—" : MessageText.display(root.time-text));
+                    accessible-description: MessageText.display(root.time-text);
+                    color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric;
+                    horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+                }
             }
             HorizontalLayout {
                 Text { text: root.artist == "" ? "—" : root.artist; color: ModernTheme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
@@ -73,7 +95,6 @@ export component ModernTrackHeader inherits Rectangle {
                     cancel-jump => { root.cancel-section(); }
                 }
                 Text { width: 60px; text: root.musical-key == "" ? @tr("KEY —") : @tr("KEY ") + root.musical-key; color: root.accent; font-size: 10px; horizontal-alignment: right; }
-                if root.show-bpm : Text { width: 104px; text: MessageText.display(root.time-text) == "" ? "—" : MessageText.display(root.time-text); color: ModernTheme.muted; font-size: 10px; font-family: DjTheme.font-numeric; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
             ModernOverviewStrip {
                 deck-index: root.deck-index;
@@ -259,7 +280,7 @@ export component PerformanceDeck inherits Rectangle {
     border-radius: 6px;
     VerticalLayout {
     if !root.show-platter : HorizontalLayout {
-        padding: 10px; spacing: 12px;
+        padding: 6px; spacing: 6px;
         if root.mirrored : PitchColumn {
             bpm: root.bpm; pitch-percent: root.pitch-percent; pitch-min: root.pitch-min; pitch-max: root.pitch-max;
             loaded: root.loaded; enabled: root.controllable && root.loaded; accent: root.accent;
@@ -270,8 +291,9 @@ export component PerformanceDeck inherits Rectangle {
             spacing: 8px; horizontal-stretch: 1;
             // Rows keep their labels readable down to the 850 px window minimum.
             HorizontalLayout {
-                spacing: 6px; height: 32px;
+                spacing: 4px; height: 32px;
                 HoldButton {
+                    min-width: 78px;
                     text: @tr("SYNC"); active: root.sync-active; accent: root.accent; horizontal-stretch: 1;
                     enabled: root.controllable && root.loaded;
                     started => { root.action(root.deck-index, DeckAction.sync); }
@@ -284,6 +306,7 @@ export component PerformanceDeck inherits Rectangle {
                     canceled => { }
                 }
                 HoldButton {
+                    min-width: 68px;
                     text: @tr("QUANTIZE"); active: root.quantize-active; accent: root.accent; horizontal-stretch: 1;
                     enabled: root.controllable;
                     started => { root.action(root.deck-index, DeckAction.quantize); }
@@ -308,8 +331,9 @@ export component PerformanceDeck inherits Rectangle {
                 }
             }
             HorizontalLayout {
-                spacing: 6px; height: 32px;
+                spacing: 4px; height: 32px;
                 HoldButton {
+                    min-width: 38px;
                     text: @tr("LOOP"); active: root.loop-active; accent: root.accent; horizontal-stretch: 1.4;
                     enabled: root.controllable && root.loaded;
                     started => { root.action(root.deck-index, DeckAction.loop-toggle); }
@@ -334,6 +358,7 @@ export component PerformanceDeck inherits Rectangle {
                     canceled => { }
                 }
                 HoldButton {
+                    min-width: 68px;
                     text: @tr("EDIT"); accent: root.accent; horizontal-stretch: 1.4;
                     enabled: root.controllable && root.loaded;
                     started => { root.action(root.deck-index, DeckAction.edit); }
@@ -351,6 +376,7 @@ export component PerformanceDeck inherits Rectangle {
                     canceled => { root.hold-canceled(root.deck-index, HoldAction.cue, -1); }
                 }
                 HoldButton {
+                    min-width: 80px;
                     text: root.playing ? @tr("PAUSE") : @tr("PLAY"); horizontal-stretch: 1.4; height: 42px;
                     active: root.playing; accent: DjTheme.play-green;
                     enabled: root.transport-enabled && root.loaded;
@@ -427,6 +453,7 @@ export component PerformanceDeck inherits Rectangle {
                 canceled => { root.hold-canceled(root.deck-index, HoldAction.cue, -1); }
             }
             HoldButton {
+                min-width: 80px;
                 text: root.playing ? @tr("PAUSE") : @tr("PLAY"); horizontal-stretch: 1;
                 active: root.playing; accent: root.accent;
                 enabled: root.transport-enabled && root.loaded;
@@ -473,6 +500,7 @@ export component PerformanceDeck inherits Rectangle {
         HorizontalLayout {
             spacing: 4px;
             HoldButton {
+                min-width: 38px;
                 text: @tr("LOOP"); active: root.loop-active; accent: root.accent;
                 enabled: root.controllable && root.loaded;
                 started => { root.action(root.deck-index, DeckAction.loop-toggle); }
@@ -497,6 +525,7 @@ export component PerformanceDeck inherits Rectangle {
                 canceled => { }
             }
             HoldButton {
+                min-width: 68px;
                 text: @tr("EDIT"); accent: root.accent;
                 enabled: root.controllable && root.loaded;
                 started => { root.action(root.deck-index, DeckAction.edit); }

@@ -4,17 +4,23 @@ import { LibraryButton } from "controls.slint";
 import { DjTheme } from "theme.slint";
 import { PhraseGuide } from "phrase-guide.slint";
 import { WaveformLab } from "waveform-lab.slint";
+import { SectionQueue, SectionQueueControls } from "section-queue.slint";
 
 export struct SectionJumpView {
+    deck-index: int,
     supported: bool, targets: [string], target: int, mark: float, status: string, can-arm: bool,
 }
 
 export component SectionJumpControl inherits HorizontalLayout {
+    private property <bool> pending: (root.jump.deck-index == 0 ? SectionQueue.left.rows.length : SectionQueue.right.rows.length) > 0;
     in property <SectionJumpView> jump;
     in property <string> deck-label;
     callback select-target(int);
     callback arm();
     callback cancel-jump();
+    function open-menu(show-actions: bool) {
+        if (show-actions) { actions.show(); } else { menu.show(); }
+    }
     spacing: 3px; horizontal-stretch: 0;
     if root.jump.status != "" : Text {
         width: 94px; text: MessageText.display(root.jump.status); color: DjTheme.text-secondary;
@@ -22,16 +28,30 @@ export component SectionJumpControl inherits HorizontalLayout {
         accessible-role: text; accessible-label: root.deck-label + @tr(" bar jump status"); accessible-description: self.text;
     }
     LibraryButton {
-        height: 20px; text: @tr("Bar jump"); active: root.jump.mark >= 0;
+        height: 20px; text: @tr("Bar jump"); active: root.jump.mark >= 0 || root.pending;
         accessible-label: root.deck-label + @tr(" choose next-bar jump target");
-        clicked => { menu.show(); }
+        clicked => { root.open-menu(root.pending); }
     }
-    if root.jump.mark >= 0 : LibraryButton {
+    if root.jump.mark >= 0 || root.pending : LibraryButton {
         height: 20px; text: @tr("Cancel"); accessible-label: root.deck-label + @tr(" cancel armed section jump");
         clicked => { root.cancel-jump(); }
     }
+    actions := PopupWindow {
+        x: root.width - self.width; y: root.height; width: 428px; height: 318px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: DjTheme.panel-dark; border-color: DjTheme.text-secondary; border-width: 1px;
+            SectionQueueControls {
+                deck: root.jump.deck-index;
+                armed: root.jump.mark >= 0;
+                jump-status: root.jump.status;
+                back => { actions.close(); root.open-menu(false); }
+                dismiss => { actions.close(); }
+            }
+        }
+    }
     menu := PopupWindow {
-        x: root.width - self.width; y: root.height; width: 310px; height: 155px;
+        x: root.width - self.width; y: root.height; width: 384px; height: 180px;
         close-policy: close-on-click-outside;
         Rectangle {
             background: DjTheme.panel-dark; border-color: DjTheme.text-secondary; border-width: 1px;
@@ -60,6 +80,7 @@ export component SectionJumpControl inherits HorizontalLayout {
                     LibraryButton { text:@tr("Phrase guide");clicked=>{menu.close();PhraseGuide.open-guide();} }
                 }
                 LibraryButton { text: @tr("Waveform analysis"); clicked => { menu.close(); WaveformLab.open-lab(); } }
+                LibraryButton { text: @tr("Sections and pre-trigger"); clicked => { menu.close(); root.open-menu(true); } }
                 Text {
                     text: MessageText.display(root.jump.status); color: DjTheme.text-secondary; wrap: word-wrap;
                     font-size: 11px; accessible-role: text; accessible-label: root.deck-label + @tr(" jump details"); accessible-description: self.text;

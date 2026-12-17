@@ -6,7 +6,12 @@ use crate::{
 use drdjpro_ui_spike::preparation::phrases::PhraseType;
 mod analysis;
 mod controls;
+mod editor;
+mod measurements;
 mod ranking;
+mod timing;
+#[cfg(test)]
+mod tracksense_f2;
 use analysis::{Input, Map};
 
 type DeckContext = (u64, u64, i32, Option<BeatGrid>, u64);
@@ -17,13 +22,29 @@ struct Deck {
     epoch: u64,
     last_path: Option<Arc<std::path::Path>>,
     last_live_grid: Option<BeatGrid>,
+    analysis_revision: u64,
     evidence: Option<u64>,
     context: Option<DeckContext>,
     lane: set_planning::Lane<Map>,
     map: Option<Map>,
     key: Option<drdjpro_ui_spike::analysis::keys::CamelotKey>,
+    manual_key: bool,
+    locked_pitch: bool,
+    origin: &'static str,
+    structure: editor::Structure,
+    measurements: measurements::Passages,
     status: String,
-    last_live: Option<(usize, i64, u64)>,
+    last_live: Option<LiveSignature>,
+}
+
+#[derive(PartialEq)]
+struct LiveSignature {
+    interval: Option<usize>,
+    bar: i64,
+    seconds_tenths: Option<u64>,
+    speed: u64,
+    playing: bool,
+    sections: bool,
 }
 
 #[derive(Default)]
@@ -31,6 +52,8 @@ pub(super) struct State {
     decks: [Deck; 2],
     open: bool,
     controls: controls::Controls,
+    editor: editor::Editor,
+    trace: timing::Trace,
 }
 
 // Grid and phrase bars are one-based. The current bar counts until the next downbeat.
@@ -51,7 +74,7 @@ fn phrase_count(current_bar: i64, first_bar: u32, bars: u32) -> PhraseCount {
 fn label(kind: PhraseType) -> &'static str {
     match kind {
         PhraseType::Chorus => "Chorus",
-        PhraseType::Break => "Breakdown",
+        PhraseType::Break => "Break",
         PhraseType::Custom => "Unclassified section",
         other => other.name(),
     }
@@ -69,7 +92,7 @@ fn rgb(kind: PhraseType) -> [u8; 3] {
         PhraseType::Custom => [100, 106, 120],
     }
 }
-fn image(map: &Map) -> slint::Image {
+fn image(map: &Map, sections: Option<&[crate::track_structure::Section]>) -> slint::Image {
     const W: usize = 800;
     const H: usize = 100;
     let mut buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(W as u32, H as u32);
@@ -83,8 +106,19 @@ fn image(map: &Map) -> slint::Image {
     }
     for (x, &mark) in marks.iter().enumerate() {
         let ms = x as u64 * map.duration / W as u64;
-        let color = map.at(ms).map_or([58, 64, 70], |(_, p)| rgb(p.kind));
-        let amplitude = map.waveform[x * map.waveform.len() / W] * 46.;
+        let color = match sections {
+            Some(list) => list
+                .iter()
+                .find(|s| s.contains(ms))
+                .map_or([58, 64, 70], |s| editor::color(&s.kind)),
+            None => map.at(ms).map_or([58, 64, 70], |(_, p)| rgb(p.kind)),
+        };
+        let amplitude = map
+            .waveform
+            .get(x * map.waveform.len() / W)
+            .copied()
+            .unwrap_or_default()
+            * 46.;
         for y in 0..H {
             let wave = (y as f32 - 50.).abs() <= amplitude;
             let out = &mut pixels[(y * W + x) * 3..(y * W + x) * 3 + 3];
@@ -104,7 +138,7 @@ fn image(map: &Map) -> slint::Image {
     let mut previous: Option<(usize, usize)> = None;
     for (&time, &energy) in map.bars.iter().zip(&map.energies) {
         let x = xbar(time).min(W - 1);
-        let y = 85 - (energy.clamp(0., 1.) * 60.).round() as usize;
+        let y = 85 - (energy.level() * 60.).round() as usize;
         if let Some((x0, y0)) = previous {
             let steps = x.abs_diff(x0).max(y.abs_diff(y0)).max(1);
             for i in 0..=steps {
@@ -123,6 +157,8 @@ impl AudioController {
     pub(super) fn wire_phrase_guide(self: &Rc<Self>, ui: &AppWindow) {
         let panel = ui.global::<PhraseGuide>();
         self.wire_phrase_controls(&panel);
+        self.wire_structure_editor(&panel);
+        self.wire_guide_trace(&panel);
         let weak = Rc::downgrade(self);
         panel.on_open_guide(move || {
             if let Some(c) = weak.upgrade() {
@@ -130,6 +166,7 @@ impl AudioController {
                     let mut state = c.phrase_guide.borrow_mut();
                     state.open = true;
                     state.controls.reopen();
+                    state.editor.reopen();
                     for d in &mut state.decks {
                         d.last_live = None;
                     }
@@ -188,9 +225,11 @@ impl AudioController {
     }
 
     pub(super) fn refresh_phrase_guide(&self, ui: &AppWindow, id: DeckId, snap: &DeckSnapshot) {
+        let auto = self.automatic_cues_enabled(id);
         let mut state = self.phrase_guide.borrow_mut();
         let open = state.open;
-        let d = &mut state.decks[Self::grid_index(id)];
+        let State { decks, editor, .. } = &mut *state;
+        let d = &mut decks[Self::grid_index(id)];
         let panel = ui.global::<PhraseGuide>();
         let left = id == DeckId::A;
         let library = self.library.borrow();
@@ -200,16 +239,19 @@ impl AudioController {
             (None, None) => false,
             _ => true,
         };
-        let load_pcm = open && d.deferred_pcm;
+        let need_map = open || snap.grid.is_some() || auto;
+        let load_pcm = need_map && d.deferred_pcm;
         if source_changed
             || load_pcm
             || d.last_live_grid != snap.grid
+            || d.analysis_revision != library.analysis_revision()
             || d.context.is_none_or(|v| {
                 v.0 != self.library_generation.get() || v.1 != library.revision() || v.4 != duration
             })
         {
             d.last_path = snap.path.clone();
             d.last_live_grid = snap.grid;
+            d.analysis_revision = library.analysis_revision();
             let track = snap
                 .path
                 .as_deref()
@@ -221,14 +263,7 @@ impl AudioController {
             let grid = snap
                 .grid
                 .or_else(|| track.and_then(|t| t.grid))
-                .or_else(|| {
-                    let a = a?;
-                    BeatGrid::new(
-                        f64::from(a.bpm),
-                        Duration::from_millis(u64::from(a.beat_anchor_ms?)),
-                    )
-                    .ok()
-                });
+                .or_else(|| a.and_then(analysis::stored_grid));
             let context = (
                 self.library_generation.get(),
                 library.revision(),
@@ -240,6 +275,7 @@ impl AudioController {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 a.analyzed_ms.hash(&mut h);
+                a.analyzed_at.hash(&mut h);
                 a.waveform_overview.hash(&mut h);
                 a.phrase_boundaries_ms.hash(&mut h);
                 track
@@ -247,7 +283,23 @@ impl AudioController {
                     .hash(&mut h);
                 h.finish()
             });
-            d.key = track.and_then(|t| t.effective_key());
+            let key = track.and_then(|t| t.effective_key());
+            let manual_key = track.is_some_and(|t| t.metadata.music_labels.key().is_some());
+            if d.key != key || d.manual_key != manual_key {
+                d.measurements.invalidate_display();
+            }
+            d.key = key;
+            d.manual_key = manual_key;
+            d.origin = match (snap.grid, track.and_then(|t| t.grid)) {
+                (Some(g), _) if g.is_locked() => "Locked grid",
+                (Some(_), _) => "Deck grid",
+                (_, Some(g)) if g.is_locked() => "Locked grid",
+                (_, Some(_)) => "Library grid",
+                _ if a.is_some_and(|a| a.beat_anchor_ms.is_some()) && grid.is_some() => {
+                    "Analysis anchor"
+                }
+                _ => "Measured grid",
+            };
             let rebuild = source_changed
                 || load_pcm
                 || d.evidence != evidence
@@ -260,12 +312,31 @@ impl AudioController {
                 d.epoch = d.epoch.wrapping_add(1);
                 d.deferred_pcm = false;
                 d.map = None;
+                d.structure = editor::Structure::for_path(snap.path.as_deref());
+                let source = self.engine.borrow().waveform_source(id);
+                d.structure.audio = source.as_ref().and_then(|(pcm, channels, rate)| {
+                    crate::track_structure::audio_signature(pcm, *channels, *rate)
+                });
+                let replaced = d.structure.changed_audio(&editor.edits);
+                d.measurements = measurements::Passages::default();
+                if left {
+                    panel.set_left_analysis(Default::default());
+                } else {
+                    panel.set_right_analysis(Default::default());
+                }
                 d.lane.cancel();
                 d.last_live = None;
                 d.status = "Phrase analysis needs an analyzed waveform and a downbeat grid.".into();
                 let mut submitted = false;
-                if let (Some(a), Some(grid)) = (a.filter(|a| a.waveform_overview.len() >= 32), grid)
-                {
+                if let (Some(a), Some(grid)) = (
+                    a.filter(|a| {
+                        !replaced
+                            && a.waveform_overview.len() >= 32
+                            && a.analyzed_ms
+                                .is_none_or(|ms| u64::from(ms).abs_diff(duration) <= 1)
+                    }),
+                    grid,
+                ) {
                     if let Some(ms) = a.analyzed_ms.map(u64::from).or_else(|| {
                         track.and_then(|t| {
                             t.metadata.duration_ms.filter(|_| t.metadata.duration_exact)
@@ -285,11 +356,9 @@ impl AudioController {
                     }
                 }
                 if !submitted && snap.path.is_some() && duration > 0 {
-                    if !open {
+                    if !need_map && grid.is_none() {
                         d.deferred_pcm = true;
-                    } else if let Some((pcm, channels, rate)) =
-                        self.engine.borrow().waveform_source(id)
-                    {
+                    } else if let Some((pcm, channels, rate)) = source {
                         d.lane.submit(Box::new(move |cancel| {
                             analysis::analyze_loaded(pcm, channels, rate, duration, grid, cancel)
                         }));
@@ -319,70 +388,91 @@ impl AudioController {
         if let Some(result) = d.lane.poll() {
             match result {
                 Ok(map) => {
-                    d.epoch = d.epoch.wrapping_add(1);
-                    let regions = map
-                        .phrases
-                        .iter()
-                        .map(|p| PhraseRegion {
-                            start: p.start as f32 / map.duration as f32,
-                            end: p.end as f32 / map.duration as f32,
-                            label: label(p.kind).into(),
-                            bar: p.bar as i32,
-                        })
-                        .collect::<Vec<_>>();
-                    let regions = ModelRc::new(VecModel::from(regions));
-                    let stride = map.bars.len().div_ceil(16).max(1);
-                    let bars = ModelRc::new(VecModel::from(
-                        map.bars
-                            .iter()
-                            .enumerate()
-                            .step_by(stride)
-                            .map(|(index, ms)| PhraseBar {
-                                location: *ms as f32 / map.duration as f32,
-                                number: index as i32 + 1,
-                            })
-                            .collect::<Vec<_>>(),
-                    ));
-                    let img = image(&map);
-                    d.status = if map.phrases.is_empty() {
-                        "No reliable phrase boundaries.".into()
-                    } else {
-                        String::new()
-                    };
-                    let summary = format!(
-                        "{}:{:02} · {:.2} BPM · {:.1} ms",
-                        duration / 60_000,
-                        duration / 1000 % 60,
-                        map.grid.bpm(),
-                        map.elapsed_ms
-                    );
-                    if left {
-                        panel.set_left_summary(summary.into());
-                        panel.set_left_regions(regions);
-                        panel.set_left_bars(bars);
-                        panel.set_left_image(img);
-                    } else {
-                        panel.set_right_summary(summary.into());
-                        panel.set_right_regions(regions);
-                        panel.set_right_bars(bars);
-                        panel.set_right_image(img);
-                    }
+                    d.structure.detected = editor::detect(&map);
                     d.map = Some(map);
+                    editor::project(d, &editor.edits);
                 }
-                Err(error) => d.status = error,
+                Err(error) => {
+                    d.status = error;
+                    if left {
+                        panel.set_left_status(d.status.as_str().into());
+                    } else {
+                        panel.set_right_status(d.status.as_str().into());
+                    }
+                }
             }
+        }
+        if !open || d.map.is_none() {
+            return;
+        }
+        d.locked_pitch = self.keylock_active(id);
+        measurements::update(self, id, d, &panel);
+        let Some(map) = &d.map else { return };
+        let sections = panel.get_section_mode();
+        if d.structure.redraw || d.structure.section_view != sections {
+            d.structure.redraw = false;
+            d.structure.section_view = sections;
+            d.last_live = None;
+            let make_region =
+                |start: u64, end: u64, name: &str, bar: u32, custom: bool| PhraseRegion {
+                    start: start as f32 / map.duration as f32,
+                    end: end as f32 / map.duration as f32,
+                    label: name.into(),
+                    bar: bar as i32,
+                    custom,
+                };
+            let regions: Vec<_> = if sections {
+                d.structure
+                    .list
+                    .iter()
+                    .map(|s| make_region(s.start, s.end, &s.label, s.bar, s.label != s.kind))
+                    .collect()
+            } else {
+                map.phrases
+                    .iter()
+                    .map(|p| make_region(p.start, p.end, label(p.kind), p.bar, false))
+                    .collect()
+            };
+            d.status = if regions.is_empty() {
+                "No reliable phrase boundaries.".into()
+            } else {
+                String::new()
+            };
+            let regions = ModelRc::new(VecModel::from(regions));
+            let stride = map.bars.len().div_ceil(16).max(1);
+            let bars = ModelRc::new(VecModel::from(
+                map.bars
+                    .iter()
+                    .enumerate()
+                    .step_by(stride)
+                    .map(|(index, ms)| PhraseBar {
+                        location: *ms as f32 / map.duration as f32,
+                        number: index as i32 + 1,
+                    })
+                    .collect::<Vec<_>>(),
+            ));
+            let img = image(map, sections.then_some(d.structure.list.as_slice()));
+            let summary = format!(
+                "{}:{:02} · {:.2} BPM · {:.1} ms",
+                duration / 60_000,
+                duration / 1000 % 60,
+                map.grid.bpm(),
+                map.elapsed_ms
+            );
             if left {
                 panel.set_left_status(d.status.as_str().into());
+                panel.set_left_summary(summary.into());
+                panel.set_left_regions(regions);
+                panel.set_left_bars(bars);
+                panel.set_left_image(img);
             } else {
                 panel.set_right_status(d.status.as_str().into());
+                panel.set_right_summary(summary.into());
+                panel.set_right_regions(regions);
+                panel.set_right_bars(bars);
+                panel.set_right_image(img);
             }
         }
-        if !open {
-            return;
-        }
-        let Some(map) = &d.map else {
-            return;
-        };
         let ms = snap.position.as_millis() as u64;
         let progress = (ms as f64 / map.duration as f64).clamp(0., 1.) as f32;
         if left {
@@ -391,16 +481,89 @@ impl AudioController {
             panel.set_right_playhead(progress);
         }
         let current = map.at(ms);
-        let current_bar = map.grid.bar_beat_at_ms(ms).0;
-        let signature = (current.map_or(usize::MAX, |c| c.0), current_bar, ms / 250);
-        if d.last_live == Some(signature) {
+        let section = d
+            .structure
+            .list
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.contains(ms));
+        let current_bar = if sections {
+            crate::track_structure::source_bar(map.grid, ms)
+        } else {
+            map.grid.bar_beat_at_ms(ms).0
+        };
+        let interval = if sections {
+            section.map(|(i, s)| (i, s.end, s.bar, s.bars))
+        } else {
+            current.map(|(i, p)| (i, p.end, p.bar, p.bars))
+        };
+        let seconds_tenths = interval.and_then(|(_, end, _, _)| {
+            let engine = self.engine.borrow();
+            let speed = snap.effective_speed;
+            if !speed.is_finite()
+                || speed <= 0.
+                || engine.platter_touched(id)
+                || engine
+                    .mix_timecode_speed(id)
+                    .is_some_and(|s| !s.is_finite() || s <= 0.)
+                || (snap.loop_active
+                    && snap
+                        .loop_out
+                        .is_none_or(|out| out < Duration::from_millis(end)))
+            {
+                return None;
+            }
+            let remaining = Duration::from_millis(end)
+                .saturating_sub(snap.position)
+                .as_secs_f64()
+                / speed;
+            remaining
+                .is_finite()
+                .then(|| (remaining * 10.).round() as u64)
+        });
+        let signature = LiveSignature {
+            interval: interval.map(|v| v.0),
+            bar: current_bar,
+            seconds_tenths,
+            speed: snap.effective_speed.to_bits(),
+            playing: snap.playing,
+            sections,
+        };
+        if d.last_live.as_ref() == Some(&signature) {
             return;
         }
         d.last_live = Some(signature);
-        let count = current
-            .map(|(_, p)| phrase_count(current_bar, p.bar, p.bars))
+        let count = interval
+            .map(|(_, _, bar, bars)| phrase_count(current_bar, bar, bars))
             .unwrap_or_default();
         let text = crate::message_text::detail(|tr| {
+            let time =
+                seconds_tenths.map_or_else(|| "—".into(), |v| format!("{}.{} s", v / 10, v % 10));
+            if sections {
+                return match section {
+                    Some((index, s)) => {
+                        let name = |s: &crate::track_structure::Section| {
+                            if s.label == s.kind {
+                                tr(&s.kind)
+                            } else {
+                                s.label.clone()
+                            }
+                        };
+                        let next = d
+                            .structure
+                            .list
+                            .get(index + 1)
+                            .map_or_else(|| "—".into(), name);
+                        format!(
+                            "{} · {time} · {} {next} · {}",
+                            name(s),
+                            tr("Next section"),
+                            tr(d.origin)
+                        )
+                    }
+                    None => tr("Outside analyzed phrase range"),
+                };
+            }
             let Some((i, p)) = current else {
                 return tr("Outside analyzed phrase range");
             };
@@ -416,9 +579,8 @@ impl AudioController {
                 _ => "Peak",
             };
             format!(
-                "{} · {:.1} s · {} {} · {} {:.0}% · {} {} · {} {}",
+                "{} · {time} · {} {} · {} {:.0}% · {} {} · {} {}",
                 tr(label(p.kind)),
-                (p.end - ms) as f64 / 1000.,
                 tr("Energy"),
                 tr(level),
                 tr("Boundary confidence"),

@@ -1823,6 +1823,146 @@ fn production_layout_geometry_keeps_transport_and_waveforms_reachable() {
 }
 
 #[test]
+fn narrow_performance_keeps_tempo_transport_and_library_actions_in_view() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.set_view_mode(LayoutMode::Performance);
+    ui.set_modern_library_open(true);
+    ui.set_audio_enabled(true);
+    ui.set_left_loaded(true);
+    ui.set_right_loaded(true);
+    ui.set_extra_rows(slint::ModelRc::from([
+        ExtraMixerRow::default(),
+        ExtraMixerRow::default(),
+    ]));
+    ui.set_left_platter_bpm("120.0".into());
+    ui.set_right_platter_bpm("124.5".into());
+    let caption = "Manual BPM: 120.0 / Current BPM: 124.5";
+    ui.set_right_bpm_caption(caption.into());
+    ui.set_section_status_left("Intro".into());
+    ui.set_section_status_right("Outro".into());
+    ui.set_section_mark_left(0.25);
+    ui.set_section_mark_right(0.5);
+    ui.show().unwrap();
+    for (locale, library, deck, load, play, sync, quantize, actions) in [
+        (
+            "x-drdj-de",
+            "Track-Bibliotheksbereich",
+            "Deck",
+            "Track laden",
+            "PLAY",
+            "SYNC",
+            "QUANTIZE",
+            [
+                "Bibliothekssuche",
+                "Bibliothekssuche löschen",
+                "Automatische Cues, Vorhören und Titelauswahl",
+                "Ausgewähltes in Deck A laden",
+                "Ausgewähltes in Deck B laden",
+            ],
+        ),
+        (
+            "x-drdj-es",
+            "Área de biblioteca de pistas",
+            "Mesa",
+            "cargar pista",
+            "REPRODUCIR",
+            "SINCRONIZAR",
+            "CUANTIZAR",
+            [
+                "Búsqueda en la biblioteca",
+                "Limpiar búsqueda de biblioteca",
+                "Cues automáticos, preescucha y búsqueda",
+                "Cargar seleccionado en el deck A",
+                "Cargar seleccionado en el deck B",
+            ],
+        ),
+        (
+            "x-drdj-en",
+            "Track library area",
+            "Deck",
+            "load track",
+            "PLAY",
+            "SYNC",
+            "QUANTIZE",
+            [
+                "Library search",
+                "Clear library search",
+                "Automatic cues, headphone preview and matching",
+                "Load selected into deck A",
+                "Load selected into deck B",
+            ],
+        ),
+    ] {
+        slint::select_bundled_translation(locale).unwrap();
+        for (width, height) in [(850., 600.), (1280., 860.)] {
+            ui.window().set_size(slint::LogicalSize::new(width, height));
+            for four in [false, true] {
+                ui.set_four_decks(four);
+                slint::platform::update_timers_and_animations();
+                let find = |name: &str| {
+                    ElementHandle::find_by_accessible_label(&ui, name)
+                        .next()
+                        .unwrap_or_else(|| panic!("missing {name}"))
+                };
+                let span = |e: &ElementHandle| {
+                    let x = e.absolute_position().x;
+                    let end = x + e.size().width;
+                    assert!(
+                        x >= 0. && end > x && end <= width + 1.,
+                        "{:?} at {width}: {x}..{end}",
+                        e.accessible_label()
+                    );
+                    (x, end)
+                };
+                let panel = find(library);
+                let (left, right) = span(&panel);
+                assert!(panel.size().height >= 244.);
+                let mut last = left;
+                for name in actions {
+                    let item = find(name);
+                    let (x, end) = span(&item);
+                    assert!(
+                        x >= last - 0.5 && end <= right + 1.,
+                        "{name} at {width}: {x}..{end}"
+                    );
+                    assert!(item.absolute_position().y + item.size().height <= height);
+                    last = end;
+                }
+                // Expose both deck pairs to Slint's visible-element search.
+                // Keep the width unchanged when checking horizontal bounds.
+                ui.window().set_size(slint::LogicalSize::new(width, 2100.));
+                slint::platform::update_timers_and_animations();
+                let decks = if four { "ABCD" } else { "AB" };
+                for id in decks.chars() {
+                    let tempo = find(&format!("{deck} {id} BPM"));
+                    let (x, end) = span(&tempo);
+                    assert!(end - x >= 65., "{id} BPM at {width}: {x}..{end}");
+                    if id == 'B' {
+                        assert_eq!(tempo.accessible_description().as_deref(), Some(caption));
+                    }
+                    span(&find(&format!("{} {id} {load}", deck.to_uppercase())));
+                }
+                for name in [play, sync, "KEYLOCK", quantize] {
+                    let controls: Vec<_> = ElementHandle::find_by_accessible_label(&ui, name)
+                        .filter(|item| {
+                            item.accessible_role()
+                                == Some(i_slint_backend_testing::AccessibleRole::Button)
+                        })
+                        .map(|e| span(&e))
+                        .collect();
+                    assert_eq!(controls.len(), decks.len(), "{name} at {width}");
+                    for pair in controls.as_chunks::<2>().0 {
+                        assert!(pair[0].1 <= pair[1].0, "{name} at {width}: {pair:?}");
+                    }
+                }
+                ui.window().set_size(slint::LogicalSize::new(width, height));
+            }
+        }
+    }
+}
+
+#[test]
 fn performance_layout_stacks_waveforms_above_platter_free_decks() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = AppWindow::new().unwrap();

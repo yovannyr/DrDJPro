@@ -20,12 +20,16 @@ struct Pending {
     reply: Receiver<Result<MixPreferences, String>>,
 }
 
-fn selection(panel: &PlanningDialog<'_>) -> MixPreferences {
+pub(super) fn selection(panel: &PlanningDialog<'_>) -> MixPreferences {
     MixPreferences {
         seconds: panel.get_auto_seconds(),
         tempo: panel.get_auto_tempo(),
         same_genre: panel.get_auto_same_genre(),
         flow: panel.get_auto_flow(),
+        auto_play: panel.get_auto_play(),
+        skip_trim: panel.get_auto_skip_trim(),
+        play_seconds: panel.get_auto_play_seconds(),
+        limit_seconds: panel.get_auto_limit_seconds(),
     }
 }
 
@@ -34,6 +38,10 @@ fn apply(panel: &PlanningDialog<'_>, settings: MixPreferences) {
     panel.set_auto_tempo(settings.tempo);
     panel.set_auto_same_genre(settings.same_genre);
     panel.set_auto_flow(settings.flow);
+    panel.set_auto_play(settings.auto_play);
+    panel.set_auto_skip_trim(settings.skip_trim);
+    panel.set_auto_play_seconds(settings.play_seconds);
+    panel.set_auto_limit_seconds(settings.limit_seconds);
 }
 
 impl AudioController {
@@ -130,7 +138,8 @@ impl AudioController {
             Some(_) if saving => {
                 panel.set_playlist_storage_status("Automix settings saved.".into())
             }
-            Some(settings) => apply(&panel, settings),
+            Some(settings) if !panel.get_auto_active() => apply(&panel, settings),
+            Some(_) => {}
         }
     }
 }

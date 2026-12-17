@@ -1,4 +1,5 @@
 //! SQLite catalog storage. The worker owns every database/file operation.
+pub(crate) mod auto_cues;
 mod chords;
 pub(crate) mod cloud_clock;
 pub(crate) mod cloud_settings;
@@ -14,6 +15,7 @@ mod prepare_grid;
 mod prepare_tags;
 mod sampler_patterns;
 pub(crate) mod smart_playlists;
+pub(crate) mod track_structure;
 use crate::library::{self, Catalog, Library, SavedTrack};
 use crate::output_preferences::{OutputRoute, OutputRoutes, MAX_ROUTES_BYTES};
 use crate::preferences::QuantizePreferences;
@@ -2232,6 +2234,8 @@ enum Command {
         std::sync::mpsc::Sender<Result<Option<f64>, String>>,
     ),
     PhraseGuide(phrase_guide::Request),
+    AutoCues(auto_cues::Request),
+    TrackStructure(track_structure::Request),
     MixHeader(mix_history::SessionHeader, mpsc::Sender<Result<(), String>>),
     MixRestore(mix_restore::Archive, mpsc::Sender<MixRestoreReply>),
     MixRecording(String, PathBuf, mpsc::Sender<Result<(), String>>),
@@ -2485,6 +2489,8 @@ impl Worker {
                         Command::Order(request) => request.run(&mut store),
                         Command::SmartPlaylist(request) => request.run(&mut store),
                         Command::PhraseGuide(request) => request.run(&mut store),
+                        Command::AutoCues(request) => request.run(&mut store),
+                        Command::TrackStructure(request) => request.run(&mut store),
                         Command::PrepareTags(request) => request.run(&mut store),
                         Command::MixRestore(archive, reply) => {
                             let _ = reply.send(mix_restore::restore(&mut store, archive));

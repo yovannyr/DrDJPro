@@ -197,6 +197,7 @@ impl AudioController {
             let storage = &mut state.stored_playlists;
             if storage.busy()
                 || c.auto_queue.borrow().is_some()
+                || panel.get_auto_play()
                 || session.generation != c.library_generation.get()
             {
                 return;
@@ -263,7 +264,9 @@ pub(super) fn poll(
         return;
     };
     let applied = result.and_then(|order| {
-        if current(storage).is_none_or(|d| Options::read(panel, d) != order.options) {
+        if panel.get_auto_play()
+            || current(storage).is_none_or(|d| Options::read(panel, d) != order.options)
+        {
             return Err("Settings changed. Plan Automix again.".to_string());
         }
         let count = order.entries.len();

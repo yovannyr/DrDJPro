@@ -1,0 +1,171 @@
+import { ComboBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+import { MessageText } from "message-text.slint";
+
+export global TrackTools {
+    in property <bool> saved-playlist;
+    in property <bool> auto-a;
+    in property <bool> auto-b;
+    in property <bool> auto-c;
+    in property <bool> auto-d;
+    in property <bool> four-decks;
+    in property <bool> can-preview;
+    in property <bool> ready;
+    in property <bool> busy;
+    in property <bool> scanning;
+    in property <bool> proposed;
+    in property <bool> draft;
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> status;
+    in property <string> assignment;
+    in property <string> highlight;
+    in property <[float]> waveform;
+    in property <float> marker;
+    in property <[string]> kinds;
+    in property <[string]> presets;
+    in property <int> preset;
+    in property <[string]> rules;
+    in property <[string]> report;
+    in property <[string]> results;
+    in property <string> progress;
+    in property <string> anchor;
+    in-out property <string> position;
+    callback open-tools();
+    callback toggle-bank(int);
+    callback choose-preset(int);
+    callback edit-rule(int, int, int, int);
+    callback save-preset(string);
+    callback apply-preset();
+    callback batch(bool);
+    callback confirm-batch();
+    callback cancel-batch();
+    callback pick-report(int);
+    callback preview(bool);
+    callback listen-at(float);
+    callback stop();
+    callback matches(int);
+    callback pick(int);
+    callback dismiss();
+}
+
+component Caption inherits Text {
+    color: DjTheme.text-secondary;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component TrackToolsPanel inherits Rectangle {
+    background: DjTheme.app-bg;
+    private property <bool> cues: true;
+    VerticalLayout {
+        padding: 9px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 5px;
+            Button { text: @tr("Automatic cues"); checked: root.cues; clicked => { root.cues = true; } }
+            Button { text: @tr("Find tracks"); checked: !root.cues; clicked => { root.cues = false; } }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: TrackTools.auto-a ? @tr("A · Auto") : @tr("A · Manual"); checked: TrackTools.auto-a; clicked => { TrackTools.toggle-bank(0); } }
+            Button { text: TrackTools.auto-b ? @tr("B · Auto") : @tr("B · Manual"); checked: TrackTools.auto-b; clicked => { TrackTools.toggle-bank(1); } }
+            if TrackTools.four-decks : Button { text: TrackTools.auto-c ? @tr("C · Auto") : @tr("C · Manual"); checked: TrackTools.auto-c; clicked => { TrackTools.toggle-bank(2); } }
+            if TrackTools.four-decks : Button { text: TrackTools.auto-d ? @tr("D · Auto") : @tr("D · Manual"); checked: TrackTools.auto-d; clicked => { TrackTools.toggle-bank(3); } }
+        }
+        Caption { color: DjTheme.text-primary; text: TrackTools.has-track ? TrackTools.title : @tr("Select a track in the library."); height: 20px; }
+        wave := Rectangle {
+            height: 48px; background: #101923; clip: true;
+            for level[i] in TrackTools.waveform : Rectangle {
+                x: i * self.width;
+                y: (wave.height - self.height) / 2;
+                width: wave.width / max(1, TrackTools.waveform.length);
+                height: max(1px, (wave.height - 2px) * level);
+                background: #568eae;
+            }
+            if TrackTools.marker >= 0 : Rectangle { x: (parent.width - self.width) * TrackTools.marker; width: 3px; background: #ffcc50; }
+            Caption { x: 8px; text: TrackTools.highlight; color: white; }
+            TouchArea {
+                enabled: TrackTools.can-preview && TrackTools.has-track;
+                clicked => { TrackTools.listen-at(clamp(self.mouse-x / self.width, 0, 1)); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            Button { text: @tr("Highlight"); enabled: TrackTools.can-preview && TrackTools.has-track; clicked => { TrackTools.preview(true); } }
+            Caption { text: @tr("Position (s)"); }
+            LineEdit { text <=> TrackTools.position; width: 88px; accessible-label: @tr("Source position in seconds"); }
+            Button { text: @tr("Headphone preview"); enabled: TrackTools.can-preview && TrackTools.has-track; clicked => { TrackTools.preview(false); } }
+            Button { text: @tr("Stop"); clicked => { TrackTools.stop(); } }
+            Caption { horizontal-stretch: 1; text: TrackTools.can-preview ? @tr("Click the waveform to listen") : @tr("Separate headphone output required"); }
+        }
+        if root.cues : VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 5px;
+                ComboBox { width: 155px; model: TrackTools.presets; current-index: TrackTools.preset; enabled: TrackTools.ready && !TrackTools.busy; selected(v) => { TrackTools.choose-preset(self.current-index); } }
+                name := LineEdit { horizontal-stretch: 1; placeholder-text: @tr("New preset name"); }
+                Button { text: @tr("Save as"); enabled: TrackTools.ready && !TrackTools.busy && name.text != ""; clicked => { TrackTools.save-preset(name.text); } }
+                Button { text: @tr("Apply to track"); enabled: TrackTools.has-track && TrackTools.ready && !TrackTools.busy && !TrackTools.draft; clicked => { TrackTools.apply-preset(); } }
+                Caption { text: TrackTools.assignment; horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                Caption { text: @tr("Pad"); }
+                slot := SpinBox { minimum: 1; maximum: 8; value: 1; width: 60px; }
+                kind := ComboBox { model: TrackTools.kinds; width: 120px; }
+                Caption { text: @tr("Occurrence"); }
+                nth := SpinBox { minimum: 1; maximum: 256; value: 1; width: 70px; }
+                percent := SpinBox { minimum: 0; maximum: 99; width: 62px; accessible-label: @tr("Offset in section"); }
+                Caption { text: "%"; }
+                Button { text: @tr("Set rule"); enabled: !TrackTools.busy; clicked => { TrackTools.edit-rule(slot.value, kind.current-index, nth.value, percent.value); } }
+                Button { text: @tr("Clear pad"); enabled: !TrackTools.busy; clicked => { TrackTools.edit-rule(slot.value, -1, 0, 0); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    Caption { text: TrackTools.draft ? @tr("Draft · save before applying") : @tr("Pad preview"); color: DjTheme.text-primary; height: 18px; }
+                    ListView { for row in TrackTools.rules : Caption { text: row; height: 21px; } }
+                }
+                VerticalLayout {
+                    Caption { text: (TrackTools.saved-playlist ? @tr("Saved playlist") : @tr("Current library selection and filters")) + "  " + TrackTools.progress; color: DjTheme.text-primary; height: 18px; }
+                    ListView {
+                        for row[i] in TrackTools.report : Button {
+                            text: row;
+                            enabled: !TrackTools.scanning;
+                            clicked => { TrackTools.pick-report(i); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 5px;
+                Button { text: @tr("Learn from list"); enabled: !TrackTools.busy; clicked => { TrackTools.batch(true); } }
+                Button {
+                    text: TrackTools.proposed ? @tr("Confirm list") : @tr("Preview list");
+                    enabled: !TrackTools.busy && !TrackTools.draft && TrackTools.ready;
+                    clicked => { if TrackTools.proposed { TrackTools.confirm-batch(); } else { TrackTools.batch(false); } }
+                }
+                Button { text: @tr("Cancel"); enabled: TrackTools.scanning || TrackTools.proposed; clicked => { TrackTools.cancel-batch(); } }
+                Caption { text: @tr("Manual cues stay unchanged"); horizontal-stretch: 1; }
+            }
+        }
+        if !root.cues : VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 5px;
+                Button { text: @tr("Similar to selection"); enabled: TrackTools.has-track; clicked => { TrackTools.matches(0); } }
+                Button { text: @tr("Next for A"); clicked => { TrackTools.matches(1); } }
+                Button { text: @tr("Next for B"); clicked => { TrackTools.matches(2); } }
+                Button { text: @tr("Reset"); clicked => { TrackTools.matches(-1); } }
+            }
+            Caption { text: TrackTools.anchor; color: DjTheme.text-primary; height: 20px; }
+            ListView {
+                for result[i] in TrackTools.results : Button { text: result; clicked => { TrackTools.pick(i); } }
+            }
+        }
+        HorizontalLayout {
+            Caption { text: MessageText.display(TrackTools.status); horizontal-stretch: 1; }
+            Button { text: @tr("Close"); clicked => { TrackTools.dismiss(); } }
+        }
+    }
+}

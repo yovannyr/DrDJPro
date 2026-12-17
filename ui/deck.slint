@@ -6,9 +6,11 @@ import { DjButton as Button } from "dj-button.slint";
 import { DjTheme, DeckSlotData, LoopRange, SavedLoopRow, HotCueRow, CrateRow, BeatLine, LibraryRow, TableColumn, DeckView, SamplerRow } from "theme.slint";
 import { DjAction, HotCuePad, NudgeHold, VirtualPlatter } from "controls.slint";
 import { WaveformStrip } from "waveform.slint";
+import { TrackTools } from "track-tools.slint";
 
 export component CompactDeck inherits Rectangle {
     in property <int> deck-index;
+    private property <bool> automatic-cues: root.deck-index == 0 ? TrackTools.auto-a : TrackTools.auto-b;
     in property <SectionJumpView> section-jump;
     callback select-section(int);
     callback arm-section();
@@ -246,11 +248,11 @@ Slider { minimum: 0; maximum: 100; value <=> position; accessible-label: deck-la
                 spacing: 0px;
                 HotCuePad {
                     slot: i;
-                    text: "" + (i + 1) + (pad.occupied ? " " + pad.name : " +");
+                    text: "" + (i + 1) + (pad.occupied ? " " + pad.name : root.automatic-cues ? " —" : " +");
                     label: deck-label + @tr(" hot cue ") + (i + 1);
                     description: pad.description;
                     occupied: pad.occupied;
-                    cue-enabled: loaded && !loading;
+                    cue-enabled: loaded && !loading && (!root.automatic-cues || pad.occupied);
                     tint: pad.tint;
                     held(slot, value, input) => { root.hot-cue(slot, value, input); }
                 }

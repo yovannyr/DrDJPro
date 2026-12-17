@@ -6503,3 +6503,399 @@ msgstr "Videoeffekte anwenden"
 
 msgid "Auto"
 msgstr "Automatisch"
+
+msgid "+1 bar"
+msgstr "+1 Takt"
+
+msgid "A · Auto"
+msgstr "A · Auto"
+
+msgid "A · Manual"
+msgstr "A · Manuell"
+
+msgid "Action queue"
+msgstr "Vormerkungen"
+
+msgid "Align ends"
+msgstr "Enden ausrichten"
+
+msgid "Analysis"
+msgstr "Analyse"
+
+msgid "Apply once"
+msgstr "Einmal übernehmen"
+
+msgid "Apply to track"
+msgstr "Auf Titel anwenden"
+
+msgid "Arm"
+msgstr "Vormerken"
+
+msgid "At playhead"
+msgstr "An Abspielposition"
+
+msgid "Auto Play"
+msgstr "Auto Play"
+
+msgid "Automatic cues"
+msgstr "Automatische Cues"
+
+msgid "Automatic cues, headphone preview and matching"
+msgstr "Automatische Cues, Vorhören und Titelauswahl"
+
+msgid "B · Auto"
+msgstr "B · Auto"
+
+msgid "B · Manual"
+msgstr "B · Manuell"
+
+msgid "Bar"
+msgstr "Takt"
+
+msgid "Beat Jump"
+msgstr "Beat Jump"
+
+msgid "Boundary action"
+msgstr "Aktion am Wechsel"
+
+msgid "Boundary bar"
+msgstr "Grenztakt"
+
+msgid "Break"
+msgstr "Break"
+
+msgid "Breakdown"
+msgstr "Breakdown"
+
+msgid "Bridge"
+msgstr "Bridge"
+
+msgid "C · Auto"
+msgstr "C · Auto"
+
+msgid "C · Manual"
+msgstr "C · Manuell"
+
+msgid "Cancel all"
+msgstr "Alle abbrechen"
+
+msgid "Capture timing"
+msgstr "Zeitverlauf erfassen"
+
+msgid "Chorus"
+msgstr "Refrain"
+
+msgid "Clear pad"
+msgstr "Pad leeren"
+
+msgid "Click the waveform to listen"
+msgstr "Zum Vorhören auf die Wellenform klicken"
+
+msgid "Confirm list"
+msgstr "Liste bestätigen"
+
+msgid "Confirm reset"
+msgstr "Zurücksetzen bestätigen"
+
+msgid "Cue + Match"
+msgstr "Cues und Titelauswahl"
+
+msgid "Cue, beats or stem"
+msgstr "Cue, Beats oder Stem"
+
+msgid "Current library selection and filters"
+msgstr "Aktuelle Auswahl und Filter der Bibliothek"
+
+msgid "Custom name"
+msgstr "Eigener Name"
+
+msgid "D · Auto"
+msgstr "D · Auto"
+
+msgid "D · Manual"
+msgstr "D · Manuell"
+
+msgid "DJ mix"
+msgstr "DJ-Mix"
+
+msgid "Draft · save before applying"
+msgstr "Entwurf · vor Anwendung speichern"
+
+msgid "Drop"
+msgstr "Drop"
+
+msgid "End solo"
+msgstr "Solo beenden"
+
+msgid "Exit loop"
+msgstr "Loop verlassen"
+
+msgid "Fallback 16 bars"
+msgstr "Ersatz mit 16 Takten"
+
+msgid "Fallback 32 bars"
+msgstr "Ersatz mit 32 Takten"
+
+msgid "Find tracks"
+msgstr "Titel finden"
+
+msgid "Groove"
+msgstr "Groove"
+
+msgid "Guide view"
+msgstr "Guide-Ansicht"
+
+msgid "Highlight"
+msgstr "Höhepunkt"
+
+msgid "Hot Cue"
+msgstr "Hot Cue"
+
+msgid "Hot cue"
+msgstr "Hot Cue"
+
+msgid "Instrumental"
+msgstr "Instrumental"
+
+msgid "Intro"
+msgstr "Intro"
+
+msgid "Jump"
+msgstr "Springen"
+
+msgid "Last 4096 UI ticks with output frames and deck positions. Stop to copy CSV."
+msgstr "Die letzten 4096 Aktualisierungen mit Audioframes und Deckpositionen. Zum Kopieren der CSV die Erfassung stoppen."
+
+msgid "Learn from list"
+msgstr "Aus Liste lernen"
+
+msgid "Live queue"
+msgstr "Live-Warteschlange"
+
+msgid "Loop at boundary"
+msgstr "Loop am Wechsel"
+
+msgid "Loop nearest phrase"
+msgstr "Nächste Phrase loopen"
+
+msgid "Loop next section"
+msgstr "Folgeabschnitt loopen"
+
+msgid "Loop section"
+msgstr "Abschnitt loopen"
+
+msgid "Manual"
+msgstr "Manuell"
+
+msgid "Manual cues stay unchanged"
+msgstr "Eigene Cues bleiben erhalten"
+
+msgid "Matching tracks"
+msgstr "Passende Titel"
+
+msgid "Maximum playlist BPM"
+msgstr "Maximale BPM der Playlist"
+
+msgid "Maximum playlist tracks"
+msgstr "Maximale Titelzahl"
+
+msgid "Merge next"
+msgstr "Mit nächstem verbinden"
+
+msgid "Minimum playlist BPM"
+msgstr "Minimale BPM der Playlist"
+
+msgid "Mix in (ms)"
+msgstr "Einstieg (ms)"
+
+msgid "Mix out (ms)"
+msgstr "Ausstieg (ms)"
+
+msgid "Move start"
+msgstr "Beginn verschieben"
+
+msgid "Mute stem"
+msgstr "Stem stummschalten"
+
+msgid "New preset name"
+msgstr "Neuer Presetname"
+
+msgid "Next bar"
+msgstr "Nächster Takt"
+
+msgid "Next for A"
+msgstr "Nach A"
+
+msgid "Next for B"
+msgstr "Nach B"
+
+msgid "Occurrence"
+msgstr "Vorkommen"
+
+msgid "Offset in section"
+msgstr "Position im Abschnitt"
+
+msgid "Open a saved playlist in Smart playlist first."
+msgstr "Öffne zuerst eine gespeicherte Liste in der Smart-Playlist."
+
+msgid "Original tempo"
+msgstr "Originaltempo"
+
+msgid "Outro"
+msgstr "Outro"
+
+msgid "Pad"
+msgstr "Pad"
+
+msgid "Pad mode"
+msgstr "Pad-Modus"
+
+msgid "Pad preview"
+msgstr "Pad-Vorschau"
+
+msgid "Pending"
+msgstr "Vorgemerkt"
+
+msgid "Play other deck"
+msgstr "Anderes Deck starten"
+
+msgid "PostChorus"
+msgstr "Nachrefrain"
+
+msgid "Pre-align"
+msgstr "Vorab ausrichten"
+
+msgid "PreChorus"
+msgstr "Vorrefrain"
+
+msgid "Prepare queue"
+msgstr "Warteschlange vorbereiten"
+
+msgid "Preview active crate"
+msgstr "Aktive Kiste anzeigen"
+
+msgid "Preview list"
+msgstr "Listenvorschau"
+
+msgid "Preview order"
+msgstr "Reihenfolge anzeigen"
+
+msgid "Queue"
+msgstr "Warteschlange"
+
+msgid "Queue section"
+msgstr "Abschnitt vormerken"
+
+msgid "Queue source"
+msgstr "Quelle"
+
+msgid "Restore detected"
+msgstr "Erkennung wiederherstellen"
+
+msgid "Roll"
+msgstr "Roll"
+
+msgid "Sampler"
+msgstr "Sampler"
+
+msgid "Save label"
+msgstr "Name speichern"
+
+msgid "Saved Loop"
+msgstr "Gespeicherter Loop"
+
+msgid "Saved playlist"
+msgstr "Gespeicherte Playlist"
+
+msgid "Section"
+msgstr "Abschnitt"
+
+msgid "Section editor"
+msgstr "Abschnittseditor"
+
+msgid "Section target"
+msgstr "Zielabschnitt"
+
+msgid "Section type"
+msgstr "Abschnittstyp"
+
+msgid "Sections"
+msgstr "Abschnitte"
+
+msgid "Sections and pre-trigger"
+msgstr "Abschnitte und Vormerkungen"
+
+msgid "Set rule"
+msgstr "Regel setzen"
+
+msgid "Similar to selection"
+msgstr "Ähnlich zur Auswahl"
+
+msgid "Skip trim"
+msgstr "Randstille überspringen"
+
+msgid "Slice phrases"
+msgstr "Nach Phrasen teilen"
+
+msgid "Slice sections"
+msgstr "Nach Abschnitten teilen"
+
+msgid "Slicer"
+msgstr "Slicer"
+
+msgid "Smart playlist"
+msgstr "Smart-Playlist"
+
+msgid "Smart playlist preview"
+msgstr "Vorschau der Smart-Playlist"
+
+msgid "Solo stem"
+msgstr "Stem solo"
+
+msgid "Split"
+msgstr "Teilen"
+
+msgid "Start queue"
+msgstr "Warteschlange starten"
+
+msgid "Stop capture"
+msgstr "Erfassung stoppen"
+
+msgid "Swap decks"
+msgstr "Decks tauschen"
+
+msgid "Target deck"
+msgstr "Zieldeck"
+
+msgid "The recording changed. Saved edits were kept."
+msgstr "Die Aufnahme hat sich geändert. Eigene Änderungen bleiben erhalten."
+
+msgid "Timing"
+msgstr "Zeitverlauf"
+
+msgid "Timing CSV"
+msgstr "Zeitverlauf als CSV"
+
+msgid "Track limit (s, 0 = off)"
+msgstr "Zeitlimit je Titel (s, 0 = aus)"
+
+msgid "Tracks"
+msgstr "Titel"
+
+msgid "Trim"
+msgstr "Randstille"
+
+msgid "UI ticks"
+msgstr "Aktualisierungen"
+
+msgid "Unmute stem"
+msgstr "Stem einschalten"
+
+msgid "Verse"
+msgstr "Strophe"
+
+msgid "−1 bar"
+msgstr "−1 Takt"
+
+msgid "Restore selection"
+msgstr "Auswahl wiederherstellen"

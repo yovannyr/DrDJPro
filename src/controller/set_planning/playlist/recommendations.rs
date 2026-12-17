@@ -27,13 +27,13 @@ struct Hit {
     breakdown: Option<drdjpro_ui_spike::PairComparison>,
 }
 
-fn score(a: PlanningRef<'_>, b: PlanningRef<'_>, plays: u32) -> Option<(f64, Hit)> {
+fn score(a: PlanningRef<'_>, b: PlanningRef<'_>, plays: u32, similar: bool) -> Option<(f64, Hit)> {
     let harmonic = a
         .key
         .zip(b.key)
         .is_some_and(|(x, y)| x.harmonic_mix_with(y));
     let bpm = a.bpm.zip(b.bpm).map(|(x, y)| (x - y).abs());
-    if bpm.is_some_and(|delta| delta > 10.) {
+    if !similar && bpm.is_some_and(|delta| delta > 10.) {
         return None;
     }
     let energy = a
@@ -50,7 +50,11 @@ fn score(a: PlanningRef<'_>, b: PlanningRef<'_>, plays: u32) -> Option<(f64, Hit
     if musical <= 0. {
         return None;
     }
-    let total = musical + b.rating_percent.map_or(0., |r| f64::from(r) / 10.);
+    let total = if similar {
+        musical + 10. * f64::from(a.key.is_some() && a.key == b.key)
+    } else {
+        musical + b.rating_percent.map_or(0., |r| f64::from(r) / 10.)
+    };
     Some((
         total,
         Hit {
@@ -83,9 +87,13 @@ fn components(track: PlanningRef<'_>) -> drdjpro_ui_spike::PairFeatures {
     }
 }
 
+#[derive(Default)]
 struct RankOptions {
     same_genre: bool,
     footer: bool,
+    library: bool,
+    similar: bool,
+    loaded: [Option<i32>; 2],
 }
 
 fn rank(
@@ -94,7 +102,13 @@ fn rank(
     history: HashMap<i32, (u64, u32)>,
     cutoff: u64,
     preferences: HashMap<i32, bool>,
-    RankOptions { same_genre, footer }: RankOptions,
+    RankOptions {
+        same_genre,
+        footer,
+        library,
+        similar,
+        loaded,
+    }: RankOptions,
     cancel: &Cancellation,
 ) -> Result<Vec<Hit>, String> {
     let mut origin = None;
@@ -109,7 +123,7 @@ fn rank(
     let mut best = BTreeMap::new();
     for row in catalog.rows() {
         cancel.check()?;
-        if row.id == source || !row.available || row.avoid {
+        if row.id == source || !row.available || row.avoid || loaded.contains(&Some(row.id)) {
             continue;
         }
         let history = history.get(&row.id);
@@ -117,7 +131,7 @@ fn rank(
             continue;
         }
         let plays = history.map_or(0, |h| h.1);
-        let Some((score, mut hit)) = score(anchor, row, plays) else {
+        let Some((score, mut hit)) = score(anchor, row, plays, similar) else {
             continue;
         };
         if (same_genre && !hit.genre)
@@ -144,8 +158,11 @@ fn rank(
         {
             continue;
         }
+        if library && !row.path.is_file() {
+            continue;
+        }
         hit.title = row.name.to_owned();
-        if !footer {
+        if !footer && !library {
             hit.breakdown = Some(drdjpro_ui_spike::compare_catalog_pair(
                 &components(anchor),
                 &components(row),
@@ -160,6 +177,72 @@ fn rank(
 }
 
 impl AudioController {
+    /// The library's local top ten share the planner's evidence. Only a live
+    /// transition applies history, availability of both decks and DJ feedback.
+    pub(in crate::controller) fn local_track_matches(
+        &self,
+        source: i32,
+        similar: bool,
+        loaded: [Option<i32>; 2],
+    ) -> super::super::Task<Vec<(i32, String)>> {
+        let library = self.library.borrow();
+        let catalog = library.whole_planning_catalog();
+        let history = if similar {
+            HashMap::new()
+        } else {
+            library.recommendation_history()
+        };
+        let store = self.playlist_store();
+        let cutoff =
+            (chrono::Utc::now().timestamp_millis().max(0) as u64).saturating_sub(86_400_000);
+        Box::new(move |cancel| {
+            cancel.check()?;
+            let preferences = match store {
+                Ok(store) if !similar => store.preferences(source)?,
+                _ => HashMap::new(),
+            };
+            let hits = rank(
+                catalog,
+                source,
+                history,
+                cutoff,
+                preferences,
+                RankOptions {
+                    library: true,
+                    similar,
+                    loaded,
+                    ..Default::default()
+                },
+                cancel,
+            )?;
+            Ok(hits
+                .into_iter()
+                .map(|h| {
+                    let mut facts = vec![format!("{}%", h.score)];
+                    if let Some(delta) = h.bpm_delta {
+                        facts.push(format!("Δ {delta:.1} BPM"));
+                    }
+                    if let Some(delta) = h.energy_delta {
+                        facts.push(format!(
+                            "Δ {} {delta}/10",
+                            crate::message_text::native("Energy")
+                        ));
+                    }
+                    if h.key {
+                        facts.push(crate::message_text::native("Key"));
+                    }
+                    if h.genre {
+                        facts.push(crate::message_text::native("Genre"));
+                    }
+                    if let Some(vote) = h.preference {
+                        facts.push(if vote { "Feedback +6" } else { "Feedback −6" }.into());
+                    }
+                    (h.id, format!("{} · {}", h.title, facts.join(" · ")))
+                })
+                .collect())
+        })
+    }
+
     pub(super) fn wire_recommendation_feedback(self: &Rc<Self>, panel: &crate::PlanningDialog<'_>) {
         panel.set_feedback_total(0);
         panel.set_feedback_accepted(0);
@@ -182,7 +265,7 @@ impl AudioController {
                         id == source
                             && rev == library.revision()
                             && !footer
-                            && genre == panel.get_auto_same_genre()
+                            && genre == (panel.get_auto_same_genre() && !panel.get_auto_play())
                             && generation == c.library_generation.get()
                     })
                 && panel
@@ -310,7 +393,7 @@ impl AudioController {
                 .and_then(|path| lib.track_id_for_path(path))
         };
         let days = panel.get_recommendation_days().clamp(1, 365) as u16;
-        let same_genre = panel.get_auto_same_genre();
+        let same_genre = panel.get_auto_same_genre() && !panel.get_auto_play();
         let context = (
             id.unwrap_or_default(),
             lib.revision(),
@@ -352,7 +435,11 @@ impl AudioController {
                     history,
                     cutoff,
                     preferences,
-                    RankOptions { same_genre, footer },
+                    RankOptions {
+                        same_genre,
+                        footer,
+                        ..Default::default()
+                    },
                     cancel,
                 )
             }));

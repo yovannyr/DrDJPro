@@ -3,7 +3,7 @@
 use rodio::Source;
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc,
     },
     time::Duration,
@@ -12,13 +12,14 @@ use std::{
 const CUE: u64 = 1 << 32;
 const SMOOTH: u64 = 1 << 33;
 
-pub struct DeckMixControl(AtomicU64, AtomicBool, AtomicBool);
+pub struct DeckMixControl(AtomicU64, AtomicBool, AtomicBool, AtomicU32);
 impl DeckMixControl {
     pub fn new() -> Arc<Self> {
         Arc::new(Self(
             AtomicU64::new(u64::from(1f32.to_bits())),
             AtomicBool::new(false),
             AtomicBool::new(false),
+            AtomicU32::new(1f32.to_bits()),
         ))
     }
     #[cfg(test)]
@@ -28,6 +29,9 @@ impl DeckMixControl {
     /// Apply a discrete routing decision on the next source frame, cancelling any ramp.
     pub fn set_gain(&self, gain: f32) {
         self.publish_gain(gain, false);
+    }
+    pub(crate) fn set_cut_gain(&self, gain: f32) {
+        self.3.store(gain.to_bits(), Ordering::Release);
     }
     /// Dezipper continuous fader motion on the program path only.
     pub fn set_smooth_gain(&self, gain: f32) {
@@ -66,7 +70,7 @@ impl DeckMixControl {
     }
 }
 pub struct CueSend<S> {
-    stems: Option<Arc<crate::stem_control::Control>>,
+    render: Option<Arc<crate::deck_render::RenderControl>>,
     stem_pfl: Option<[f32; 2]>,
     source: S,
     control: Arc<DeckMixControl>,
@@ -83,7 +87,7 @@ impl<S: Source> CueSend<S> {
     pub fn new(source: S, control: Arc<DeckMixControl>) -> Self {
         let ramp_frames = source.sample_rate().saturating_mul(3).div_ceil(1000).max(1);
         Self {
-            stems: None,
+            render: None,
             stem_pfl: None,
             source,
             control,
@@ -123,8 +127,8 @@ impl<S> CueSend<S> {
         }
     }
 
-    pub(crate) fn with_stems(mut self, stems: Arc<crate::stem_control::Control>) -> Self {
-        self.stems = Some(stems);
+    pub(crate) fn with_render(mut self, render: Arc<crate::deck_render::RenderControl>) -> Self {
+        self.render = Some(render);
         self
     }
 }
@@ -133,13 +137,23 @@ impl<S: Source> Iterator for CueSend<S> {
     fn next(&mut self) -> Option<f32> {
         let sample = self.source.next()?;
         if self.channel == 0 {
-            let state = self.control.0.load(Ordering::Acquire);
+            // Read the gate before the normal gain: the control thread publishes
+            // the endpoint before retiring a fired cut. Cue remains pre-fader.
+            let cut = self.render.as_ref().and_then(|r| r.cut_route());
+            let mut state = self.control.0.load(Ordering::Acquire);
+            if let Some(incoming) = cut {
+                state &= CUE;
+                if incoming {
+                    state |= u64::from(self.control.3.load(Ordering::Acquire));
+                }
+            }
             self.advance_gain(state);
             self.cue = state & CUE != 0;
             // Publish what this actual source frame contains, not a later UI request.
             self.stem_pfl = self
-                .stems
+                .render
                 .as_ref()
+                .map(|r| &r.stems)
                 .filter(|s| s.cued())
                 .map(|s| s.cue_frame());
             self.control
