@@ -152,7 +152,7 @@ impl AudioController {
         let (out, into) = if use_sections(&run.options) {
             (
                 self.mix_sections(run.program, &run.plan.entries[run.index], source),
-                self.mix_sections(target, &run.plan.entries[run.next], incoming),
+                self.mix_sections(target, run.incoming()?, incoming),
             )
         } else {
             (Vec::new(), Vec::new())

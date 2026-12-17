@@ -570,6 +570,7 @@ pub struct AudioController {
     source_monitor: RefCell<source_monitor::State>,
     recorder: RefCell<recorder::State>,
     broadcasting: RefCell<broadcasting::State>,
+    queue_browser: RefCell<auto_queue::Browser>,
     auto_queue: RefCell<Option<auto_queue::Run>>,
     auto_queue_preview: RefCell<Option<auto_queue::Plan>>,
     mix_preferences: RefCell<auto_queue::preferences::State>,
@@ -858,6 +859,7 @@ impl AudioController {
             source_monitor: RefCell::default(),
             recorder: RefCell::default(),
             broadcasting: RefCell::default(),
+            queue_browser: RefCell::default(),
             auto_queue: RefCell::default(),
             auto_queue_preview: RefCell::default(),
             mix_preferences: RefCell::default(),
@@ -2146,6 +2148,11 @@ impl AudioController {
         ui.on_library_tab_selected(move |tab| {
             if let Some(c) = weak.upgrade() {
                 let Some(ui) = c.ui.upgrade() else { return };
+                if tab == 6 {
+                    ui.set_library_tab(tab);
+                    c.list_queue_sets(&ui);
+                    return;
+                }
                 if !(0..=5).contains(&tab) {
                     ui.set_status("Invalid library tab".into());
                     return;
@@ -8929,6 +8936,7 @@ impl AudioController {
         self.maintain_sync(self.engine.borrow().control_now());
         self.poll_mix_preferences();
         self.poll_auto_queue();
+        self.poll_queue_browser();
         self.save_library();
         self.poll_device_switch();
         self.poll_metadata_diagnosis();
@@ -9896,7 +9904,12 @@ impl AudioController {
                 17 => {
                     c.controller_browse_pending.set(0);
                     c.controller_browse_row.set(None);
-                    ui.invoke_library_tab_selected((ui.get_library_tab() + 1) % 6);
+                    ui.invoke_library_tab_selected(match ui.get_library_tab() {
+                        4 => 6,
+                        6 => 5,
+                        5 => 0,
+                        tab => tab + 1,
+                    });
                 }
                 27 => c.prep_action(0),
                 16 => {
@@ -11472,6 +11485,7 @@ mod tests {
     mod smart_playlist_workflow {
         use super::*;
         include!("controller/set_planning/playlist_tests.rs");
+        include!("controller/auto_queue/browser_tests.rs");
     }
     mod gig_workflow {
         use super::*;

@@ -6926,3 +6926,39 @@ msgstr "Werkzeuge ausblenden"
 
 msgid "Details"
 msgstr "Details"
+
+msgid "Set preview"
+msgstr "Set-Vorschau"
+
+msgid "Playing now"
+msgstr "Läuft"
+
+msgid "Played"
+msgstr "Gespielt"
+
+msgid "Up next"
+msgstr "Als Nächstes"
+
+msgid "Later"
+msgstr "Danach"
+
+msgid "Last track"
+msgstr "Letzter Titel"
+
+msgid "Loading"
+msgstr "Lädt"
+
+msgid "My sets"
+msgstr "Meine Sets"
+
+msgid "Start set"
+msgstr "Set starten"
+
+msgid "Replace next set"
+msgstr "Vormerkung ersetzen"
+
+msgid "Clear next set"
+msgstr "Vormerkung aufheben"
+
+msgid "Prep list"
+msgstr "Prep-Liste"

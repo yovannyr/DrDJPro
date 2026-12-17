@@ -2542,3 +2542,118 @@ fn prepare_keeps_decks_in_place_and_scrolls_tools_and_tracks_independently() {
         assert_eq!(hits.get(), 0);
     }
 }
+
+#[test]
+fn live_queue_fits_lower_library_and_preserves_decks() {
+    i_slint_backend_testing::init_no_event_loop();
+    for (width, height, mode, locale, tab, preview) in [
+        (
+            850.,
+            600.,
+            LayoutMode::Classic,
+            "x-drdj-es",
+            "Cola pestaña de biblioteca",
+            "Vista previa",
+        ),
+        (
+            1280.,
+            720.,
+            LayoutMode::Modern,
+            "x-drdj-en",
+            "Queue library tab",
+            "Set preview",
+        ),
+        (
+            1920.,
+            1032.,
+            LayoutMode::Modern,
+            "x-drdj-de",
+            "Warteschlange Bibliothek-Tab",
+            "Set-Vorschau",
+        ),
+        (
+            1920.,
+            1032.,
+            LayoutMode::Classic,
+            "x-drdj-de",
+            "Warteschlange Bibliothek-Tab",
+            "Set-Vorschau",
+        ),
+    ] {
+        let ui = AppWindow::new().unwrap();
+        message_text::wire(&ui);
+        slint::select_bundled_translation(locale).unwrap();
+        ui.set_view_mode(mode);
+        ui.set_audio_enabled(true);
+        ui.set_left_playing(true);
+        ui.set_library_query("Soul".into());
+        ui.set_library_tab(4);
+        let weak = ui.as_weak();
+        ui.on_library_tab_selected(move |tab| weak.unwrap().set_library_tab(tab));
+        let p = ui.planning_dialog();
+        p.set_auto_play(true);
+        p.set_auto_play_seconds(10);
+        p.set_auto_active(true);
+        p.set_auto_index(7);
+        p.set_auto_next_index(-1);
+        p.set_queue_name("01 – Ankommen mit Soul".into());
+        let next = "02 – Der erste Groove";
+        p.set_queue_pending(next.into());
+        p.set_queue_sets(slint::ModelRc::new(slint::VecModel::from(
+            vec![next.into()],
+        )));
+        p.set_queue_selection(0);
+        let tracks = |items: &[&str]| {
+            slint::ModelRc::new(slint::VecModel::from(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, title)| slint::SharedString::from(format!("{}. {title}", i + 1)))
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        p.set_auto_order(tracks(&[
+            "Sade – Smooth Operator",
+            "Bill Withers – Lovely Day",
+            "Al Green – Let's Stay Together",
+            "Marvin Gaye – What's Going On",
+            "Stevie Wonder – As",
+            "Aretha Franklin – Respect",
+            "Chris Rea – Josephine",
+            "Dave Stewart & Candy Dulfer – Lily Was Here",
+        ]));
+        p.set_queue_preview(tracks(&[
+            "Fugees – Killing Me Softly",
+            "Shanice – I Love Your Smile",
+            "Soul II Soul – Back To Life",
+            "Jamiroquai – Virtual Insanity",
+            "Chic – Good Times",
+        ]));
+        ui.window().set_size(slint::LogicalSize::new(width, height));
+        ui.show().unwrap();
+        slint::platform::update_timers_and_animations();
+        let geometry = |label: &str| {
+            let item = ElementHandle::find_by_accessible_label(&ui, label)
+                .next()
+                .unwrap_or_else(|| panic!("missing {label} at {width}"));
+            (item.absolute_position(), item.size())
+        };
+        let header = geometry(tab);
+        assert!(header.0.x + header.1.width <= width);
+        click(&ui, tab);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(ui.get_library_tab(), 6);
+        assert_eq!(geometry(tab).0, header.0);
+        let list = geometry(preview);
+        assert!(
+            list.1.height >= 23. && list.0.y + list.1.height <= height + 1.,
+            "{width}: {list:?}"
+        );
+        assert_eq!(ui.get_library_query(), "Soul");
+        assert!(ui.get_left_playing());
+        ui.invoke_library_tab_selected(4);
+        assert_eq!(p.get_auto_index(), 7);
+        assert_eq!(p.get_queue_pending(), next);
+        ui.hide().unwrap();
+    }
+}

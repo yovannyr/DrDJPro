@@ -6926,3 +6926,39 @@ msgstr "Hide tools"
 
 msgid "Details"
 msgstr "Details"
+
+msgid "Set preview"
+msgstr "Set preview"
+
+msgid "Playing now"
+msgstr "Playing now"
+
+msgid "Played"
+msgstr "Played"
+
+msgid "Up next"
+msgstr "Up next"
+
+msgid "Later"
+msgstr "Later"
+
+msgid "Last track"
+msgstr "Last track"
+
+msgid "Loading"
+msgstr "Loading"
+
+msgid "My sets"
+msgstr "My sets"
+
+msgid "Start set"
+msgstr "Start set"
+
+msgid "Replace next set"
+msgstr "Replace next set"
+
+msgid "Clear next set"
+msgstr "Clear next set"
+
+msgid "Prep list"
+msgstr "Prep list"

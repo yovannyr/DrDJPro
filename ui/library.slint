@@ -1,3 +1,4 @@
+import { PlanningDialog } from "set-planning.slint";
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
 import { Slider, SpinBox, LineEdit, ListView, ScrollView, ComboBox, CheckBox } from "std-widgets.slint";
@@ -372,6 +373,89 @@ component LibraryTabButton inherits LibraryButton {
     tab-style: true;
 }
 
+component QueueRows inherits Rectangle {
+    in property <[string]> rows;
+    in property <int> current: -1;
+    in property <int> next: -1;
+    in property <bool> live;
+    clip: true;
+    background: #10161c;
+    function follow() {
+        list.content-y = -clamp(root.current * 23px - 23px, 0px, max(0px, list.content-height - list.height));
+    }
+    changed current => { root.follow(); }
+    changed height => { root.follow(); }
+    changed rows => { root.follow(); }
+    list := ScrollView {
+        width: parent.width; height: parent.height;
+        accessible-role: groupbox; accessible-label: root.live ? @tr("Queue") : @tr("Set preview");
+        content-width: self.visible-width;
+        content-height: root.rows.length * 23px;
+        for title[i] in root.rows : Rectangle {
+            y: i * 23px; height: 23px; width: list.content-width - 14px;
+            background: i == root.current ? #174b49 : mod(i, 2) == 0 ? #171f28 : #111922;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 14px; spacing: 6px;
+                Text { text: title; color: i < root.current ? #93a6b8 : #edf4fa; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                if root.live : Text {
+                    text: (i == root.current ? @tr("Playing now") : i < root.current ? @tr("Played") : i == root.next ? @tr("Up next") : @tr("Later"))
+                        + (i + 1 == root.rows.length ? "  ·  " + @tr("Last track") : "");
+                    font-size: 11px; vertical-alignment: center; color: i == root.current ? #75ffda : #a9c5df;
+                }
+            }
+        }
+    }
+    ScrollContrast { edge: list.width; viewport: list.height; extent: list.content-height; offset: list.content-y; }
+}
+
+component LiveQueuePane inherits VerticalLayout {
+    spacing: 3px;
+    HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text {
+            text: PlanningDialog.auto-active ? (PlanningDialog.queue-starting ? @tr("Loading") : @tr("Playing now")) + "  ·  " + PlanningDialog.queue-name : @tr("Queue");
+            color: #73e5cb; font-size: 13px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+        }
+        if PlanningDialog.auto-active && !PlanningDialog.queue-starting : Text {
+            text: @tr("Track {} of {}", PlanningDialog.auto-index + 1, PlanningDialog.auto-order.length);
+            vertical-alignment: center; color: #cfdeed; font-size: 12px;
+        }
+        Text {
+            text: PlanningDialog.auto-active && !PlanningDialog.auto-play ? @tr("DJ mix") : @tr("Auto Play") + "  ·  " + PlanningDialog.auto-play-seconds + " s";
+            vertical-alignment: center; color: #a7c7e5; font-size: 12px;
+        }
+        if PlanningDialog.auto-active : LibraryButton { text: @tr("Take over"); clicked => { PlanningDialog.auto-action(3, 0); } }
+    }
+    if PlanningDialog.auto-active : QueueRows {
+        live: true; rows: PlanningDialog.auto-order;
+        current: PlanningDialog.auto-index; next: PlanningDialog.auto-next-index;
+        vertical-stretch: 1;
+    }
+    if PlanningDialog.queue-pending != "" : HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text { text: @tr("Up next") + "  ·  " + PlanningDialog.queue-pending; color: #ffc474; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; font-size: 12px; }
+        LibraryButton { text: @tr("Clear next set"); enabled: !PlanningDialog.queue-locked; clicked => { PlanningDialog.queue-clear(); } }
+    }
+    HorizontalLayout {
+        height: 22px; spacing: 6px;
+        Text { text: @tr("My sets"); color: #bdd9f2; font-size: 12px; vertical-alignment: center; }
+        ComboBox {
+            height: 22px; min-width: 90px; horizontal-stretch: 1;
+            model: PlanningDialog.queue-sets; current-index: PlanningDialog.queue-selection;
+            accessible-label: @tr("My sets");
+            selected(value) => { PlanningDialog.queue-select(self.current-index); }
+        }
+        LibraryButton {
+            text: !PlanningDialog.auto-active ? @tr("Start set") : PlanningDialog.queue-pending == "" ? @tr("Up next") : @tr("Replace next set");
+            active: self.enabled;
+            enabled: PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
+            clicked => { PlanningDialog.queue-commit(PlanningDialog.auto-active); }
+        }
+    }
+    if PlanningDialog.queue-error != "" : Text { text: MessageText.display(PlanningDialog.queue-error); color: #ffc474; font-size: 11px; height: 16px; overflow: elide; }
+    QueueRows { rows: PlanningDialog.queue-preview; vertical-stretch: 1; }
+}
+
 export component TrackLibrary inherits Rectangle {
     private property <int> prepare-group;
     private property <bool> tools-folded;
@@ -698,19 +782,21 @@ export component TrackLibrary inherits Rectangle {
         Rectangle {
             // Wrap the existing search and load controls together when translated tabs need the space.
             private property <bool> stacked: tabs.preferred-width + 6px + actions.min-width > self.width;
-            height: self.stacked ? 48px : 22px;
+            height: self.stacked && root.tab != 6 ? 48px : 22px;
             tabs := HorizontalLayout {
                 x: 0px; y: 0px; width: self.preferred-width; height: 22px;
                 spacing: 2px;
                 LibraryButton { active: root.tab == 4 && root.can-analyze; text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
-                for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Prep Queue")] : LibraryTabButton {
-                    text: title; active: root.tab == index;
+                for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Queue"), @tr("Prep Queue")] : LibraryTabButton {
+                    private property <int> target: index == 5 ? 6 : index == 6 ? 5 : index;
+                    text: index == 6 && root.width < 820px ? @tr("Prep list") : title; active: root.tab == self.target;
                     enabled: !root.busy || root.analysis-running;
                     accessible-label: title + @tr(" library tab");
-                    clicked => { root.tab-selected(index); }
+                    clicked => { root.tab-selected(self.target); }
                 }
             }
             actions := HorizontalLayout {
+                visible: root.tab != 6;
                 x: parent.stacked ? 0px : tabs.width + 6px;
                 y: parent.stacked ? 26px : 0px;
                 width: parent.width - self.x; height: 22px;
@@ -729,6 +815,17 @@ export component TrackLibrary inherits Rectangle {
                 LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
             }
         }
+        // Only one pane participates in height allocation. Keep the table alive
+        // so its scroll position and keyboard references survive browsing sets.
+        Rectangle {
+            vertical-stretch: 1;
+            if root.tab == 6 : LiveQueuePane {
+                width: parent.width; height: parent.height;
+            }
+            VerticalLayout {
+                visible: root.tab != 6;
+                width: parent.width; height: parent.height;
+                spacing: 2px;
         if tab == 3 : HorizontalLayout {
             session-name := LineEdit { placeholder-text: @tr("Session name"); enabled: !root.mix-capture-active; }
             LibraryButton {
@@ -1741,6 +1838,8 @@ export component TrackLibrary inherits Rectangle {
             Text { text: MessageText.display(storage-text); accessible-role: text; accessible-label: @tr("Library storage status"); color: save-failed ? #ffae58 : #9faec2; font-size: 11px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
             if root.job-active : LibraryButton { text: @tr("Cancel"); accessible-label: @tr("Cancel background load or import"); clicked => { root.cancel-job(); } }
             if save-failed : LibraryButton { text: @tr("Retry save"); accessible-label: @tr("Retry library save"); clicked => { root.retry-save(); } }
+        }
+            }
         }
     }
 }
