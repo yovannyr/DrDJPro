@@ -215,7 +215,7 @@ impl AudioController {
             ui.global::<StemDialog>().set_status(s.into());
         }
     }
-    fn refresh_stems(&self) {
+    pub(super) fn refresh_stems(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<StemDialog>();
         let mut state = self.stems.borrow_mut();

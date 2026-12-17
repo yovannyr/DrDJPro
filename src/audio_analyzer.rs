@@ -23,7 +23,7 @@ const MAX_RESETS: u32 = 8;
 /// Ab diesem Anteil fehlerhafter Pakete gilt die Datei als korrupt.
 const CORRUPT_ERROR_RATIO: f64 = 0.10;
 /// Ziel-Lautheit in LUFS (integrated), auf die der Gain normalisiert.
-const TARGET_LUFS: f64 = -14.0;
+pub(crate) const TARGET_LUFS: f64 = -14.0;
 /// Erlaubter Gain-Bereich (linear): ca. -20 dB bis +12 dB.
 const MIN_GAIN: f64 = 0.1;
 const MAX_GAIN: f64 = 4.0;

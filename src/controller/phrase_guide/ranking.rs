@@ -10,6 +10,7 @@ const ENERGY_WARNING_PERCENT: u8 = 40;
 pub(super) struct Ranked {
     pub hits: Vec<Suggestion>,
     pub energy_gap: bool,
+    pub rejected: [usize; 5],
 }
 
 #[derive(Clone, Copy)]
@@ -23,6 +24,7 @@ pub(super) struct Suggestion {
     pub energy_delta: f32,
     pub energy_warning: bool,
     pub levels: Option<(f32, f32)>,
+    pub keys: [Option<measurements::Tonality>; 2],
     pub smoothness: f32,
     pub description: &'static str,
 }
@@ -88,6 +90,45 @@ fn describe(a: Phrase, b: Phrase, delta: f32, smoothness: f32) -> &'static str {
     }
 }
 
+fn candidates<'a>(deck: &'a Deck, map: &'a Map) -> std::borrow::Cow<'a, [Phrase]> {
+    if !deck.structure.section_view {
+        return std::borrow::Cow::Borrowed(&map.phrases);
+    }
+    let input = deck
+        .structure
+        .list
+        .iter()
+        .filter(|s| s.bars != 0 && s.kind != "Trim")
+        .filter_map(|s| {
+            if map.grid.bar_start_ms(s.bar) != Some(s.start) {
+                return None;
+            }
+            let kind = match s.kind.as_str() {
+                "Intro" => PhraseType::Intro,
+                "Outro" => PhraseType::Outro,
+                "Break" | "Breakdown" => PhraseType::Break,
+                "Buildup" | "PreChorus" => PhraseType::Buildup,
+                "Verse" => PhraseType::Verse,
+                "Chorus" | "PostChorus" => PhraseType::Chorus,
+                "Drop" => PhraseType::Drop,
+                "Bridge" => PhraseType::Bridge,
+                _ => PhraseType::Custom,
+            };
+            let evidence = map.at(s.start).map(|(_, p)| p);
+            Some(Phrase {
+                kind,
+                bar: s.bar,
+                bars: s.bars,
+                start: s.start,
+                end: s.end,
+                confidence: evidence.map_or(0., |p| p.confidence),
+                energy: evidence.map_or(0., |p| p.energy),
+            })
+        })
+        .collect();
+    std::borrow::Cow::Owned(input)
+}
+
 pub(super) fn rank(
     source: &Deck,
     target: &Deck,
@@ -108,27 +149,15 @@ pub(super) fn rank(
     {
         return Ranked::default();
     }
-    let key = source
-        .key
-        .or(am.detected_key)
-        .zip(target.key.or(bm.detected_key))
-        .and_then(|(a, b)| a.relationship_to(b))
-        .map(|r| match r.rating {
-            HarmonicRating::Perfect => 1.,
-            HarmonicRating::Good => 0.75,
-            HarmonicRating::Fair => 0.45,
-            HarmonicRating::Poor => 0.15,
-        });
     let floor = |v: u8| 1. - f32::from(v) / 100.;
-    if o.key && key.is_none_or(|k| k < floor(o.key_tol)) {
-        return Ranked::default();
-    }
     let mut ranked = Ranked {
         hits: Vec::with_capacity(LIMIT + 1),
-        energy_gap: false,
+        ..Default::default()
     };
+    let from = candidates(source, am);
+    let to = candidates(target, bm);
     let remaining_ms = bm.duration.saturating_sub(bpos) as f64 / matched_rate;
-    for &a in &am.phrases {
+    for &a in from.iter() {
         let wait_ms = a.start.saturating_sub(apos) as f64 / reference_rate;
         // Allow one 250 ms redraw interval, the renderer lead and the jump fade.
         if wait_ms < 350. || wait_ms + 15. >= remaining_ms {
@@ -136,8 +165,23 @@ pub(super) fn rank(
         }
         let follower_at_jump = bpos as f64 + wait_ms * matched_rate;
         let out = edge(am, a, true);
-        for &b in &bm.phrases {
+        let outgoing = measurements::key_at(source, a.start.saturating_sub(1), reference_rate);
+        for &b in to.iter() {
             if bm.duration.saturating_sub(b.start) as f64 / matched_rate < 15. {
+                continue;
+            }
+            let incoming = measurements::key_at(target, b.start, matched_rate);
+            let key = outgoing
+                .zip(incoming)
+                .and_then(|(left, right)| left.key.relationship_to(right.key))
+                .map(|r| match r.rating {
+                    HarmonicRating::Perfect => 1.,
+                    HarmonicRating::Good => 0.75,
+                    HarmonicRating::Fair => 0.45,
+                    HarmonicRating::Poor => 0.15,
+                });
+            if o.key && key.is_none_or(|k| k < floor(o.key_tol)) {
+                ranked.rejected[0] += 1;
                 continue;
             }
             let entry = edge(bm, b, false);
@@ -146,6 +190,7 @@ pub(super) fn rank(
                 && levels.is_some_and(|(a, b)| a.gap_cmp(b, ENERGY_WARNING_PERCENT).is_ge());
             if o.energy && levels.is_none_or(|(a, b)| a.gap_cmp(b, o.energy_tol).is_gt()) {
                 ranked.energy_gap |= energy_warning;
+                ranked.rejected[if levels.is_some() { 1 } else { 2 }] += 1;
                 continue;
             }
             let (gap, energy_delta, smoothness) = flow(out, entry);
@@ -171,6 +216,7 @@ pub(super) fn rank(
                 }
             }
             if alignment < floor(o.phrase_tol) {
+                ranked.rejected[3] += 1;
                 continue;
             }
             let jump_ms = (b.start as f64 - follower_at_jump).abs() / matched_rate;
@@ -187,6 +233,7 @@ pub(super) fn rank(
             }
             let score = sum / weight;
             if score < floor(o.global) {
+                ranked.rejected[4] += 1;
                 continue;
             }
             let row = Suggestion {
@@ -199,6 +246,7 @@ pub(super) fn rank(
                 energy_delta,
                 energy_warning,
                 levels: levels.map(|(a, b)| (a.level(), b.level())),
+                keys: [outgoing, incoming],
                 smoothness,
                 description: describe(a, b, energy_delta, smoothness),
             };

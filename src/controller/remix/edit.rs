@@ -14,6 +14,52 @@ fn phrase_cuts(starts_ms: &[u64], rate: u32, frames: usize) -> Result<Option<Vec
     Ok((cuts.len() > 2).then_some(cuts))
 }
 
+// Preserve any unclassified lead-in or gap as its own slice. Project::apply_cuts
+// validates the complete arrangement before replacing a previous edit.
+fn section_cuts(
+    project: &mut Project,
+    sections: &[crate::track_structure::Section],
+) -> Result<(), String> {
+    if sections.is_empty() {
+        return Err("No active section.".into());
+    }
+    let rate = project.source.rate;
+    let frames = project.source.frames;
+    let duration = frames as u128 * 1000 / u128::from(rate);
+    let frame = |ms| crate::looping::frame_at(Duration::from_millis(ms), rate);
+    let mut cuts = vec![0, frames];
+    let mut labels = BTreeMap::new();
+    for section in sections {
+        let start = frame(section.start);
+        let end = if u128::from(section.end) == duration {
+            frames
+        } else {
+            frame(section.end)
+        };
+        if start >= end || end > frames {
+            return Err("Invalid remix slice boundaries.".into());
+        }
+        cuts.extend([start, end]);
+        labels.insert(start, section);
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    project.apply_cuts(&cuts)?;
+    for slice in &mut project.slices {
+        if let Some(section) = labels.get(&slice.start) {
+            let kind = crate::track_structure::KINDS
+                .iter()
+                .position(|&kind| kind == section.kind.as_str())
+                .unwrap_or_default();
+            slice.tint = (1 + kind % 7) as u8;
+            project
+                .labels
+                .insert(slice.id, section.label.trim().chars().take(48).collect());
+        }
+    }
+    Ok(())
+}
+
 fn next_id(p: &Project) -> Result<u32, String> {
     p.slices
         .iter()
@@ -198,6 +244,11 @@ impl AudioController {
                             ..first
                         },
                     );
+                } else if d.get_mode() == 4 {
+                    self.refresh_phrase_guide(&ui, e.deck, &engine.snapshot(e.deck));
+                    let sections = self.track_sections(e.deck);
+                    section_cuts(&mut e.project, &sections)?;
+                    d.set_status("Sliced at section boundaries.".into());
                 } else {
                     let snap = engine.snapshot(e.deck);
                     let source = &e.source.identity;
@@ -350,7 +401,7 @@ impl AudioController {
                     description: d.get_description().trim().chars().take(256).collect(),
                     labels: e.project.labels.clone(),
                     repeat: d.get_repeat(),
-                    mode: d.get_mode().clamp(0, 3) as u8,
+                    mode: d.get_mode().clamp(0, 4) as u8,
                     interval: d
                         .get_interval()
                         .clamp(0, if d.get_mode() == 2 { 1 } else { 2 })

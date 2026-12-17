@@ -41,10 +41,34 @@ impl AudioController {
         Ok((item.id, item.revision))
     }
 
+    /// Keep unavailable entries in the report without reusing an ID for a
+    /// different file. Unlike live playback a cue batch can skip such rows.
+    pub(in crate::controller) fn playlist_cue_sources(
+        &self,
+    ) -> Result<Vec<(i32, std::path::PathBuf)>, String> {
+        self.open_mix_identity()?;
+        let state = self.set_planning.borrow();
+        let saved = state
+            .stored_playlists
+            .opened
+            .as_ref()
+            .ok_or("Open a saved playlist")?;
+        let library = self.library.borrow();
+        Ok(saved
+            .draft
+            .entries
+            .iter()
+            .map(|entry| {
+                let id = live_track(&library, entry).map_or(0, |track| track.id);
+                (id, entry.path.clone())
+            })
+            .collect())
+    }
+
     pub(in crate::controller) fn playlist_mix_plan(
         &self,
     ) -> Result<crate::controller::auto_queue::Plan, String> {
-        use crate::controller::auto_queue::{Item, Plan};
+        use crate::controller::auto_queue::{Item, Origin, Plan};
         let identity = self.open_mix_identity()?;
         let state = self.set_planning.borrow();
         let saved = state
@@ -63,14 +87,32 @@ impl AudioController {
             .map(|entry| {
                 let t =
                     live_track(&library, entry).ok_or("Resolve missing tracks before Automix")?;
-                Ok(Item {
-                    id: t.id,
-                    path: t.path.clone(),
-                    hint: t.metadata.analysis.as_ref().map_or(0., |a| a.bpm),
-                })
+                Ok(Item::from(t))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        Ok(Plan { identity, entries })
+        Ok(Plan {
+            generation: self.library_generation.get(),
+            origin: Origin::Playlist(identity),
+            entries,
+        })
+    }
+
+    // Closing the dialog drops its storage, not the running queue. A new
+    // revision or deletion observed in this session invalidates its snapshot.
+    pub(in crate::controller) fn mix_playlist_current(&self, (id, revision): (i64, i64)) -> bool {
+        let state = self.set_planning.borrow();
+        let storage = &state.stored_playlists;
+        if state.session.is_none() {
+            return true;
+        }
+        let opened = storage.opened.as_ref().map(|saved| &saved.summary);
+        if opened.is_some_and(|s| s.id == id && s.revision != revision) {
+            return false;
+        }
+        if let Some(summary) = storage.choices.iter().find(|s| s.id == id) {
+            return summary.revision == revision;
+        }
+        storage.listing.is_some() || opened.is_some_and(|s| s.id == id)
     }
 
     pub(super) fn wire_playlist_load(self: &Rc<Self>, view: &AppWindow) {

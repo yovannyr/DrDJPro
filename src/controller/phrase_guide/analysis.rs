@@ -105,11 +105,20 @@ fn similarity(a: &[f64; 8], b: &[f64; 8]) -> Option<f64> {
 
 /// A metrical estimate alone does not establish a downbeat. Require repeated
 /// accents at one phase and a stable pulse throughout the measured section.
+/// A saved anchor is a measured 4/4 downbeat. Else require the same stable
+/// accents as the live PCM fallback, even when a meter tag is present.
+pub(super) fn stored_grid(a: &crate::audio_analyzer::TrackAnalysisResult) -> Option<BeatGrid> {
+    if let Some(ms) = a.beat_anchor_ms {
+        return BeatGrid::new(f64::from(a.bpm), Duration::from_millis(u64::from(ms))).ok();
+    }
+    measured_grid((a.bpm, a.detected_meter?, a.detected_beats.as_ref()?))
+}
+
 fn measured_grid(
     (bpm, meter, beats): (
         f32,
         drdj_proto::DetectedMeter,
-        crate::audio_analyzer::beat_events::DetectedBeats,
+        &crate::audio_analyzer::beat_events::DetectedBeats,
     ),
 ) -> Option<BeatGrid> {
     use drdj_proto::DetectedMeter;
@@ -120,7 +129,7 @@ fn measured_grid(
         DetectedMeter::SixEight => (2, 6, 8),
         DetectedMeter::Unknown => return None,
     };
-    if beats.len() < 4 * pulses {
+    if !bpm.is_finite() || bpm <= 0. || beats.len() < 4 * pulses {
         return None;
     }
     let period = 60_000. / f64::from(bpm);
@@ -206,7 +215,11 @@ pub(super) fn analyze_loaded(
     )?;
     let measured = (pcm.len() / channels) as u64 * 1000 / u64::from(rate);
     let grid = grid
-        .or_else(|| data.rhythm.and_then(measured_grid))
+        .or_else(|| {
+            data.rhythm
+                .as_ref()
+                .and_then(|(bpm, meter, beats)| measured_grid((*bpm, *meter, beats)))
+        })
         .ok_or("Phrase analysis needs an analyzed waveform and a downbeat grid.")?;
     let mut map = analyze(
         Input {
@@ -423,7 +436,7 @@ pub(super) fn analyze(input: Input, cancel: &Cancellation) -> Result<Map, String
         energies: energy,
         detected_key: None,
         waveform,
-        duration: measured,
+        duration: span,
         elapsed_ms: timer.elapsed().as_secs_f64() * 1000.,
     })
 }

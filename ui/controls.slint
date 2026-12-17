@@ -278,6 +278,7 @@ component NudgeHold inherits Rectangle {
 
 export component LibraryButton inherits Rectangle {
     in property <string> text;
+    in property <string> compact-text;
     in property <bool> enabled: true;
     in property <bool> active;
     callback clicked();
@@ -295,7 +296,14 @@ export component LibraryButton inherits Rectangle {
     accessible-action-default => { if enabled { root.clicked(); } }
     label := Text {
         text: root.text; font-size: 11px;
+        // Measure the full label independently of the allocated width.
+        opacity: root.compact-text != "" && root.width < self.preferred-width + 14px ? 0 : 1;
         color: root.enabled ? #eeeeee : #777777;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    if root.compact-text != "" : Text {
+        text: root.compact-text; font-size: 11px;
+        opacity: 1 - label.opacity; color: label.color;
         horizontal-alignment: center; vertical-alignment: center;
     }
     touch := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.clicked(); } }

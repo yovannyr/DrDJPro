@@ -1,6 +1,8 @@
 //! Fixed output-format PCM renderer. Controls are atomic; the audio path never waits for a writer.
 use crate::looping::{FrameLoop, PcmSource};
 use rodio::Source;
+mod section;
+pub(crate) use section::{Boundary, TransportTicket};
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering},
@@ -44,6 +46,7 @@ struct Settings {
     trigger_serial: u64,
     trigger_at: u64,
     trigger_units: u64,
+    boundary: Boundary,
     section_jump: bool,
     scratch: bool,
     scratch_serial: u64,
@@ -64,6 +67,7 @@ pub(crate) struct RenderStamp {
 #[derive(Default)]
 pub(crate) struct BeatStart {
     slots: [AtomicU64; 2],
+    transfer: AtomicU64,
 }
 
 struct Launch {
@@ -125,6 +129,7 @@ pub(crate) struct RenderControl {
     completed_section_jump: AtomicU64,
     trigger_at: AtomicU64,
     trigger_units: AtomicU64,
+    boundary: section::Command,
     section_jump: AtomicBool,
     phase_units: AtomicU64,
     stamp_sequence: AtomicU64,
@@ -202,6 +207,7 @@ impl RenderControl {
             completed_section_jump: AtomicU64::new(0),
             trigger_at: AtomicU64::new(0),
             trigger_units: AtomicU64::new(0),
+            boundary: section::Command::default(),
             section_jump: AtomicBool::new(false),
             phase_units: AtomicU64::new(0),
             stamp_sequence: AtomicU64::new(0),
@@ -226,6 +232,7 @@ impl RenderControl {
         gates: Arc<BeatStart>,
         clock: Arc<crate::render_bus::RenderClock>,
     ) {
+        gates.drop_deck(deck);
         gates.slots[deck].store(0, Ordering::Release);
         Launch::cancel(&gates.slots[1 - deck]);
         let _ = self.launch.set(Launch { deck, gates, clock });
@@ -239,6 +246,7 @@ impl RenderControl {
             return false;
         };
         if self.output_enabled.load(Ordering::Acquire)
+            || launch.gates.transfer.load(Ordering::Acquire) != 0
             || launch.clock.completed.load(Ordering::Acquire) >= frame
         {
             return false;
@@ -263,6 +271,8 @@ impl RenderControl {
 
     fn invalidate_beat_start(&self) {
         if let Some(launch) = self.launch.get() {
+            launch.gates.cancel_transfer(launch.deck);
+            self.materialize_transport();
             for slot in &launch.gates.slots {
                 Launch::cancel(slot);
             }
@@ -272,6 +282,11 @@ impl RenderControl {
     /// Called once per output frame, ahead of the EQ, meter and cue chain.
     /// No source frames advance while armed. Never catch up a missed launch late.
     pub(crate) fn enabled_for_frame(&self) -> bool {
+        if let Some(launch) = self.launch.get() {
+            if let Some(playing) = launch.transfer_for_frame() {
+                return playing;
+            }
+        }
         if self.output_enabled.load(Ordering::Acquire) {
             return true;
         }
@@ -354,6 +369,12 @@ impl RenderControl {
         if region.is_none() && self.pad_token.load(Ordering::SeqCst) != token {
             return;
         }
+        if region.is_some() {
+            self.invalidate_beat_start();
+            if self.boundary.frame_pending() && self.trigger_pending() {
+                self.cancel_trigger();
+            }
+        }
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.pad_token.store(token, Ordering::SeqCst);
         // A release and a new press can both land between two audio frames.
@@ -369,9 +390,10 @@ impl RenderControl {
     /// Control-plane query. A consumed trigger is acknowledged once per execution;
     /// cancellation leaves no pending trigger even before the renderer observes it.
     pub fn trigger_pending(&self) -> bool {
-        self.trigger_at.load(Ordering::SeqCst) != 0
-            && self.completed_trigger.load(Ordering::Acquire)
-                != self.trigger_serial.load(Ordering::SeqCst)
+        self.launch.get().is_some_and(Launch::transfer_pending)
+            || self.trigger_at.load(Ordering::SeqCst) != 0
+                && self.completed_trigger.load(Ordering::Acquire)
+                    != self.trigger_serial.load(Ordering::SeqCst)
     }
     /// Single control-plane writer; signed source-time motion, no audio-thread allocation.
     pub fn scratch_touch(&self, held: bool) {
@@ -497,6 +519,7 @@ impl RenderControl {
         if self.censoring() == held {
             return;
         }
+        self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.censor.store(held, Ordering::SeqCst);
         self.pad_end.store(0, Ordering::SeqCst);
@@ -519,6 +542,8 @@ impl RenderControl {
         use crate::playback::SectionJumpStatus;
         if self.completed_section_jump.load(Ordering::Acquire) == serial {
             SectionJumpStatus::Executed
+        } else if self.boundary.missed(serial) || self.stopped.load(Ordering::Acquire) {
+            SectionJumpStatus::Cancelled
         } else if self.trigger_serial.load(Ordering::SeqCst) == serial
             && self.trigger_at.load(Ordering::SeqCst) != 0
         {
@@ -528,8 +553,19 @@ impl RenderControl {
         }
     }
     fn schedule_jump(&self, at_frame: usize, target_frame: usize, section: bool) -> u64 {
+        self.schedule_action(at_frame, target_frame, section, Boundary::default())
+    }
+
+    pub(crate) fn schedule_action(
+        &self,
+        at_frame: usize,
+        target_frame: usize,
+        section: bool,
+        boundary: Boundary,
+    ) -> u64 {
         self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
+        self.boundary.write(boundary);
         self.section_jump.store(section, Ordering::SeqCst);
         self.pad_end.store(0, Ordering::SeqCst);
         self.trigger_at.store(
@@ -636,6 +672,7 @@ impl RenderControl {
             trigger_serial: self.trigger_serial.load(Ordering::SeqCst),
             trigger_at: self.trigger_at.load(Ordering::SeqCst),
             trigger_units: self.trigger_units.load(Ordering::SeqCst),
+            boundary: self.boundary.read(),
             section_jump: self.section_jump.load(Ordering::SeqCst),
             scratch: self.scratch.load(Ordering::SeqCst),
             scratch_serial: self.scratch_serial.load(Ordering::SeqCst),
@@ -705,9 +742,18 @@ impl RenderControl {
         } else {
             u128::from(self.phase_units.load(Ordering::Relaxed))
         };
-        let region = self
-            .read(None)
-            .and_then(|s| if s.scratch { None } else { s.region });
+        let region = self.read(None).and_then(|s| {
+            if s.scratch {
+                None
+            } else if s.trigger_at != 0
+                && s.boundary.frame != 0
+                && self.completed_section_jump.load(Ordering::Acquire) == s.trigger_serial
+            {
+                s.boundary.region
+            } else {
+                s.region
+            }
+        });
         wrap_units(phase, region, self.format)
     }
     pub fn sync_expired(&self) -> bool {
@@ -718,6 +764,9 @@ impl RenderControl {
         self.sequence.load(Ordering::SeqCst)
     }
     pub fn is_paused(&self) -> bool {
+        if let Some(playing) = self.launch.get().and_then(Launch::transport_override) {
+            return !playing;
+        }
         self.paused.load(Ordering::SeqCst)
             && !self
                 .launch
@@ -1129,21 +1178,36 @@ impl DeckRenderer {
             && !settings.scratch
             && settings.trigger_at != 0
             && self.applied_trigger != settings.trigger_serial
-            && self.phase >= u128::from(settings.trigger_at)
+            && self.trigger_due(settings)
         {
             if self.pad_seek_fading {
                 self.pad_fade = 0;
                 self.pad_seek_fading = false;
             }
-            self.section_fade = settings.section_jump.then_some(SectionFade {
-                phase: self.phase,
-                elapsed: 0,
-                frames: section_jump_fade_frames(self.output_rate),
-            });
-            self.phase = u128::from(settings.trigger_units);
+            if settings.boundary.frame == 0 || settings.boundary.jump {
+                self.section_fade = settings.section_jump.then_some(SectionFade {
+                    phase: self.phase,
+                    elapsed: 0,
+                    frames: section_jump_fade_frames(self.output_rate),
+                });
+                self.phase = u128::from(settings.trigger_units);
+            }
+            let mut applied = true;
+            if settings.boundary.frame != 0 {
+                self.settings.region = settings.boundary.region;
+                if settings.boundary.stems != 0 {
+                    applied = self
+                        .control
+                        .stems
+                        .apply_section_mutes(settings.boundary.stems)
+                        || settings.boundary.jump;
+                }
+            }
             self.applied_trigger = settings.trigger_serial;
             self.publish_position();
-            if settings.section_jump {
+            if !applied {
+                self.control.boundary.mark_missed(settings.trigger_serial);
+            } else if settings.section_jump {
                 self.control
                     .completed_section_jump
                     .store(settings.trigger_serial, Ordering::Release);

@@ -9,7 +9,12 @@ use std::{sync::mpsc::TrySendError, time::Instant};
 #[cfg(test)]
 mod startup_tests;
 
-type Selection = (i32, Options, [Option<DeckContext>; 2], [u64; 2]);
+type Selection = (
+    i32,
+    Options,
+    [Option<DeckContext>; 2],
+    [(u64, bool, bool, bool); 2],
+);
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Route {
@@ -69,6 +74,7 @@ fn choose_route(
 }
 
 struct Verification {
+    section_revisions: Option<[u64; 2]>,
     grids: [BeatGrid; 2],
     estimated: [bool; 2],
     follower: DeckId,
@@ -99,6 +105,10 @@ pub(super) struct Controls {
 }
 
 impl Controls {
+    pub(super) fn busy(&self) -> bool {
+        self.checking.is_some() || self.outcome.is_some()
+    }
+
     pub(super) fn reopen(&mut self) {
         self.failed = None;
     }
@@ -152,7 +162,15 @@ fn signature(state: &State, source: i32, o: Options) -> Selection {
         source,
         o,
         std::array::from_fn(|i| state.decks[i].context),
-        std::array::from_fn(|i| state.decks[i].epoch),
+        std::array::from_fn(|i| {
+            let d = &state.decks[i];
+            (
+                d.epoch,
+                d.structure.section_view,
+                d.locked_pitch,
+                d.measurements.ready(),
+            )
+        }),
     )
 }
 fn key_score(s: Option<f32>, tr: &dyn Fn(&str) -> String) -> String {
@@ -230,7 +248,11 @@ impl AudioController {
         let o = options(p);
         let direction = p.get_direction();
         let ix = usize::from(direction == 1);
-        if s.controls.selection != Some(signature(&s, direction, o)) {
+        if s.controls.selection != Some(signature(&s, direction, o))
+            || s.decks
+                .iter()
+                .any(|d| d.map.is_some() && d.structure.section_view != p.get_section_mode())
+        {
             return Err("Refresh the phrase suggestions.".into());
         }
         let follower = if ix == 0 { DeckId::B } else { DeckId::A };
@@ -314,7 +336,10 @@ impl AudioController {
             engine.renderer_token(DeckId::B),
         ];
         self.reset_pitch_pickup(follower);
+        let section_revisions =
+            (use_phrase && p.get_section_mode()).then(|| s.decks.each_ref().map(|d| d.epoch));
         s.controls.checking = Some(Verification {
+            section_revisions,
             grids,
             estimated: [decks[0].grid.is_none(), decks[1].grid.is_none()],
             follower,
@@ -383,6 +408,7 @@ impl AudioController {
         let panel = ui.global::<PhraseGuide>();
         let mut s = self.phrase_guide.borrow_mut();
         let open = s.open;
+        let revisions = s.decks.each_ref().map(|d| d.epoch);
         let c = &mut s.controls;
         let following = self
             .sync_session
@@ -478,9 +504,12 @@ impl AudioController {
         }
         if let Some(v) = &c.checking {
             let engine = self.engine.borrow();
-            let unchanged = [DeckId::A, DeckId::B]
-                .iter()
-                .all(|&id| owns_command(&engine, v, id));
+            let unchanged = v
+                .section_revisions
+                .is_none_or(|expected| expected == revisions)
+                && [DeckId::A, DeckId::B]
+                    .iter()
+                    .all(|&id| owns_command(&engine, v, id));
             let timeout = Instant::now() >= v.deadline;
             let status = v
                 .ticket
@@ -568,10 +597,27 @@ impl AudioController {
         };
         let hits = ranked.hits;
         panel.set_energy_gap(o.energy && ranked.energy_gap);
+        let [key, energy, unknown, phrase, global] = ranked.rejected;
+        panel.set_filtered(crate::message_text::detail(|tr| {
+            if ranked.rejected.iter().sum::<usize>() == 0 {
+                return String::new();
+            }
+            format!(
+                "{} · {} {key} · {} {energy} · {} {unknown} · {} {phrase} · {} {global}",
+                tr("Filtered"),
+                tr("Key"),
+                tr("Energy"),
+                tr("Unknown energy"),
+                tr("Phrase"),
+                tr("Global")
+            )
+        }));
         data.options = stored;
         let sig = signature(&s, direction, o);
         let route = choose_route(&data, o, &s.decks, hits.first().copied());
-        let c = &mut s.controls;
+        let State {
+            controls: c, decks, ..
+        } = &mut *s;
         c.route = route;
         c.data = data;
         c.selection = Some(sig);
@@ -611,12 +657,24 @@ impl AudioController {
                 format!("{:.0}→{:.0}% (Δ {:+.0} · {:.0}%)",
                     100.*from,100.*to,100.*h.energy_delta,100.*h.energy)
             });
-            format!("{} {:.3} s → {} {:.3} s · {:.0}% · {} · {} {levels}{shift} · {} {} · {} {:.0}% · {} {:.0}%",
-                tr(label(h.a.kind)), h.a.start as f64 / 1000.,
-                tr(label(h.b.kind)), h.b.start as f64 / 1000., 100. * h.score,
-                tr(h.description), tr("Energy"),
-                tr("Key"), key_score(h.key, tr), tr("Phrase alignment"), 100. * h.alignment,
-                tr("Blend smoothness"), 100. * h.smoothness)
+            let keys = h.keys.map(|key| key.map_or_else(||tr("Unknown"), |k|k.describe(tr)));
+            let source = &decks[ix];
+            let target = &decks[1-ix];
+            let name = |d: &Deck, phrase: analysis::Phrase| {
+                if d.structure.section_view {
+                    if let Some(section) = d.structure.list.iter().find(|e| e.start == phrase.start) {
+                        return if section.label == section.kind { tr(&section.kind) } else { section.label.clone() };
+                    }
+                }
+                tr(label(phrase.kind))
+            };
+            format!("{} {:.3} s → {} {:.3} s · {:.0}% · {} · {} {levels}{shift}\n{} {} → {} ({}) · {} → {} LUFS · {} {:.0}% · {} {:.0}%",
+                name(source,h.a), h.a.start as f64 / 1000.,
+                name(target,h.b), h.b.start as f64 / 1000., 100. * h.score,
+                tr(h.description), tr("Energy"), tr("Key"), keys[0], keys[1], key_score(h.key, tr),
+                measurements::passage_level(source,h.a.start.saturating_sub(1)),
+                measurements::passage_level(target,h.b.start),
+                tr("Phrase alignment"), 100. * h.alignment, tr("Blend smoothness"), 100. * h.smoothness)
         })).collect::<Vec<_>>();
         panel.set_suggestions(ModelRc::new(VecModel::from(suggestions)));
         panel.set_route(

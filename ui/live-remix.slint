@@ -152,10 +152,10 @@ export component RemixPanel inherits Rectangle {
         }
         ArrangementTimeline {}
         HorizontalLayout {spacing:4px;
-            ComboBox{model:[@tr("Beats"),@tr("Bars"),@tr("Phrases"),@tr("Custom")];current-index<=>RemixDialog.mode;enabled:root.editable;accessible-label:@tr("Slice mode");}
-            if RemixDialog.mode!=3: ComboBox{model:RemixDialog.mode==2 ? [@tr("Fallback 16 bars"),@tr("Fallback 32 bars")] : ["4","8","16"]; current-index<=>RemixDialog.interval;enabled:root.editable;accessible-label:@tr("Slice interval");}
+            ComboBox{model:[@tr("Beats"),@tr("Bars"),@tr("Phrases"),@tr("Custom"),@tr("Sections")];current-index<=>RemixDialog.mode;enabled:root.editable;accessible-label:@tr("Slice mode");}
+            if RemixDialog.mode<3: ComboBox{model:RemixDialog.mode==2 ? [@tr("Fallback 16 bars"),@tr("Fallback 32 bars")] : ["4","8","16"]; current-index<=>RemixDialog.interval;enabled:root.editable;accessible-label:@tr("Slice interval");}
             if RemixDialog.mode==3: LineEdit{text<=>RemixDialog.marker;enabled:root.editable;placeholder-text:@tr("Source frame");accessible-label:@tr("Source frame");}
-            DjButton{text:RemixDialog.mode==3 ? @tr("Add cut") : RemixDialog.mode==2 ? @tr("Slice phrases") : @tr("Slice on grid");enabled:!RemixDialog.recording && !RemixDialog.busy;clicked=>{RemixDialog.action(0);}}
+            DjButton{text:RemixDialog.mode==3 ? @tr("Add cut") : RemixDialog.mode==4 ? @tr("Slice sections") : RemixDialog.mode==2 ? @tr("Slice phrases") : @tr("Slice on grid");enabled:!RemixDialog.recording && !RemixDialog.busy;clicked=>{RemixDialog.action(0);}}
             CheckBox { text: @tr("Repeat arrangement"); checked <=> RemixDialog.repeat; enabled: root.editable; }
             DjButton{text:@tr("Play arrangement");enabled:root.editable;clicked=>{RemixDialog.action(1);}}
             DjButton{text:@tr("Stop");clicked=>{RemixDialog.action(2);}}

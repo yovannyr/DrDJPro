@@ -257,7 +257,10 @@ impl AudioController {
             let library = self.library.borrow();
             let cues = path
                 .as_deref()
-                .map(|p| library.hot_cues(p))
+                .map(|p| {
+                    self.extra_automatic_cues(i, p)
+                        .unwrap_or_else(|| library.hot_cues(p))
+                })
                 .unwrap_or_default();
             let loops = path
                 .as_deref()

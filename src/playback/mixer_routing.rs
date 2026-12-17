@@ -173,6 +173,10 @@ impl DualDeckEngine {
 
     /// Effective per-channel gain after fader, mute, solo and crossfader routing.
     pub(crate) fn routed_gains(&self) -> [f32; 4] {
+        self.routed_gains_at(self.levels.get().crossfader)
+    }
+
+    pub(super) fn routed_gains_at(&self, crossfader: f32) -> [f32; 4] {
         let levels = self.levels.get();
         let mut strips = self.strips.get();
         let extra = self.extra.settings.get();
@@ -188,7 +192,7 @@ impl DualDeckEngine {
         for s in &mut cd {
             s.muted |= !active || (ab_solo && !s.solo);
         }
-        let weights = self.routing.get().weights(levels.crossfader);
+        let weights = self.routing.get().weights(crossfader);
         let [a, b] = pair_gains(levels, strips, weights);
         let [c, d] = pair_gains(
             MixerLevels {

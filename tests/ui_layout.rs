@@ -1856,6 +1856,7 @@ fn narrow_performance_keeps_tempo_transport_and_library_actions_in_view() {
             [
                 "Bibliothekssuche",
                 "Bibliothekssuche löschen",
+                "Automatische Cues, Vorhören und Titelauswahl",
                 "Ausgewähltes in Deck A laden",
                 "Ausgewähltes in Deck B laden",
             ],
@@ -1871,6 +1872,7 @@ fn narrow_performance_keeps_tempo_transport_and_library_actions_in_view() {
             [
                 "Búsqueda en la biblioteca",
                 "Limpiar búsqueda de biblioteca",
+                "Cues automáticos, preescucha y búsqueda",
                 "Cargar seleccionado en el deck A",
                 "Cargar seleccionado en el deck B",
             ],
@@ -1886,6 +1888,7 @@ fn narrow_performance_keeps_tempo_transport_and_library_actions_in_view() {
             [
                 "Library search",
                 "Clear library search",
+                "Automatic cues, headphone preview and matching",
                 "Load selected into deck A",
                 "Load selected into deck B",
             ],
@@ -1949,7 +1952,7 @@ fn narrow_performance_keeps_tempo_transport_and_library_actions_in_view() {
                         .map(|e| span(&e))
                         .collect();
                     assert_eq!(controls.len(), decks.len(), "{name} at {width}");
-                    for pair in controls.chunks_exact(2) {
+                    for pair in controls.as_chunks::<2>().0 {
                         assert!(pair[0].1 <= pair[1].0, "{name} at {width}: {pair:?}");
                     }
                 }

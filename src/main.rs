@@ -77,6 +77,7 @@ mod tempo;
 #[cfg(test)]
 mod test_support;
 mod track_metadata;
+mod track_structure;
 mod transport;
 mod video_media;
 mod waveform;

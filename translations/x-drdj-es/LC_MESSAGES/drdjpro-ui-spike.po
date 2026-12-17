@@ -6503,3 +6503,399 @@ msgstr "Aplicar efectos de vídeo"
 
 msgid "Auto"
 msgstr "Automático"
+
+msgid "+1 bar"
+msgstr "+1 compás"
+
+msgid "A · Auto"
+msgstr "A · Auto"
+
+msgid "A · Manual"
+msgstr "A · Manual"
+
+msgid "Action queue"
+msgstr "Acciones en cola"
+
+msgid "Align ends"
+msgstr "Alinear finales"
+
+msgid "Analysis"
+msgstr "Análisis"
+
+msgid "Apply once"
+msgstr "Aplicar una vez"
+
+msgid "Apply to track"
+msgstr "Aplicar a la pista"
+
+msgid "Arm"
+msgstr "Programar"
+
+msgid "At playhead"
+msgstr "En el cabezal"
+
+msgid "Auto Play"
+msgstr "Auto Play"
+
+msgid "Automatic cues"
+msgstr "Cues automáticos"
+
+msgid "Automatic cues, headphone preview and matching"
+msgstr "Cues automáticos, preescucha y búsqueda"
+
+msgid "B · Auto"
+msgstr "B · Auto"
+
+msgid "B · Manual"
+msgstr "B · Manual"
+
+msgid "Bar"
+msgstr "Compás"
+
+msgid "Beat Jump"
+msgstr "Beat Jump"
+
+msgid "Boundary action"
+msgstr "Acción en el cambio"
+
+msgid "Boundary bar"
+msgstr "Compás del cambio"
+
+msgid "Break"
+msgstr "Break"
+
+msgid "Breakdown"
+msgstr "Breakdown"
+
+msgid "Bridge"
+msgstr "Puente"
+
+msgid "C · Auto"
+msgstr "C · Auto"
+
+msgid "C · Manual"
+msgstr "C · Manual"
+
+msgid "Cancel all"
+msgstr "Cancelar todo"
+
+msgid "Capture timing"
+msgstr "Registrar tiempos"
+
+msgid "Chorus"
+msgstr "Estribillo"
+
+msgid "Clear pad"
+msgstr "Vaciar pad"
+
+msgid "Click the waveform to listen"
+msgstr "Pulsa en la forma de onda para escuchar"
+
+msgid "Confirm list"
+msgstr "Confirmar lista"
+
+msgid "Confirm reset"
+msgstr "Confirmar reinicio"
+
+msgid "Cue + Match"
+msgstr "Cues y sugerencias"
+
+msgid "Cue, beats or stem"
+msgstr "Cue, beats o stem"
+
+msgid "Current library selection and filters"
+msgstr "Selección y filtros actuales de la biblioteca"
+
+msgid "Custom name"
+msgstr "Nombre personalizado"
+
+msgid "D · Auto"
+msgstr "D · Auto"
+
+msgid "D · Manual"
+msgstr "D · Manual"
+
+msgid "DJ mix"
+msgstr "Mezcla DJ"
+
+msgid "Draft · save before applying"
+msgstr "Borrador · guardar antes de aplicar"
+
+msgid "Drop"
+msgstr "Drop"
+
+msgid "End solo"
+msgstr "Desactivar solo"
+
+msgid "Exit loop"
+msgstr "Salir del bucle"
+
+msgid "Fallback 16 bars"
+msgstr "Alternativa de 16 compases"
+
+msgid "Fallback 32 bars"
+msgstr "Alternativa de 32 compases"
+
+msgid "Find tracks"
+msgstr "Buscar pistas"
+
+msgid "Groove"
+msgstr "Groove"
+
+msgid "Guide view"
+msgstr "Vista de la guía"
+
+msgid "Highlight"
+msgstr "Parte destacada"
+
+msgid "Hot Cue"
+msgstr "Hot Cue"
+
+msgid "Hot cue"
+msgstr "Hot Cue"
+
+msgid "Instrumental"
+msgstr "Instrumental"
+
+msgid "Intro"
+msgstr "Intro"
+
+msgid "Jump"
+msgstr "Saltar"
+
+msgid "Last 4096 UI ticks with output frames and deck positions. Stop to copy CSV."
+msgstr "Últimas 4096 actualizaciones con fotogramas de audio y posiciones. Detén el registro para copiar el CSV."
+
+msgid "Learn from list"
+msgstr "Aprender de la lista"
+
+msgid "Live queue"
+msgstr "Cola en directo"
+
+msgid "Loop at boundary"
+msgstr "Bucle en el cambio"
+
+msgid "Loop nearest phrase"
+msgstr "Bucle de la frase más cercana"
+
+msgid "Loop next section"
+msgstr "Repetir sección siguiente"
+
+msgid "Loop section"
+msgstr "Repetir sección"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Manual cues stay unchanged"
+msgstr "Se conservan los cues manuales"
+
+msgid "Matching tracks"
+msgstr "Pistas compatibles"
+
+msgid "Maximum playlist BPM"
+msgstr "BPM máximos de la lista"
+
+msgid "Maximum playlist tracks"
+msgstr "Máximo de pistas"
+
+msgid "Merge next"
+msgstr "Unir con la siguiente"
+
+msgid "Minimum playlist BPM"
+msgstr "BPM mínimos de la lista"
+
+msgid "Mix in (ms)"
+msgstr "Entrada (ms)"
+
+msgid "Mix out (ms)"
+msgstr "Salida (ms)"
+
+msgid "Move start"
+msgstr "Mover inicio"
+
+msgid "Mute stem"
+msgstr "Silenciar stem"
+
+msgid "New preset name"
+msgstr "Nombre del nuevo ajuste"
+
+msgid "Next bar"
+msgstr "Siguiente compás"
+
+msgid "Next for A"
+msgstr "Siguiente para A"
+
+msgid "Next for B"
+msgstr "Siguiente para B"
+
+msgid "Occurrence"
+msgstr "Aparición"
+
+msgid "Offset in section"
+msgstr "Posición en la sección"
+
+msgid "Open a saved playlist in Smart playlist first."
+msgstr "Abre primero una lista guardada en la lista inteligente."
+
+msgid "Original tempo"
+msgstr "Tempo original"
+
+msgid "Outro"
+msgstr "Outro"
+
+msgid "Pad"
+msgstr "Pad"
+
+msgid "Pad mode"
+msgstr "Modo de pads"
+
+msgid "Pad preview"
+msgstr "Vista de pads"
+
+msgid "Pending"
+msgstr "Pendiente"
+
+msgid "Play other deck"
+msgstr "Iniciar el otro deck"
+
+msgid "PostChorus"
+msgstr "Postestribillo"
+
+msgid "Pre-align"
+msgstr "Prealinear"
+
+msgid "PreChorus"
+msgstr "Preestribillo"
+
+msgid "Prepare queue"
+msgstr "Preparar cola"
+
+msgid "Preview active crate"
+msgstr "Ver colección activa"
+
+msgid "Preview list"
+msgstr "Vista previa de la lista"
+
+msgid "Preview order"
+msgstr "Ver orden"
+
+msgid "Queue"
+msgstr "Cola"
+
+msgid "Queue section"
+msgstr "Programar sección"
+
+msgid "Queue source"
+msgstr "Origen de la cola"
+
+msgid "Restore detected"
+msgstr "Restaurar detección"
+
+msgid "Roll"
+msgstr "Roll"
+
+msgid "Sampler"
+msgstr "Sampler"
+
+msgid "Save label"
+msgstr "Guardar nombre"
+
+msgid "Saved Loop"
+msgstr "Bucle guardado"
+
+msgid "Saved playlist"
+msgstr "Lista guardada"
+
+msgid "Section"
+msgstr "Sección"
+
+msgid "Section editor"
+msgstr "Editor de secciones"
+
+msgid "Section target"
+msgstr "Sección de destino"
+
+msgid "Section type"
+msgstr "Tipo de sección"
+
+msgid "Sections"
+msgstr "Secciones"
+
+msgid "Sections and pre-trigger"
+msgstr "Secciones y acciones programadas"
+
+msgid "Set rule"
+msgstr "Definir regla"
+
+msgid "Similar to selection"
+msgstr "Similares a la selección"
+
+msgid "Skip trim"
+msgstr "Omitir silencios"
+
+msgid "Slice phrases"
+msgstr "Dividir por frases"
+
+msgid "Slice sections"
+msgstr "Dividir por secciones"
+
+msgid "Slicer"
+msgstr "Slicer"
+
+msgid "Smart playlist"
+msgstr "Lista inteligente"
+
+msgid "Smart playlist preview"
+msgstr "Vista previa de la lista inteligente"
+
+msgid "Solo stem"
+msgstr "Stem en solo"
+
+msgid "Split"
+msgstr "Dividir"
+
+msgid "Start queue"
+msgstr "Iniciar cola"
+
+msgid "Stop capture"
+msgstr "Detener registro"
+
+msgid "Swap decks"
+msgstr "Intercambiar decks"
+
+msgid "Target deck"
+msgstr "Deck de destino"
+
+msgid "The recording changed. Saved edits were kept."
+msgstr "La grabación cambió. Se conservaron las ediciones."
+
+msgid "Timing"
+msgstr "Tiempos"
+
+msgid "Timing CSV"
+msgstr "Tiempos en CSV"
+
+msgid "Track limit (s, 0 = off)"
+msgstr "Límite por pista (s, 0 = no)"
+
+msgid "Tracks"
+msgstr "Pistas"
+
+msgid "Trim"
+msgstr "Silencio en los extremos"
+
+msgid "UI ticks"
+msgstr "Actualizaciones"
+
+msgid "Unmute stem"
+msgstr "Activar stem"
+
+msgid "Verse"
+msgstr "Estrofa"
+
+msgid "−1 bar"
+msgstr "−1 compás"
+
+msgid "Restore selection"
+msgstr "Restaurar selección"

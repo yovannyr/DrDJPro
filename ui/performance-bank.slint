@@ -2,9 +2,12 @@ import { ComboBox } from "std-widgets.slint";
 import { DjButton } from "dj-button.slint";
 import { NudgeHold } from "controls.slint";
 import { DjTheme, HotCueRow, SavedLoopRow, SamplerRow } from "theme.slint";
+import { TrackTools } from "track-tools.slint";
 
 export component PerformanceBank inherits HorizontalLayout {
     in property <string> deck;
+    private property <int> deck-index: root.deck == "A" ? 0 : root.deck == "B" ? 1 : root.deck == "C" ? 2 : 3;
+    private property <bool> automatic: root.deck-index == 0 ? TrackTools.auto-a : root.deck-index == 1 ? TrackTools.auto-b : root.deck-index == 2 ? TrackTools.auto-c : TrackTools.auto-d;
     in property <bool> ready;
     in property <bool> audio;
     in property <[HotCueRow]> cues;
@@ -26,7 +29,14 @@ export component PerformanceBank inherits HorizontalLayout {
         }
     }
     spacing: 3px;
-    Text { text:root.deck; color:DjTheme.text-primary; vertical-alignment:center; }
+    DjButton {
+        width: 40px;
+        text: root.deck + (root.automatic ? "◆" : "");
+        checked: root.automatic;
+        enabled: root.audio && mode.current-index == 0;
+        accessible-label: root.deck + " " + @tr("Automatic cues");
+        clicked => { TrackTools.toggle-bank(root.deck-index); }
+    }
     mode := ComboBox {
         // Native ComboBox otherwise reserves the longest translated mode on
         // both decks, pushing the final pads past the edge of the scroll area.
@@ -47,13 +57,14 @@ export component PerformanceBank inherits HorizontalLayout {
         accessible-label:root.deck+" "+mode.current-value+" "+self.text + " "
             + (mode.current-index == 0 ? root.cues[index].description : mode.current-index == 2 ? root.samples[index].name :
             mode.current-index == 3 ? root.loops[index].description : "");
-        enabled:root.audio && (mode.current-index == 2 ? root.samples[index].loaded && !root.samples[index].busy
+        enabled:root.audio && (mode.current-index != 0 || !root.automatic || root.cues[index].occupied)
+            && (mode.current-index == 2 ? root.samples[index].loaded && !root.samples[index].busy
             : root.ready);
         primary:mode.current-index == 0 ? root.cues[index].occupied :
             mode.current-index == 2 ? root.samples[index].playing : mode.current-index == 3 && root.active-loop == index;
         clicked=>{ root.trigger(mode.current-index,index,true); }
         secondary-clicked=>{
-            if (mode.current-index == 0 && root.cues[index].occupied)
+            if (mode.current-index == 0 && !root.automatic && root.cues[index].occupied)
                 || (mode.current-index == 3 && (root.loops[index].occupied || root.pending-loop == index)) {
                 root.clear-pad(mode.current-index,index);
             }

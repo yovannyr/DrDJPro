@@ -168,6 +168,26 @@ impl Control {
     pub fn set(&self, mix: Mix) {
         self.bits.store(mix.packed(), Ordering::Release);
     }
+    /// One bounded update on the audio thread. A simultaneous manual edit wins.
+    pub(crate) fn apply_section_mutes(&self, changes: u32) -> bool {
+        let bits = self.bits.load(Ordering::Acquire);
+        if changes == 0 || bits >> 63 == 0 {
+            return false;
+        }
+        let mut mix = Mix::decode(bits);
+        for (i, strip) in mix.strips.iter_mut().enumerate() {
+            let edit = changes >> (4 * i);
+            if edit & 1 != 0 {
+                strip.mute = edit & 2 != 0;
+            }
+            if edit & 4 != 0 {
+                strip.solo = edit & 8 != 0;
+            }
+        }
+        self.bits
+            .compare_exchange(bits, mix.packed(), Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
     pub fn cued(&self) -> bool {
         let v = self.bits.load(Ordering::Acquire);
         v >> 63 != 0 && (v >> 60) & 7 != 0

@@ -263,7 +263,7 @@ impl Project {
         if self.version != 1 || self.source != source {
             return Err("This preset belongs to a different source or version.".into());
         }
-        if self.mode > 3
+        if self.mode > 4
             || self.interval > 2
             || !valid_timestamp(self.created_at)
             || self.description.chars().count() > 256
@@ -280,7 +280,7 @@ impl Project {
                 label(&p.name).is_err()
                     || !names.insert(p.name.trim())
                     || p.description.chars().count() > 256
-                    || p.mode > 3
+                    || p.mode > 4
                     || p.interval > 2
                     || !valid_timestamp(p.created_at)
                     || !valid_arrangement(&p.slices, &p.labels, source)

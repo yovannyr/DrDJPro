@@ -20,6 +20,7 @@ import { ChordPairPanel, ChordPairSettings, ChordPairRow } from "chord-pair.slin
 import { LocalKeysPanel } from "local-keys.slint";
 import { ClipCheckPanel } from "clip-check.slint";
 import { CueTrimPanel } from "cue-trim.slint";
+import { TrackTools } from "track-tools.slint";
 
 export struct MixHistoryRow { session-id: string, name: string, started: string, duration: string, loads: int, venue: string, listeners: int, recorded: bool, bpm: string, peak: int, genre: string, quality: int, completed: bool, interrupted: bool }
 export struct MixTransitionRow {
@@ -672,6 +673,14 @@ export component TrackLibrary inherits Rectangle {
                 spacing: 2px;
                 search-input := LineEdit { height: 28px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
                 LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
+                LibraryButton {
+                    min-width: 28px;
+                    text: @tr("Cue + Match");
+                    compact-text: "♫";
+                    accessible-label: @tr("Automatic cues, headphone preview and matching");
+                    active: TrackTools.auto-a || TrackTools.auto-b || (TrackTools.four-decks && (TrackTools.auto-c || TrackTools.auto-d));
+                    clicked => { TrackTools.open-tools(); }
+                }
                 LibraryButton { text: @tr("Load A"); accessible-label: @tr("Load selected into deck A"); enabled: can-load-left; clicked => { root.load-left(); } }
                 LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
             }

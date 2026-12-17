@@ -15,6 +15,7 @@ export { DialogPage } from "dialog-layer.slint";
 export { MessageText, LocalizedDetail } from "message-text.slint";
 import { MessageText, LocalizedDetail } from "message-text.slint";
 import { SectionJumpView } from "section-jump.slint";
+export { SectionQueue, SectionQueueView } from "section-queue.slint";
 export { PhraseGuide, PhraseRegion, PhraseBar, PhraseCount } from "phrase-guide.slint";
 import { TempoSync } from "tempo-sync.slint";
 import { BeatMonitorStrip } from "beat-monitor.slint";
@@ -61,6 +62,7 @@ export { SourceMonitorDialog } from "source-monitor.slint";
 export { SamplerToolsDialog } from "sampler-tools.slint";
 export { PackageDialog } from "portable-set.slint";
 export { HookDialog } from "hook-marks.slint";
+export { TrackTools } from "track-tools.slint";
 export { HookPracticeDialog } from "hook-practice.slint";
 export { PassageDialog } from "passage-analysis.slint";
 export { SceneDialog, SceneEventRow } from "midi-scene.slint";
@@ -1094,6 +1096,7 @@ export component AppWindow inherits Window {
     in property <string> section-status-left;
     in property <bool> section-can-arm-left;
     private property <SectionJumpView> left-section: {
+        deck-index: 0,
         supported: true, targets: root.section-targets-left, target: root.section-target-left,
         mark: root.section-mark-left, status: root.section-status-left, can-arm: root.section-can-arm-left,
     };
@@ -1103,6 +1106,7 @@ export component AppWindow inherits Window {
     in property <string> section-status-right;
     in property <bool> section-can-arm-right;
     private property <SectionJumpView> right-section: {
+        deck-index: 1,
         supported: true, targets: root.section-targets-right, target: root.section-target-right,
         mark: root.section-mark-right, status: root.section-status-right, can-arm: root.section-can-arm-right,
     };

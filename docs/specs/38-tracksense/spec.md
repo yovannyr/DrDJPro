@@ -1,8 +1,8 @@
 # Spec 38 – TrackSense für lokale Musik in Dr. DJ Pro
 
-**Stand 14. Dezember 2026 · Planungsstand nach [PR #34](https://github.com/yovannyr/DrDJPro/pull/34) · [Codebasis auf main](https://github.com/yovannyr/DrDJPro/commit/2f9a708e6ae673989012e7d07cb19be8956bbeda)**
+**Stand 17. Dezember 2026 · Lokale Implementierung auf `codex/tracksense-spec` · [Ausgangspunkt nach PR #34](https://github.com/yovannyr/DrDJPro/commit/2f9a708e6ae673989012e7d07cb19be8956bbeda)**
 
-**Wo stehen wir?** Die umschaltbare Resttaktanzeige für die aktuelle **Phrase** auf A/B ist auf `main`. Der nächste kleine Eingriff betrifft die **Restsekunden bei verändertem Tempo**. Vor dem Ausbau von Sync, Cues und Automix brauchen alle drei eine gemeinsame Antwort auf die Frage, wo der nächste **Songabschnitt** beginnt.
+**Wo stehen wir?** TS-01 bis TS-12 sind in der Arbeitskopie umgesetzt. Der [Praxisablauf](../../handbuch/04a-tracksense.md) führt vom Abschnittszähler zur Live-Warteschlange. Die Angaben zum Bestand in den einzelnen Schritten beziehen sich auf den Ausgangspunkt. **TS-01 ist lokal abgenommen.** Die [Wiederholung von F2](TS-00-F2.md) bestätigt die Restsekunden beider Decks im Softwaremixer und in der Windows-App. **Die [Untersuchung zu TS-02](TS-02-F2.md) ist lokal abgeschlossen.** Der frühere Stillstand von 5,5 s ließ sich nicht reproduzieren. Die Anzeige aktualisierte sich unter Last zeitweise verzögert. **[TS-03 hat die lokale F4-Prüfung bestanden](TS-03-F4.md).** Alle 738 geprüften Entscheidungen stimmen nach der Korrektur mit den Sollwerten überein. **[TS-04 hat die lokale F1- und F3-Prüfung bestanden](TS-04-F1-F3.md).** Nach der Korrektur ergeben sich auch mit Randstille sieben und 13 Takte. **[TS-05 hat die lokale F4-Prüfung bestanden](TS-05-F4.md).** Beide Tonartwechsel liegen bei 24,000 s. Die Auswahl der Übergänge und der gespeicherte Trim stimmen mit den Sollwerten überein. **[TS-06 hat die lokale Funktionsprüfung mit F1 und F3 bestanden](TS-06-F1-F3.md).** Die letzte Taktzahl am rechten Waveform-Rand ist im F3-Beispiel abgeschnitten. **[TS-07 hat die lokale F5-Prüfung bestanden](TS-07-F5.md).** Alle zwölf eigenen Test-Cues blieben beim Wechsel zur Automatik, beim Neuladen und nach Neustart unverändert. **[TS-08 hat die lokale F1- und F3-Prüfung bestanden](TS-08-F1-F3.md).** Die Phrasenübersicht war nach der Korrektur bei allen zwölf Öffnungen ohne Neustart bereit. **[TS-09 hat die lokale F1- und F6-Prüfung bestanden](TS-09-F1-F6.md).** Alle 161 Messfälle bestanden. Beim Vormerken verschiebt sich in der Windows-App zeitweise das Bedienfeld. **[TS-10 hat die lokale F3- und F6-Prüfung bestanden](TS-10-F3-F6.md).** Nach der Korrektur stimmten bei allen 52 Sprüngen der aktive Abschnitt, das nächste Ziel und der Ausgabeframe. **[TS-11 hat die lokale F5-Prüfung bestanden](TS-11-F5.md).** Nach der Korrektur beginnen alle 54 WAV-Ausschnitte im richtigen Frame. Der Master blieb unverändert. **[TS-12 hat die lokale Prüfung am Softwaremixer bestanden](TS-12-F1-F3-F5.md).** Die direkten Wechsel verliefen lückenlos und der letzte Titel hielt die markierte Randstille ein. **[TS-13 hat die Windows-Wiederholung bestanden](TS-13-F1-F6.md).** Die [drei lokalen Korrekturen](https://github.com/yovannyr/DrDJPro/commit/6a8aee3b0177bf85bc767bd4e537e8d345332cdc) sind auf `codex/tracksense-spec` veröffentlicht. Die plattformübergreifende Abnahme steht aus. Zielgerät, Referenz, unabhängige Annotation, ausstehende native Sicht- und Hörprüfungen sowie Factory bleiben offen.
 
 **Ziel für den DJ.** Auf A läuft das Outro. Der DJ sieht, dass noch acht Takte bleiben, hört einen passenden Einstieg für B vor und richtet dessen Intro so aus, dass beide Abschnitte gemeinsam enden. Er kann den Start vormerken, die Vormerkung zurücknehmen oder den Übergang selbst spielen. Seine eigenen Cues und Grid-Korrekturen bleiben erhalten.
 
@@ -15,7 +15,7 @@
 | 9/16 | 8 Takte | 8 Takte | 16 s |
 | 16/16 | 1 Takt | 1 Takt | 2 s |
 
-Der laufende Takt zählt mit. Am Übergang von Takt 8 zu 9 springt nur der Phrasenzähler zurück. Der Abschnittszähler wechselt von `−9` auf `−8`. Dieses Beispiel trennt die bereits ausgelieferte Funktion vom geplanten [Phrase Meter](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/song-sections/phrase-meter).
+Der laufende Takt zählt mit. Am Übergang von Takt 8 zu 9 springt nur der Phrasenzähler zurück. Der Abschnittszähler wechselt von `−9` auf `−8`. Das Beispiel zeigt den Unterschied zwischen dem Phrasenzähler und dem [Phrase Meter](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/song-sections/phrase-meter).
 
 ## Reihenfolge und Fortschritt
 
@@ -23,30 +23,39 @@ Die Tabelle zeigt die fachliche Reihenfolge. Die Spalte „Braucht“ nennt die 
 
 | Schritt | Ergebnis für den DJ oder das Projekt | Braucht | Stand |
 |---|---|---|---|
-| [TS-00](#ts-00) | Vergleich mit denselben Titeln und Einstellungen reproduzierbar machen | Zugang zur jeweiligen Referenz für native Vergleiche | Offen |
-| [TS-01](#ts-01) | Restsekunden folgen dem tatsächlichen Decktempo | PR #34, lokaler Vergleich F2, Freigabe P22b.1 | **Nächste Produktänderung** |
-| [TS-02](#ts-02) | Stillstand von Aufnahme, Anzeige oder Wiedergabe unterscheiden | TS-01 | Beobachtung ungeklärt |
-| [TS-03](#ts-03) | Energieverlauf, Warnung und Toleranz beim Übergang | TS-00, TS-02 | Teilweise vorhanden |
-| [TS-04](#ts-04) | Gemeinsames Raster für Takt, Phrase und Abschnitt | TS-00 | Teilweise vorhanden |
-| [TS-05](#ts-05) | Lokale Tonart und Lautheit am gewählten Übergang | TS-03, TS-04 | Teilweise vorhanden |
-| [TS-06](#ts-06) | Abschnitte sehen, korrigieren, anspringen und wiederholen | TS-04 | Teilweise vorhanden |
-| [TS-07](#ts-07) | Automatische Cues je Deck und für Playlists | TS-06 | Manuelles Erzeugen vorhanden |
-| [TS-08](#ts-08) | Abschnittszähler, Phrase Sync und Pre-Align auf A/B | TS-01, TS-05, TS-06 | Teilweise vorhanden |
-| [TS-09](#ts-09) | Aktionen zur richtigen musikalischen Grenze vormerken | TS-06, TS-07, TS-08 | Taktsprünge vorhanden |
-| [TS-10](#ts-10) | Abschnitte live verketten, umordnen und loopen | TS-09 | Teilweise vorhanden |
-| [TS-11](#ts-11) | Treffer vorhören und passenden Folgetitel finden | TS-05, TS-06 | Teilweise vorhanden |
-| [TS-12](#ts-12) | Übergänge automatisch spielen und manuell übernehmen | TS-08, TS-09, TS-11 | Teilweise vorhanden |
-| [TS-13](#ts-13) | Gesamtabnahme auf Zielhardware und Dokumentation | TS-00 bis TS-12 | Offen |
+| [TS-00](#ts-00) | Vergleich mit denselben Titeln und Einstellungen reproduzierbar machen | Zugang zur jeweiligen Referenz für native Vergleiche | [F2 lokal gemessen](TS-00-F2.md), native Vergleiche offen |
+| [TS-01](#ts-01) | Restsekunden folgen dem tatsächlichen Decktempo | PR #34, F2, P22b.1 | [Guide](../../../src/controller/phrase_guide.rs) · [F2 im Softwaremixer und in der Windows-App bestanden](TS-00-F2.md) |
+| [TS-02](#ts-02) | Stillstand von Aufnahme, Anzeige oder Wiedergabe unterscheiden | TS-01 | [F2 lokal untersucht](TS-02-F2.md) · 5,5 s nicht reproduziert, längstes UI-Intervall 507 ms |
+| [TS-03](#ts-03) | Lokaler Energieabstand, Warnung und Toleranz | TS-00, TS-02 | [Ranking](../../../src/controller/phrase_guide/ranking.rs) · [F4 lokal bestanden](TS-03-F4.md) |
+| [TS-04](#ts-04) | Gemeinsames Raster für Takt, Phrase und Abschnitt | TS-00 | [Abschnitte](../../../src/track_structure.rs), [Raster](../../../src/controller/phrase_guide/analysis.rs) · [F1 und F3 lokal bestanden](TS-04-F1-F3.md) |
+| [TS-05](#ts-05) | Lokale Tonart und Lautheit am gewählten Übergang | TS-03, TS-04 | [Passagen](../../../src/controller/phrase_guide/measurements.rs) · [F4 lokal bestanden](TS-05-F4.md) |
+| [TS-06](#ts-06) | Abschnitte sehen, korrigieren, anspringen und wiederholen | TS-04 | [Editor](../../../src/controller/phrase_guide/editor.rs), [Speicherung](../../../src/library_store/track_structure.rs) · [F1 und F3 lokal geprüft](TS-06-F1-F3.md) |
+| [TS-07](#ts-07) | Automatische Cues je Deck und für Playlists | TS-06 | [Pads und Presets](../../../src/controller/auto_cues.rs), [Stapel](../../../src/controller/auto_cues/batch.rs) · [F5 lokal bestanden](TS-07-F5.md) |
+| [TS-08](#ts-08) | Abschnittszähler, Phrase Sync und Pre-Align auf A/B | TS-01, TS-05, TS-06 | [Anzeige](../../../ui/phrase-guide.slint), [Sync](../../../src/controller/phrase_guide/controls.rs), [Ausrichtung](../../../src/controller/phrase_guide/editor.rs) · [F1 und F3 lokal automatisiert bestanden](TS-08-F1-F3.md) |
+| [TS-09](#ts-09) | Aktionen zur musikalischen Grenze vormerken | TS-06, TS-07, TS-08 | [Warteliste](../../../src/controller/section_jump/queue.rs), [Transport](../../../src/playback/section_actions.rs), [Renderer](../../../src/deck_render.rs) · [F1 und F6 lokal bestanden](TS-09-F1-F6.md) |
+| [TS-10](#ts-10) | Abschnitte live verketten, umordnen und loopen | TS-09 | [Live Remix](../../../src/controller/remix/edit.rs), [Bedienung](../../../ui/section-queue.slint) · [F3 und F6 lokal bestanden](TS-10-F3-F6.md) |
+| [TS-11](#ts-11) | Treffer vorhören und passenden Folgetitel finden | TS-05, TS-06 | [Vorhören](../../../src/controller/auto_cues/preview.rs), [Treffer](../../../src/controller/set_planning/playlist/recommendations.rs) · [F5 lokal bestanden](TS-11-F5.md) |
+| [TS-12](#ts-12) | Übergänge automatisch spielen und manuell übernehmen | TS-08, TS-09, TS-11 | [Live-Queue](../../../src/controller/auto_queue.rs), [Mixpunkte](../../../src/controller/auto_queue/transition.rs) · [F1, F3 und F5 lokal bestanden](TS-12-F1-F3-F5.md) |
+| [TS-13](#ts-13) | Gesamtabnahme auf Zielhardware und Dokumentation | TS-00 bis TS-12 | [Praxisbeispiel](../../handbuch/04a-tracksense.md) · [Windows-Wiederholung bestanden, Gesamtabnahme F1–F6 offen](TS-13-F1-F6.md) |
+
+**Lokale Festlegungen für die Abnahme**
+
+- Die Struktur gruppiert gleich klassifizierte benachbarte Phrasen. Geteilte Abschnitte bleiben im manuellen Stand getrennt. Unklare Stellen bleiben editierbar. Die automatische Trim-Erkennung wertet Randstille aus. Kurze Musikfragmente und Instrumentalpassagen lassen sich manuell kennzeichnen. Ein Gesangsdetektor gehört nicht zur Erkennung.
+- Manuelle Abschnitte liegen versioniert und getrennt von den Cues in der Bibliothek. Der Schlüssel verwendet den normalisierten Pfad, die Projektion prüft die Dauer. Auf A/B vergleicht der Guide zusätzlich eine Signatur aus 16 kurzen Stichproben der geladenen Audiodaten. Änderungen außerhalb dieser Stellen können unbemerkt bleiben. Für ungeladene Titel stehen nur die Bibliotheksdaten zur Verfügung. Ein anderes Grid ändert die angezeigten Takte und erhält die gespeicherten Millisekunden.
+- Energie wird direkt am letzten Takt vor dem Ausstieg und am ersten Takt des Einstiegs verglichen. Die einstellbare Grenze schließt Gleichheit ein. Ab 40 Prozentpunkten greift zusätzlich die Warnung. Der Verlauf der benachbarten Takte beeinflusst die Bewertung der Überblendung.
+- Die Ausrichtung erfordert gleichmäßiges Tempo, passende Taktarten und Vorlauf. Sie verschiebt das Zieldeck ohne automatischen Start. Bei vorgemerkten Aktionen hat das aktive Loop-Ende Vorrang. Die Folge verwendet den vorhandenen Renderpfad. Bei höchstens 5 ms Vorlauf lehnt die interaktive Vormerkung den Auftrag ab. Bei einer verpassten Grenze kann die nächste Aktion entfallen.
+- A/B beziehen die aktuelle Deckstruktur ein. Die automatischen Cues auf C/D verwenden die gespeicherte Analyse. Für Regelentwürfe zählen pro Pad der häufigste Typ mit Vorkommen und der Median der zugehörigen Positionen. Manuelle Cues bleiben separat.
+- Bei positiver Blenddauer aktualisiert die Steuerung Start und Fader im Steuerungstakt auf Basis der Ausgabeframes. Bei 0 s schaltet der Audiopfad ein rechtzeitig vorbereitetes Zieldeck und den Master gemeinsam am geplanten Ausgabeframe um. Auto-BPM bereitet das pausierte Ziel vor. Die CSV erfasst den gerenderten Stand und die gemeldeten Streamfehler. Für den Vergleich mit einer Bildschirmaufnahme muss deren Zeitachse separat zugeordnet werden.
 
 **Umfang.** Maßstab ist das beobachtbare Verhalten von [TrackSense in djay Pro 6](https://www.algoriddim.com/tracksense) mit lokalen Dateien und Verarbeitung auf dem Gerät. Primärreferenz ist macOS. Ergebnisse unter Windows werden separat erfasst. Streaming, externe Kataloge und zusätzliche Controller-Anbindungen liegen außerhalb dieser Ausbaustufe. Dr. DJ Pro verwendet eigene Oberflächen, Texte, Algorithmen und Daten. Neue Modelle, Training oder der Austausch eines Bestandssystems benötigen eine eigene Entscheidung.
 
-### Was vor der nächsten Produktänderung offen ist
+### Was vor der Freigabe offen ist
 
 Die TS-Nummern gliedern diese Spec. Für die Software Factory gelten die Abhängigkeiten im [Umsetzungsplan](../IMPLEMENTATION_PLAN.md#L278) und im [Register](../FACTORY_SLICES.json#L3624). Der Merge von PR #34 belegt einen Teil von FR-022-008. P22b.1 und Q22 bleiben offen.
 
 1. **G01 klären.** Der [Fortschrittstext](../IMPLEMENTATION_PLAN.md#L5) führt G01 und P22a als erledigt. Der [Nachtrag vom 13. Dezember](../G01_ADVANCED_FEATURES_AUDIT.md#L74) hält die fehlenden Abschlussnachweise fest. Beim Erstellen dieser Spec meldete `factory.py next` nur G01. Die [offenen Entscheidungen und Einzelprüfungen](../G01_DECISIONS_AND_MEASUREMENT.md#L69) zuerst mit den vorhandenen Belegen abgleichen.
 2. **P22a nachweisen.** Die vorgelagerten Abhängigkeiten und die drei Teilschritte P22a.1–3 anhand ihrer Abnahmekriterien abschließen. Für P22b.1 verlangt das Register den Abschluss von P22a.
-3. **TS-01 umsetzen, sobald P22b.1 freigegeben ist.** Den lokalen Fall F2 aus TS-00 vorher am bisherigen Stand aufnehmen. Die vollständige Vergleichsreihe mit djay wird für die Paritätsaussage und vor Änderungen der Analysealgorithmen benötigt.
+3. **TS-01 mit P22b.1 lokal abgenommen.** [Ausgangsmessung, Wiederholung und Sichtprüfung von F2](TS-00-F2.md) liegen vor. Der Vergleich mit djay steht separat aus.
 
 | Bestehender Auftrag | Beitrag dieser Spec | Offener Nachweis |
 |---|---|---|
@@ -93,10 +102,12 @@ Weitere Titel, unregelmäßige Takte, macOS und djay sind mit diesen Beobachtung
 - Tatsächliche Werte beider Produkte, Messauflösung, Abweichung zur Annotation, Regression gegenüber dem bisherigen Stand und Beleg.
 - Ergebnis je Plattform und Fall als **bestätigt**, **abweichend**, **nicht geprüft**, **Referenzverhalten offen** oder **außerhalb der lokalen Ausbaustufe**.
 
-Die Fallbeschreibungen sind geplante Eingaben. Die genauen nativen Referenz-Builds und Messwerte sind noch offen. Das [Mac-Handbuch](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/song-sections) und die [Windows-Versionshinweise](https://www.algoriddim.com/djay-pro-windows/releasenotes) liefern die Ausgangshypothesen.
+**15. Dezember 2026.** Der [lokale F2-Versuch mit Prüfprotokoll](TS-00-F2.md) reproduziert die Abweichung der Restsekunden auf B bei unveränderten Resttakten. F1 und F3–F6 sowie die nativen Referenz-Builds und Messwerte bleiben offen. Das [Mac-Handbuch](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/song-sections) und die [Windows-Versionshinweise](https://www.algoriddim.com/djay-pro-windows/releasenotes) liefern die Ausgangshypothesen.
 
 <a id="ts-01"></a>
 ### TS-01 – Restsekunden im Phrase Guide an das Tempo anpassen
+
+**Abnahme am 15. Dezember 2026 bestanden.** Im [Prüfprotokoll F2](TS-00-F2.md) sind die exakten Messpunkte im Softwaremixer und die im Windows-Fenster beobachteten Werte für Pause, Tempoänderung, Wiedergabe, Phrasenwechsel und Rücksprung getrennt dokumentiert.
 
 **Bestand und Entscheidung · erweitern.** [Der Guide](../../../src/controller/phrase_guide.rs#L386) berechnet die Sekunden aus dem Abstand zur Phrasengrenze in der Quelldatei. Sein Aktualisierungsschlüssel enthält Phrase, Takt und Zeitfenster. Eine Tempoänderung bei gleicher Position kann deshalb unsichtbar bleiben. [Die Auto-Queue](../../../src/controller/auto_queue.rs#L105) nutzt bereits die effektive Geschwindigkeit.
 
@@ -121,14 +132,18 @@ Zusätzlich in laufender Wiedergabe die Grenze überqueren, pausieren und zurüc
 
 **AC-TS-02** Für jede auffällige Pause Dauer und betroffene Ebene ausweisen. Läuft der Output weiter, getrennt prüfen, ob UI oder Aufzeichnung stehen blieb. Bei ausbleibender Wiederholung „nicht reproduziert“ mit Laufzeit und Anzahl der Versuche festhalten. Nur bei belegter Ursache eine gezielte Korrektur mit Regressionstest planen.
 
+**15. Dezember 2026 · Lokal abgeschlossen.** In [drei Messfenstern über insgesamt 188,305 s](TS-02-F2.md) trat der frühere Stillstand von rund 5,5 s nicht erneut auf. Bei den längsten Abständen zwischen UI-Aktualisierungen (503 und 507 ms) liefen beide Deckpositionen und der Renderzähler weiter. Die automatische Textauslese hinkte den Fensterbildern zeitweise hinterher. Die Ursache des früheren Befunds bleibt offen.
+
 <a id="ts-03"></a>
 ### TS-03 – Energie beim Übergang vergleichen
 
-**Bestand und Entscheidung · prüfen, dann anbinden.** [Bedienelemente](../../../ui/phrase-guide.slint#L89), [Optionen und Warnungen](../../../src/controller/phrase_guide/controls.rs#L556) und [Ranking](../../../src/controller/phrase_guide/ranking.rs) verwenden bereits Energiewerte. Der Warnpfad enthält eine Differenz von `0,4`. Ihre Beziehung zur einstellbaren Toleranz ist gesondert zu prüfen.
+**Entscheidung.** Der [Energievergleich](../../../src/controller/phrase_guide/analysis.rs#L50) verwendet die Summen und Anzahlen der Spitzenwerte je Takt. Bei aktivem Filter lässt das [Ranking](../../../src/controller/phrase_guide/ranking.rs#L189) einen Abstand genau auf der Toleranzgrenze zu. Ab 40 Prozentpunkten erscheint bei einem zugelassenen Vorschlag eine [Einzelwarnung](../../../src/controller/phrase_guide/controls.rs#L639), bei einem wegen des Abstands verworfenen Vorschlag ein Sammelhinweis.
 
 **REQ-TS-03** Für den gewählten Ausstieg auf A und Einstieg auf B dieselben lokalen Energiewerte in Kurve, Vorschlag und Warnung verwenden. Für den DJ muss ersichtlich sein, warum ein Kandidat ausscheidet. Energie, Lautheit und manuelles Gain getrennt behandeln.
 
 **AC-TS-03** F4 mit Energieabgleich aus und an jeweils knapp unter, genau auf und knapp über der eingestellten Grenze vergleichen. Energiewerte, Reihenfolge, Filterergebnis und Warnung protokollieren. Dieselbe Prüfung um die feste Warnschwelle wiederholen. Ohne verlässliche Energie bleibt der Wert unbekannt. Das Ausschalten des Filters stellt die ungefilterte Auswahl wieder her. Keine Änderung des Audiogains.
+
+**15. Dezember 2026 · Lokal bestanden.** Die [F4-Wiederholung](TS-03-F4.md) bestätigt 738 von 738 Entscheidungen bei 72 Einstellungen. Bei Toleranz 30 wird 40 → 70 % zugelassen, bei Toleranz 40 wird 40 → 80 % zugelassen und gewarnt. Unbekannte Werte, Rückkehr zur ungefilterten Auswahl und unveränderter manueller Gain sind mitgeprüft.
 
 ## Struktur, Analyse und Vorbereitung
 
@@ -143,6 +158,8 @@ Die [Referenztypen](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/
 
 **AC-TS-04** F1 und F3 vor und nach manueller Downbeat-Korrektur analysieren. Sieben und 13 Takte bleiben sieben und 13. Innere Phrasengrenzen teilen keinen zusammenhängenden Abschnitt allein aufgrund ihrer Länge. Im Testdatensatz jeden Typ einschließlich `Break` und `Breakdown` getrennt speichern, erneut laden und anzeigen. Ohne belastbares Raster keine präzise Taktzahl erfinden.
 
+**15. Dezember 2026 · Lokal bestanden.** Die [Wiederholung mit denselben Testdateien](TS-04-F1-F3.md) ergab 47 von 47 Übereinstimmungen. Mit 500 ms Randstille endet der 13-taktige Drop bei 45,700 s. Ein echtes eintaktiges Outro bleibt erkennbar. Alle 16 gespeicherten Bezeichnungen wurden erneut geladen und angezeigt.
+
 **Offene Referenzfrage.** Das Mac-Handbuch beschreibt `Trim` anhand von Randstille. Die [Produktbeschreibung](https://www.algoriddim.com/tracksense) schließt kurze musikalische Randfragmente ein. Beide Varianten am Anfang und Ende getrennt messen. Eine Kennzeichnung darf weder Audiodaten abschneiden noch einen vorhandenen Cue verschieben.
 
 <a id="ts-05"></a>
@@ -154,6 +171,8 @@ Die [Referenztypen](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/
 
 **AC-TS-05** In F4 einen Übergang vor und hinter den Tonartwechsel schieben. Bei aktivem Tonartabgleich müssen Anzeige und Bewertung zum gewählten Intervall passen. Abgleich abschalten und die übrigen Bewertungsanteile vergleichen. Bei gleicher Passage nur den manuellen Trim verändern. Die Analyse bleibt identisch, die Wiedergabe erhält die Korrektur genau einmal. Fehlende lokale Daten und manuelle Tonart separat prüfen. Bestehende Regeln aus [Spec 25](../25-enhanced-harmonic-mixing/spec.md) mit denselben Paaren gegenprüfen.
 
+**[Lokaler Prüflauf vom 15. Dezember 2026](TS-05-F4.md) · bestanden.** In 86 Zuständen stimmen Tonart, Lautheit und Bewertung aller 1.212 angezeigten Vorschläge. Der Softwaremixer gibt den gespeicherten Trim von −6 dB auch nach dem Neuladen genau einmal aus. Die native Sicht- und Hörprüfung steht noch aus.
+
 <a id="ts-06"></a>
 ### TS-06 – Abschnitte auf der Waveform und im Editor
 
@@ -162,6 +181,8 @@ Die [Referenztypen](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/
 **REQ-TS-06** Abschnittstyp, aktuelle Position, Länge und Resttakte in Übersicht und Waveform auch ohne Farberkennung lesbar machen. Wie in der [Abschnittsübersicht](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/song-sections/sections-overview) den Zielabschnitt direkt oder mit der gewählten Quantisierung anspringen und vollständig loopen. Im [Struktureditor](https://help.algoriddim.com/user-manual/djay-pro-mac/preparing-your-music/track-analysis/song-structure-editor) Typ und Grenze ändern, teilen, zusammenführen, entfernen und bewusst zur erkannten Struktur zurückkehren. Die Reihenfolge und Behandlung gleichnamiger Nachbarn am Referenz-Build festhalten.
 
 **AC-TS-06** In F3 eine Grenze verschieben, den Abschnitt teilen und umbenennen, Nachbarn wieder verbinden, speichern und neu öffnen. Waveform, Zähler, Sprungziele und Loop müssen denselben Stand zeigen. Anschließend [neu analysieren](https://help.algoriddim.com/user-manual/djay-pro-mac/preparing-your-music/track-analysis/analyze). Grid, BPM-Korrektur, eigene Abschnitte, Cues, gespeicherte Loops und Playlists bleiben erhalten. Einen Konflikt sichtbar machen. Gezieltes Zurücksetzen betrifft nur die ausgewählten Strukturkorrekturen. Nach TS-07 bis TS-12 dieselbe Änderung bis in Vorschläge und Automix verfolgen.
+
+**[Prüflauf vom 15. Dezember 2026](TS-06-F1-F3.md) · lokal bestanden.** Bei 1.040 F3-Deckpositionen stimmen Abschnitt und Zähler. Die korrigierten Ziele, vollständigen Loops und die Speicherung nach erneuter Analyse sind bestätigt. Die letzte Taktzahl am Rand der F3-Waveform ist bei 1280 × 883 Pixeln abgeschnitten. Der Vergleich mit dem Referenzprodukt und die Folgeprüfung in Vorschlägen und Automix bleiben offen.
 
 <a id="ts-07"></a>
 ### TS-07 – Automatische Cues neben den eigenen Hot Cues
@@ -175,6 +196,8 @@ Die [Referenztypen](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/
 3. Eine Playlist mit Fortschritt, Abbruch und Ergebnis pro Titel verarbeiten. Bei unveränderten Daten liefert ein zweiter Durchlauf dieselbe Belegung. Fehlende Dateien dürfen andere Titel nicht blockieren.
 
 **AC-TS-07** F5 auf A und B laden, nur A umschalten, Pads auslösen, zurückschalten und neu laden. Je Modus Anzahl, Reihenfolge, Label, Farbe, Zielzeit, Kollisionen und Verhalten bei voller Belegung mit der Referenz vergleichen. Eigene Cue-IDs, Positionen und Namen vor und nach Umschalten, Stapelabbruch und Neustart vergleichen. Keine Überschreibung. Prüfen, ob beim bestehenden Einzelbefehl feste 4/4-Annahmen oder der Ausschluss naher Treffer die neue Auswahl beeinflussen. Die Regeln für automatische Pads erst nach dem Vergleich festlegen.
+
+**[Prüflauf vom 15. Dezember 2026](TS-07-F5.md) · lokal bestanden.** Die automatischen Pads trafen die erwarteten Positionen. Die eigenen Hot Cues blieben auch bei vollständig belegtem Deck, Abbruch und Wiederholung erhalten. Bei ausstehender Bibliotheksanalyse kann die Listenvorschau noch leer sein, obwohl A und B schon Cues anzeigen. Der Vergleich mit dem Referenzprodukt bleibt offen.
 
 ## Gemeinsames Auflegen auf zwei Decks
 
@@ -197,6 +220,8 @@ Die [Referenztypen](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/
 
 Für die Vorschläge aus Spec 22 getrennt prüfen, wie Abschnittspaar, Downbeat, harmonische Beziehung, Übergangsverlauf und vorhandene Historie die Rangfolge beeinflussen. Energie-, Tonart-, Phrasen- und Gesamttoleranz einzeln mit 0, 50 und 100 % durchlaufen. Eine gelockerte Toleranz darf bei gleichen übrigen Eingaben keinen zulässigen Treffer ausschließen. Keine unbekannte Bewertungsformel der Referenz unterstellen.
 
+**[Nachprüfung vom 16. Dezember 2026](TS-08-F1-F3.md) · lokal automatisiert bestanden.** Nach der Korrektur waren alle acht sofortigen und vier verzögerten Öffnungen erfolgreich. Zähler, Ausrichtung, Pre-Align, Rangfolge und Toleranzen lieferten in beiden Läufen die erwarteten Ergebnisse. Die erneute Windows-Sichtprüfung und der Vergleich mit dem Referenzprodukt bleiben offen.
+
 <a id="ts-09"></a>
 ### TS-09 – Aktionen vormerken und stornieren
 
@@ -214,6 +239,8 @@ Für die Vorschläge aus Spec 22 getrennt prüfen, wie Abschnittspaar, Downbeat,
 
 **AC-TS-09** F1 in Takt 6 vormerken. Den Beginn von Takt 9 ohne Auslösung passieren und die Aktion erst an der Grenze nach Takt 16 beobachten. Für F6 den Loop so setzen, dass er bereits nach Takt 7 endet. Sprung und Hot Cue jeweils am früheren Loop-Ende prüfen. Den Versuch mit Storno, mehreren gleichzeitigen und widersprüchlichen Aktionen, Seek über das Ziel, Scratch, Loop-Ausstieg, verspäteter Anforderung und Titelwechsel wiederholen. Für jeden Versuch Reihenfolge, Priorität, tatsächlichen Output-Frame und Endzustand festhalten. Eine stornierte oder zum alten Titel gehörende Aktion darf nie nachträglich auslösen. Sofortsprung, Beat-Quantisierung, Sync und Pre-Align bleiben getrennt bedienbar.
 
+**[Prüflauf vom 16. Dezember 2026](TS-09-F1-F6.md) · lokal bestanden.** 161 Messfälle und 22 ausgewählte Rust-Tests bestanden. Die Windows-Stichprobe bestätigte den Hot Cue und beide Stornowege. Das Bedienfeld verschob sich zeitweise beim Vormerken. Die App lehnte auch genau 5 ms Vorlauf ab. Der Vergleich mit djay Pro sowie die Hardware- und Hörprüfung bleiben offen.
+
 ## Live-Remix, Bibliothek und Automix
 
 <a id="ts-10"></a>
@@ -225,6 +252,8 @@ Für die Vorschläge aus Spec 22 getrennt prüfen, wie Abschnittspaar, Downbeat,
 
 **AC-TS-10** In F3 die Abschnittsfolge Intro → Drop → Drop → Break wählen und vor dem ersten Wechsel zu Intro → Break → Drop → Drop umordnen. Einmal durchspielen und im zweiten Durchlauf vor der Wiederholung abbrechen. Reihenfolge, Wiederholungen, Einstieg und Weiterlauf nach dem Ausstieg mit der Referenz vergleichen. Einen Abschnitt mit sieben Takten einmal vollständig und einmal als quantisierten Zwei-Beat-Loop spielen. Abschnittsgrenzen, gespeicherte Loops und Quelldatei bleiben unverändert.
 
+**[Nachprüfung vom 16. Dezember 2026](TS-10-F3-F6.md) · lokal bestanden.** Alle 24 zuvor falschen Anzeigen wurden korrigiert. Bei 40 Sprüngen im Hauptlauf und zwölf in der 48-kHz-Kontrolle stimmten Anzeige und Ausgabe. Auch Umordnen, Wiederholen, Abbrechen, Loops, Slicer und Datenerhalt bestanden die erneute Prüfung. Der Vergleich mit djay Pro sowie die Hardware- und Hörprüfung bleiben offen.
+
 <a id="ts-11"></a>
 ### TS-11 – Vorhören, Ähnlichkeit und nächster Titel
 
@@ -233,6 +262,8 @@ Für die Vorschläge aus Spec 22 getrennt prüfen, wie Abschnittspaar, Downbeat,
 **REQ-TS-11** Aus der [Bibliotheksvorschau](https://help.algoriddim.com/user-manual/djay-pro-mac/preparing-your-music/finding-tracks/preview) einen hervorgehobenen oder frei gewählten Ausschnitt über den Vorhörweg abspielen. Die Sortierung nach Ähnlichkeit zu einem ausgewählten Titel und die Empfehlung für den nächsten Übergang aus dem laufenden Set sind eigene Bedienhandlungen. Ergebnisse auf die verfügbare lokale Bibliothek begrenzen. Ohne optionalen Assistenten die lokal verfügbaren Funktionen weiter anbieten.
 
 **AC-TS-11** Mit A und B in Wiedergabe in F5 nacheinander zwei Titel vorhören und die Position wechseln. Kein Deck lädt neu. Den Preview-Ausgang separat abhören und prüfen, dass das Mastersignal frei von der Vorschau bleibt. Bei fehlendem Vorhörgerät keine automatische Ausgabe auf dem Master. Mit gleichem Bestand und gleicher Historie die ersten zehn verfügbaren Treffer, ihre Reihenfolge und die Begründungen vergleichen. Sortierung zurücksetzen, Bibliotheksreihenfolge wiederherstellen und ausgeschlossene oder fehlende Titel kontrollieren. Externe Katalogtreffer getrennt ausweisen.
+
+**[Nachprüfung vom 16. Dezember 2026](TS-11-F5.md) · lokal bestanden.** Alle 54 Ausschnitte bei 44,1, 48 und 96 kHz beginnen und enden am erwarteten Frame. Die sieben Vorhörabschnitte stimmen mit dem Quellsignal überein. Beide Decks spielten weiter, der Master blieb frei von der Vorschau und alle drei Trefferlisten blieben unverändert.
 
 <a id="ts-12"></a>
 ### TS-12 – Automix mit zwei musikalischen Übergangspunkten

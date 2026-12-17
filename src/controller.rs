@@ -1,4 +1,5 @@
 //! GUI control plane with injectable file selection and one bounded load worker.
+mod auto_cues;
 mod auto_queue;
 mod broadcasting;
 mod camelot_wheel;
@@ -570,6 +571,7 @@ pub struct AudioController {
     recorder: RefCell<recorder::State>,
     broadcasting: RefCell<broadcasting::State>,
     auto_queue: RefCell<Option<auto_queue::Run>>,
+    auto_queue_preview: RefCell<Option<auto_queue::Plan>>,
     mix_preferences: RefCell<auto_queue::preferences::State>,
     music_links: RefCell<stream_catalog::Catalog>,
     stems: RefCell<stem_mixer::State>,
@@ -578,6 +580,7 @@ pub struct AudioController {
     layer_view: RefCell<layer_view::State>,
     package: RefCell<portable::State>,
     hooks: RefCell<hook_marks::State>,
+    track_tools: RefCell<auto_cues::State>,
     hook_practice: RefCell<hook_practice::State>,
     passages: RefCell<passages::State>,
     scene: RefCell<midi_scene::State>,
@@ -856,6 +859,7 @@ impl AudioController {
             recorder: RefCell::default(),
             broadcasting: RefCell::default(),
             auto_queue: RefCell::default(),
+            auto_queue_preview: RefCell::default(),
             mix_preferences: RefCell::default(),
             music_links: RefCell::default(),
             stems: RefCell::default(),
@@ -864,6 +868,7 @@ impl AudioController {
             layer_view: RefCell::default(),
             package: RefCell::default(),
             hooks: RefCell::default(),
+            track_tools: RefCell::default(),
             hook_practice: RefCell::default(),
             passages: RefCell::default(),
             scene: RefCell::default(),
@@ -1243,6 +1248,7 @@ impl AudioController {
         let weak = Rc::downgrade(&controller);
         ui.on_mixer_changed(move || {
             if let Some(c) = weak.upgrade() {
+                c.manual_mix_change();
                 c.apply_levels();
             }
         });
@@ -1762,6 +1768,7 @@ impl AudioController {
         controller.wire_crate_arrangement(ui);
         controller.wire_pad_patterns(ui);
         controller.wire_hot_cues(ui);
+        controller.wire_track_tools(ui);
         controller.wire_performance_bank(ui);
         controller.wire_loops(ui);
         controller.wire_pitch(ui);
@@ -4752,6 +4759,9 @@ impl AudioController {
         }
     }
     fn begin_cue_editor(&self, id: DeckId, slot: i32) -> Result<(), String> {
+        if self.automatic_cues_enabled(id) {
+            return Err("Switch to manual pads to edit a cue.".into());
+        }
         if !self.can_control_deck(id) {
             return Err("Finish loading before editing a cue".into());
         }
@@ -4845,7 +4855,10 @@ impl AudioController {
             .ok_or("Cue slot must be 1 through 8")?;
         let source = self.engine.borrow().snapshot(id);
         let path = source.path.ok_or("Load a track first")?;
-        let cues = self.library.borrow().hot_cues(&path);
+        let cues = self.active_hot_cues(id, &path);
+        if self.automatic_cues_enabled(id) && (delete || cues.slots()[slot].is_none()) {
+            return Err("Switch to manual pads to edit a cue.".into());
+        }
         if !delete {
             if let Some(cue) = &cues.slots()[slot] {
                 if cue.position() >= source.duration {
@@ -4990,7 +5003,7 @@ impl AudioController {
         }
         let snapshot = self.engine.borrow().snapshot(id);
         let path = snapshot.path.ok_or("Load a track first")?;
-        let cue = self.library.borrow().hot_cues(&path).slots()[slot].clone();
+        let cue = self.active_hot_cues(id, &path).slots()[slot].clone();
         let Some(cue) = cue else {
             self.change_hot_cue(id, slot as i32, false)?;
             let position = self.library.borrow().hot_cues(&path).slots()[slot]
@@ -6016,6 +6029,7 @@ impl AudioController {
         self.reset_pad_patterns();
         self.close_passages();
         self.close_hook_marks();
+        self.reset_track_tools();
         self.close_crate_arrangement();
         self.close_set_planning();
         self.close_cue_trim();
@@ -6866,6 +6880,7 @@ impl AudioController {
         self.reset_pad_patterns();
         self.close_passages();
         self.close_hook_marks();
+        self.reset_track_tools();
         self.close_crate_arrangement();
         self.close_set_planning();
         self.close_cue_trim();
@@ -8582,9 +8597,12 @@ impl AudioController {
         self.poll_pad_patterns();
         self.poll_passages();
         self.poll_hook_marks();
+        self.poll_track_tools();
         self.poll_crate_arrangement();
         self.poll_set_planning();
+        self.poll_structures();
         self.poll_phrase_controls();
+        self.sample_guide_trace();
         self.update_beat_monitor();
         self.refresh_tempo_sync();
         self.poll_track_tap();
@@ -8898,6 +8916,7 @@ impl AudioController {
                 .take()
                 .is_some_and(|c| c.is_cancelled());
             self.pending.borrow_mut().take();
+            let cancelled = cancelled || !self.accept_mix_preload(id);
             self.complete_load(
                 id,
                 if cancelled {
@@ -10653,7 +10672,7 @@ impl AudioController {
             let (imported_title, artist, musical_key) = metadata.unwrap_or_default();
             deck_keys[index] = musical_key;
             let musical_key = musical_key.map(|key| key.to_string()).unwrap_or_default();
-            self.refresh_section_jump(&ui, id, &s);
+            let cues = self.refresh_section_jump(&ui, id, &s);
             let title = imported_title.as_deref().unwrap_or(&s.title);
             let desired = s.detail.as_ref().map_or(s.requested_speed, |source| {
                 self.desired_pitch(id, source, s.requested_speed)
@@ -10860,11 +10879,6 @@ impl AudioController {
                 }
                 self.displayed_loops.borrow_mut()[index] = Some(loops);
             }
-            let cues = s
-                .path
-                .as_ref()
-                .map(|p| self.library.borrow().hot_cues(p))
-                .unwrap_or_default();
             if self.displayed_cues.borrow()[index]
                 .as_ref()
                 .is_none_or(|(previous, duration)| previous != &cues || *duration != s.duration)

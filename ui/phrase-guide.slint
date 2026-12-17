@@ -1,11 +1,32 @@
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 import { MessageText, LocalizedDetail } from "message-text.slint";
-import {ComboBox,CheckBox,SpinBox,ListView} from "std-widgets.slint";
-export struct PhraseRegion {start:float,end:float,label:string,bar:int}
+import {ComboBox,CheckBox,SpinBox,ListView,LineEdit,TextEdit} from "std-widgets.slint";
+export struct PhraseRegion {start:float,end:float,label:string,bar:int,custom:bool}
 export struct PhraseBar {location:float,number:int}
 export struct PhraseCount { current: int, total: int, remaining: int }
 export global PhraseGuide {
+    in-out property <bool> section-mode;
+    in-out property <int> page;
+    in-out property <int> edit-deck;
+    in-out property <int> edit-index;
+    in-out property <int> kind-index;
+    in-out property <int> edit-bar: 1;
+    in-out property <string> custom-name;
+    in-out property <bool> confirm-reset;
+    in property <[string]> section-names;
+    in property <bool> can-edit;
+    in property <bool> edit-conflict;
+    in property <string> edit-status;
+    in property <LocalizedDetail> left-analysis;
+    in property <LocalizedDetail> right-analysis;
+    in property <LocalizedDetail> filtered;
+    in property <bool> recording-trace;
+    in property <int> trace-tick;
+    in property <string> trace-data;
+    callback toggle-trace();
+    callback structure-action(int);
+    callback select-section(int,float);
     in-out property <bool> show-remaining-bars;
     in property <PhraseCount> left-count;
     in property <PhraseCount> right-count;
@@ -41,6 +62,7 @@ export global PhraseGuide {
     in property <string> left-status; in property <string> right-status;
 }
 component PhraseDeckView inherits VerticalLayout {
+    in property <int> deck-index;
     in property <string> deck;
     in property <string> summary;
     in property <image> waveform;
@@ -62,35 +84,126 @@ component PhraseDeckView inherits VerticalLayout {
         accessible-label: self.text;
     }
     canvas := Rectangle {
-        height:100px; background:DjTheme.panel-dark; clip:true;
+        height:PhraseGuide.page == 0 ? 100px : 63px; background:DjTheme.panel-dark; clip:true;
         Image {source:root.waveform;image-fit:fill;}
+        for region in root.regions : Rectangle {
+            x: region.start * canvas.width;
+            width: max(0px,(region.end - region.start) * canvas.width);
+            height: canvas.height;
+            background: root.playhead >= region.start && root.playhead < region.end ? #ffffff18 : transparent;
+            border-width: 1px; border-color: #ffffff33;
+        }
         for region in root.regions : Text {
             x:region.start * canvas.width + 2px; width:max(0px,(region.end - region.start)*canvas.width - 4px); y:2px;
-            visible:self.width>36px; text:MessageText.display(region.label)+" · "+region.bar;
+            visible:self.width>36px; text:(region.custom ? region.label : MessageText.display(region.label)) + (region.bar > 0 ? " · " + region.bar : "");
             overflow:elide;color:#ffffff;font-size:11px;
         }
-        for mark in root.bars : Text { x:mark.location*canvas.width + 2px;y:80px;text:""+mark.number;color:#ffffff;font-size:10px;}
+        for mark in root.bars : Text { x:mark.location*canvas.width + 2px;y:canvas.height - 18px;text:""+mark.number;color:#ffffff;font-size:10px;}
         if root.summary != "" : Rectangle { x:root.playhead*(canvas.width - 2px);width:2px;background:#ffffff;}
         if root.summary != "" : Text { x:4px; y:16px; text:root.summary; color:#ffffff; font-size:11px; }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { PhraseGuide.select-section(root.deck-index, self.mouse-x / max(1px, self.width)); }
+        }
     }
 }
+component StructureEditor inherits VerticalLayout {
+    spacing: 5px;
+    private property <bool> valid: PhraseGuide.section-names.length > 0;
+    private property <bool> editable: PhraseGuide.can-edit && !PhraseGuide.edit-conflict;
+    HorizontalLayout {
+        spacing: 5px;
+        ComboBox { model:[@tr("Deck A"),@tr("Deck B")]; current-index <=> PhraseGuide.edit-deck; accessible-label:@tr("Target deck"); }
+        ComboBox { model: PhraseGuide.section-names; current-index <=> PhraseGuide.edit-index; horizontal-stretch:1; accessible-label:@tr("Section"); }
+        Button { text:@tr("At playhead"); clicked => { PhraseGuide.structure-action(8); } }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        Button { text:@tr("Jump"); enabled:root.valid; clicked => { PhraseGuide.structure-action(0); } }
+        Button { text:@tr("Quantize"); enabled:root.valid; clicked => { PhraseGuide.structure-action(9); } }
+        Button { text:@tr("Next bar"); enabled:root.valid; clicked => { PhraseGuide.structure-action(1); } }
+        Button { text:@tr("Loop section"); enabled:root.valid; clicked => { PhraseGuide.structure-action(2); } }
+        Button { text:@tr("Queue section"); enabled:root.valid; clicked => { PhraseGuide.structure-action(3); } }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        Button { text:@tr("Align ends"); enabled:root.valid; clicked => { PhraseGuide.structure-action(5); } }
+        Button { text:@tr("Pre-align"); enabled:root.valid; clicked => { PhraseGuide.structure-action(4); } }
+        Button { text:@tr("−1 bar"); clicked => { PhraseGuide.structure-action(6); } }
+        Button { text:@tr("+1 bar"); clicked => { PhraseGuide.structure-action(7); } }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        ComboBox {
+            model:[@tr("Intro"),@tr("Outro"),@tr("Break"),@tr("Breakdown"),@tr("Buildup"),@tr("Drop"),@tr("Groove"),@tr("Verse"),@tr("PreChorus"),@tr("Chorus"),@tr("PostChorus"),@tr("Bridge"),@tr("Instrumental"),@tr("Trim"),@tr("Unknown")];
+            current-index <=> PhraseGuide.kind-index;
+            accessible-label: @tr("Section type");
+        }
+        LineEdit { text <=> PhraseGuide.custom-name; placeholder-text: @tr("Custom name"); horizontal-stretch:1; }
+        Button { text:@tr("Save label"); enabled:root.editable; clicked => { PhraseGuide.structure-action(10); } }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        Text { text:@tr("Bar"); color:DjTheme.text-primary; vertical-alignment:center; }
+        SpinBox { minimum:1; maximum:8192; value <=> PhraseGuide.edit-bar; accessible-label:@tr("Boundary bar"); }
+        Button { text:@tr("Move start"); enabled:root.editable && PhraseGuide.edit-index > 0; clicked => { PhraseGuide.structure-action(11); } }
+        Button { text:@tr("Split"); enabled:root.editable; clicked => { PhraseGuide.structure-action(12); } }
+        Button { text:@tr("Merge next"); enabled:root.editable && PhraseGuide.edit-index + 1 < PhraseGuide.section-names.length; clicked => { PhraseGuide.structure-action(13); } }
+        Button { text:@tr("Remove"); enabled:root.editable && PhraseGuide.section-names.length > 1; clicked => { PhraseGuide.structure-action(14); } }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        CheckBox { text:@tr("Confirm reset"); checked <=> PhraseGuide.confirm-reset; }
+        Button { text:@tr("Restore selection"); enabled:root.valid && root.editable && PhraseGuide.confirm-reset; clicked => { PhraseGuide.structure-action(16); } }
+        Button { text:@tr("Restore detected"); enabled:PhraseGuide.can-edit && PhraseGuide.confirm-reset; clicked => { PhraseGuide.structure-action(15); } }
+    }
+    Text { text:PhraseGuide.edit-conflict ? @tr("The recording changed. Saved edits were kept.") : MessageText.display(PhraseGuide.edit-status); wrap:word-wrap; color:#ffd04d; }
+    Rectangle { vertical-stretch:1; }
+}
+
 export component PhraseGuidePanel inherits Rectangle {
     background:DjTheme.app-bg;
     VerticalLayout {
         padding:10px;spacing:7px;
         HorizontalLayout {
             spacing: 10px;
-            Text {text:@tr("Phrase guide");color:DjTheme.text-primary;font-weight:700;horizontal-stretch:1;}
+            ComboBox {
+                model: [@tr("Phrase guide"), @tr("Section editor"), @tr("Analysis"), @tr("Timing")];
+                current-index <=> PhraseGuide.page;
+                accessible-label: @tr("Guide view");
+                selected(value) => { if self.current-index == 1 { PhraseGuide.section-mode = true; } }
+            }
+            CheckBox { text:@tr("Sections"); checked <=> PhraseGuide.section-mode; }
             CheckBox {
                 text: @tr("Remaining bars");
                 accessible-label: self.text;
                 checked <=> PhraseGuide.show-remaining-bars;
             }
-            Text {text:"╱╲ " + @tr("Energy by bar");color:#ffd04d;vertical-alignment:center;}
+            Text {text:"╱╲ " + @tr("Energy by bar");color:#ffd04d;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
             Button {text:@tr("Close");clicked=>{PhraseGuide.dismiss();}}
         }
-        PhraseDeckView {deck:@tr("Deck A");count:PhraseGuide.left-count;summary:PhraseGuide.left-summary;waveform:PhraseGuide.left-image;regions:PhraseGuide.left-regions;bars:PhraseGuide.left-bars;playhead:PhraseGuide.left-playhead;live:PhraseGuide.left-live;status:PhraseGuide.left-status;}
-        PhraseDeckView {deck:@tr("Deck B");count:PhraseGuide.right-count;summary:PhraseGuide.right-summary;waveform:PhraseGuide.right-image;regions:PhraseGuide.right-regions;bars:PhraseGuide.right-bars;playhead:PhraseGuide.right-playhead;live:PhraseGuide.right-live;status:PhraseGuide.right-status;}
+        PhraseDeckView {deck-index:0;deck:@tr("Deck A");count:PhraseGuide.left-count;summary:PhraseGuide.left-summary;waveform:PhraseGuide.left-image;regions:PhraseGuide.left-regions;bars:PhraseGuide.left-bars;playhead:PhraseGuide.left-playhead;live:PhraseGuide.left-live;status:PhraseGuide.left-status;}
+        PhraseDeckView {deck-index:1;deck:@tr("Deck B");count:PhraseGuide.right-count;summary:PhraseGuide.right-summary;waveform:PhraseGuide.right-image;regions:PhraseGuide.right-regions;bars:PhraseGuide.right-bars;playhead:PhraseGuide.right-playhead;live:PhraseGuide.right-live;status:PhraseGuide.right-status;}
+        if PhraseGuide.page == 1 : StructureEditor {}
+        if PhraseGuide.page == 2 : VerticalLayout {
+            spacing: 8px;
+            Text { text: @tr("Deck A") + " · " + MessageText.detail(PhraseGuide.left-analysis); wrap: word-wrap; color: DjTheme.text-primary; }
+            Text { text: @tr("Deck B") + " · " + MessageText.detail(PhraseGuide.right-analysis); wrap: word-wrap; color: DjTheme.text-primary; }
+            Text { text: MessageText.detail(PhraseGuide.metrics); wrap: word-wrap; color: DjTheme.text-secondary; }
+            Text { text: MessageText.detail(PhraseGuide.filtered); wrap: word-wrap; color: #ffd04d; }
+            Rectangle { vertical-stretch: 1; }
+        }
+        if PhraseGuide.page == 3 : VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Button { text: PhraseGuide.recording-trace ? @tr("Stop capture") : @tr("Capture timing"); clicked => { PhraseGuide.toggle-trace(); } }
+                Text { text: @tr("UI ticks") + " · " + PhraseGuide.trace-tick; color: DjTheme.text-primary; vertical-alignment:center; }
+            }
+            Text { text: @tr("Last 4096 UI ticks with output frames and deck positions. Stop to copy CSV."); wrap:word-wrap; color:DjTheme.text-secondary; }
+            TextEdit { text: PhraseGuide.trace-data; read-only:true; vertical-stretch:1; accessible-label:@tr("Timing CSV"); }
+        }
+        if PhraseGuide.page == 0 : VerticalLayout {
+        spacing: 4px;
         HorizontalLayout {
             spacing:5px;
             ComboBox {model:["A → B","B → A"];enabled:PhraseGuide.ready && !PhraseGuide.pending;current-index <=> PhraseGuide.direction;accessible-label:@tr("Sync direction");}
@@ -112,6 +225,7 @@ export component PhraseGuidePanel inherits Rectangle {
             SpinBox {width:65px;minimum:0;maximum:100;enabled:PhraseGuide.ready;value <=> PhraseGuide.energy-tolerance;accessible-label:@tr("Energy tolerance");}
         }
         Text {text:MessageText.detail(PhraseGuide.metrics);color:DjTheme.text-secondary;wrap:word-wrap;}
+        if PhraseGuide.filtered.en != "" : Text {text:MessageText.detail(PhraseGuide.filtered);color:DjTheme.text-secondary;wrap:word-wrap;}
         if PhraseGuide.energy-gap : Text {text:@tr("Large energy gaps filtered out");color:#ffd04d;wrap:word-wrap;}
         ListView {vertical-stretch:1;min-height:44px;
             for suggestion in PhraseGuide.suggestions : Text {text:MessageText.detail(suggestion);color:DjTheme.text-primary;wrap:word-wrap;}
@@ -122,6 +236,7 @@ export component PhraseGuidePanel inherits Rectangle {
             if PhraseGuide.following : Button {text:@tr("Stop sync");clicked=>{PhraseGuide.stop-following();}}
             if PhraseGuide.pending : Button {text:@tr("Cancel");clicked=>{PhraseGuide.cancel-pending();}}
             Text {text:MessageText.display(PhraseGuide.action-status);color:DjTheme.text-secondary;wrap:word-wrap;horizontal-stretch:1;}
+        }
         }
     }
 }

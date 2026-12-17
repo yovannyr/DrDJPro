@@ -9,6 +9,7 @@ import { PassagePanel, PassageDialog } from "passage-analysis.slint";
 import { PadPatternPanel, PadPatternDialog } from "pad-patterns.slint";
 import { HookPracticePanel, HookPracticeDialog } from "hook-practice.slint";
 import { HookPanel, HookDialog } from "hook-marks.slint";
+import { TrackToolsPanel, TrackTools } from "track-tools.slint";
 import { CrateOrderPanel, CrateOrderDialog } from "crate-order.slint";
 import { PlanningPanel, PlanningDialog } from "set-planning.slint";
 import { PrepareTagsPanel, PrepareTagsDialog } from "prepare-tags.slint";
@@ -36,7 +37,7 @@ import { LibraryRow } from "theme.slint";
 import { ScrollView, LineEdit, ListView } from "std-widgets.slint";
 import { DjTheme } from "theme.slint";
 
-export enum DialogPage { planning, scene, crate-order, hook, hook-practice, pad-pattern, passage, package, sampler-tools, timeline, source-monitor, itunes, crash-reports, dvs-license, browser-unavailable, prepare-tags, playlist-delete, camelot-wheel, harmonic-finder, duplicate-scan, library-filter, phrase-guide, recording, tempo-sync, waveform-lab, live-remix, stem-mixer, track-tap, mix-delete, midi-mapping, video-mixer, cloud-sync, broadcast, music-links }
+export enum DialogPage { planning, scene, crate-order, hook, hook-practice, pad-pattern, passage, package, sampler-tools, timeline, source-monitor, itunes, crash-reports, dvs-license, browser-unavailable, prepare-tags, playlist-delete, camelot-wheel, harmonic-finder, duplicate-scan, library-filter, phrase-guide, recording, tempo-sync, waveform-lab, live-remix, stem-mixer, track-tap, mix-delete, midi-mapping, video-mixer, cloud-sync, broadcast, music-links, track-tools }
 
 export component DialogLayer inherits Rectangle {
     in property <[DialogPage]> stack;
@@ -76,6 +77,7 @@ export component DialogLayer inherits Rectangle {
         if page == DialogPage.scene { return { w: 850px, h: 570px }; }
         if page == DialogPage.crate-order { return { w: 790px, h: 600px }; }
         if page == DialogPage.hook { return { w: 730px, h: 530px }; }
+        if page == DialogPage.track-tools { return { w: 790px, h: 565px }; }
         if page == DialogPage.hook-practice { return { w: 740px, h: 510px }; }
         if page == DialogPage.pad-pattern { return { w: 610px, h: 470px }; }
         if page == DialogPage.passage { return { w: 690px, h: 490px }; }
@@ -139,6 +141,7 @@ export component DialogLayer inherits Rectangle {
                 else if page == DialogPage.scene { SceneDialog.dismiss(); }
                 else if page == DialogPage.crate-order { CrateOrderDialog.dismiss(); }
                 else if page == DialogPage.hook { HookDialog.dismiss(); }
+                else if page == DialogPage.track-tools { TrackTools.dismiss(); }
                 else if page == DialogPage.hook-practice { HookPracticeDialog.dismiss(); }
                 else if page == DialogPage.pad-pattern { PadPatternDialog.dismiss(); }
                 else if page == DialogPage.passage { PassageDialog.dismiss(); }
@@ -160,7 +163,7 @@ export component DialogLayer inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 Rectangle { horizontal-stretch: 1; }
-                if page == DialogPage.planning || page == DialogPage.scene || page == DialogPage.package || page == DialogPage.timeline || page == DialogPage.hook || page == DialogPage.passage || page == DialogPage.hook-practice || page == DialogPage.crate-order : Button { text: @tr("Choose a track in the library"); clicked => { frame.choosing-track = true; track-search.focus(); } }
+                if page == DialogPage.planning || page == DialogPage.scene || page == DialogPage.package || page == DialogPage.timeline || page == DialogPage.hook || page == DialogPage.passage || page == DialogPage.hook-practice || page == DialogPage.crate-order || page == DialogPage.track-tools : Button { text: @tr("Choose a track in the library"); clicked => { frame.choosing-track = true; track-search.focus(); } }
                 if page == DialogPage.package : Button { text: @tr("Close"); clicked => { PackageDialog.dismiss(); } }
             }
             if page == DialogPage.browser-unavailable : VerticalLayout {
@@ -200,6 +203,7 @@ export component DialogLayer inherits Rectangle {
                 if page == DialogPage.scene : ScenePanel { min-width: 665px; min-height: 430px; }
                 if page == DialogPage.crate-order : CrateOrderPanel { min-width: 540px; min-height: 420px; }
                 if page == DialogPage.hook : HookPanel { min-width: 585px; min-height: 425px; }
+                if page == DialogPage.track-tools : TrackToolsPanel { min-width: 745px; min-height: 488px; }
                 if page == DialogPage.hook-practice : HookPracticePanel { min-width: 600px; min-height: 450px; }
                 if page == DialogPage.pad-pattern : PadPatternPanel { min-width: 470px; min-height: 380px; }
                 if page == DialogPage.passage : PassagePanel { min-width: 535px; min-height: 410px; }
