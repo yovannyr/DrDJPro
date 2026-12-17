@@ -6900,9 +6900,6 @@ msgstr "−1 bar"
 msgid "Restore selection"
 msgstr "Restore selection"
 
-msgid "Return to decks"
-msgstr "Return to decks"
-
 msgid "BPM & Cues"
 msgstr "BPM & Cues"
 
@@ -6921,5 +6918,11 @@ msgstr "Prepare tools"
 msgid "Track list"
 msgstr "Track list"
 
-msgid "‹ Decks"
-msgstr "‹ Decks"
+msgid "Show tools"
+msgstr "Show tools"
+
+msgid "Hide tools"
+msgstr "Hide tools"
+
+msgid "Details"
+msgstr "Details"

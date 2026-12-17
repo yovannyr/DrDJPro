@@ -6900,9 +6900,6 @@ msgstr "−1 Takt"
 msgid "Restore selection"
 msgstr "Auswahl wiederherstellen"
 
-msgid "Return to decks"
-msgstr "Zurück zu den Decks"
-
 msgid "BPM & Cues"
 msgstr "BPM & Cues"
 
@@ -6921,5 +6918,11 @@ msgstr "Vorbereitungswerkzeuge"
 msgid "Track list"
 msgstr "Titelliste"
 
-msgid "‹ Decks"
-msgstr "‹ Decks"
+msgid "Show tools"
+msgstr "Werkzeuge einblenden"
+
+msgid "Hide tools"
+msgstr "Werkzeuge ausblenden"
+
+msgid "Details"
+msgstr "Details"

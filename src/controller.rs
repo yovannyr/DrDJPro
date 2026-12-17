@@ -2154,16 +2154,6 @@ impl AudioController {
                     || c.pending.borrow().is_some()
                     || (c.pending_import.borrow().is_some() && c.analysis_batch.borrow().is_none())
                 {
-                    // Returning from Prepare only needs to reveal the decks. Keep the
-                    // current scope, including History/Queue after automatic analysis.
-                    if tab == 0 && ui.get_library_tab() == 4 {
-                        ui.set_library_tab(match c.library.borrow().active_crate() {
-                            crate::library::HISTORY_SCOPE => 3,
-                            crate::library::PREP_SCOPE => 5,
-                            _ => 0,
-                        });
-                        return;
-                    }
                     ui.set_status("Wait for the library operation before changing tabs".into());
                     return;
                 }
@@ -21527,18 +21517,6 @@ mod tests {
         );
         let file = wav_file(0, 48_000);
         c.import_paths(vec![file.path().into()]);
-        ui.set_library_tab(4);
-        let scope = c.library.borrow().active_crate();
-        let selection = c.library.borrow().selected_id();
-        ui.invoke_library_tab_selected(0);
-        assert_eq!(ui.get_library_tab(), 0);
-        assert_eq!(c.library.borrow().active_crate(), scope);
-        assert_eq!(c.library.borrow().selected_id(), selection);
-        assert!(c.pending_import.borrow().is_some());
-        for tab in 1..=5 {
-            ui.invoke_library_tab_selected(tab);
-            assert_eq!(ui.get_library_tab(), 0, "busy guard for tab {tab}");
-        }
         finish_import(&c);
         ui.show().unwrap();
         ui.set_audio_enabled(false);

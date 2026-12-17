@@ -6900,9 +6900,6 @@ msgstr "−1 compás"
 msgid "Restore selection"
 msgstr "Restaurar selección"
 
-msgid "Return to decks"
-msgstr "Volver a los decks"
-
 msgid "BPM & Cues"
 msgstr "BPM y cues"
 
@@ -6921,5 +6918,11 @@ msgstr "Herramientas de preparación"
 msgid "Track list"
 msgstr "Lista de temas"
 
-msgid "‹ Decks"
-msgstr "‹ Decks"
+msgid "Show tools"
+msgstr "Mostrar herramientas"
+
+msgid "Hide tools"
+msgstr "Ocultar herramientas"
+
+msgid "Details"
+msgstr "Detalles"

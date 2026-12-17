@@ -574,8 +574,9 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
         } else {
             "PAUSE"
         };
-        assert!(!played.get());
         assert!(ui.get_left_playing());
+        click(&ui, transport);
+        assert!(played.get());
         click(&ui, "Clear gig rule");
         update_timers_and_animations();
         assert_eq!(summary(), "No saved rule");
@@ -597,8 +598,6 @@ fn gig_planning_keeps_drafts_scoped_and_manual_loading_available_in_both_layouts
         ui.set_gig_selection_index(1);
         ui.set_gig_rule_view(avoid.clone());
         ui.set_library_tab(0);
-        click(&ui, transport);
-        assert!(played.get());
         let warning = "Gig warning for selected track";
         assert_eq!(
             find(warning).unwrap().accessible_description(),
@@ -679,6 +678,8 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
         let observed = requested.clone();
         ui.on_toggle_left(move || observed.set(true));
         assert!(ui.get_left_playing());
+        click(&ui, play);
+        assert!(requested.get());
         click(&ui, button);
         assert_eq!(&*events.borrow(), &["close", "compare"]);
 
@@ -704,9 +705,6 @@ fn metadata_diagnosis_reads_every_source_and_routes_only_current_octave_matches(
         click(&ui, "Open metadata diagnosis");
         ui.set_library_tab(0);
         slint::platform::update_timers_and_animations();
-        assert!(!requested.get());
-        click(&ui, play);
-        assert!(requested.get());
         assert_eq!(
             &*events.borrow(),
             &["close", "compare", "close", "close", "close"]
@@ -2373,12 +2371,13 @@ fn escape_dismisses_each_centered_panel_from_the_keyboard() {
 }
 
 #[test]
-fn prepare_workspace_keeps_the_list_and_search_in_view() {
+fn prepare_keeps_decks_in_place_and_scrolls_tools_and_tracks_independently() {
     i_slint_backend_testing::init_no_event_loop();
     for (width, height, mode) in [
         (850., 600., LayoutMode::Classic),
         (1280., 720., LayoutMode::Modern),
         (1920., 1080., LayoutMode::Performance),
+        (1920., 1032., LayoutMode::Classic),
     ] {
         let ui = AppWindow::new().unwrap();
         message_text::wire(&ui);
@@ -2441,20 +2440,38 @@ fn prepare_workspace_keeps_the_list_and_search_in_view() {
         ui.on_toggle_left(move || h.set(h.get() + 1));
         ui.window().set_size(slint::LogicalSize::new(width, height));
         ui.show().unwrap();
-        click(&ui, "Prepare library tab");
         slint::platform::update_timers_and_animations();
         let find = |label: &str| {
             ElementHandle::find_by_accessible_label(&ui, label)
                 .next()
                 .unwrap_or_else(|| panic!("missing {label} at {width}"))
         };
+        let geometry = |label: &str| {
+            let item = find(label);
+            (item.absolute_position(), item.size())
+        };
+        let library = geometry("Track library area");
+        let deck = if mode == LayoutMode::Classic {
+            "DECK A play/pause"
+        } else {
+            "Deck A BPM"
+        };
+        let transport = geometry(deck);
+        let waveform = (height == 1032.).then(|| geometry("Shared waveform area"));
+        click(&ui, "Prepare library tab");
+        slint::platform::update_timers_and_animations();
+        assert_eq!(geometry("Track library area"), library);
+        assert_eq!(geometry(deck), transport);
+        if let Some(waveform) = waveform {
+            assert_eq!(geometry("Shared waveform area"), waveform);
+        }
         let search = find("Library search");
         let clear = find("Clear library search");
         assert_eq!(search.size().height, clear.size().height);
         assert!((search.absolute_position().y - clear.absolute_position().y).abs() < 1.);
         let list = find("Track list");
         assert!(
-            list.size().height >= height * 0.4,
+            list.size().height >= if library.1.height >= 285. { 112. } else { 56. },
             "{width}: {:?}",
             list.size()
         );
@@ -2466,6 +2483,16 @@ fn prepare_workspace_keeps_the_list_and_search_in_view() {
             mark.absolute_position().y + mark.size().height
                 <= find("Library track 2").absolute_position().y + 0.5
         );
+        let open_height = list.size().height;
+        click(&ui, "Hide tools");
+        assert!(list.size().height >= open_height + 2. * 28.);
+        assert_eq!(geometry("Track library area"), library);
+        click(&ui, "Show tools");
+        assert_eq!(list.size().height, open_height);
+        click(&ui, "Details");
+        assert!(find("Library track 1").size().height >= 48.);
+        click(&ui, "Details");
+        assert_eq!(find("Library track 1").size().height, 28.);
         click(&ui, "Scroll track columns right");
         assert!(ui.get_table_scroll_x() < 0.);
         assert!(
@@ -2494,7 +2521,7 @@ fn prepare_workspace_keeps_the_list_and_search_in_view() {
             .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
                 position: slint::LogicalPosition::new(
                     tools.absolute_position().x + 20.,
-                    tools.absolute_position().y + 60.,
+                    tools.absolute_position().y + 35.,
                 ),
                 delta_x: 0.,
                 delta_y: -64.,
@@ -2505,7 +2532,8 @@ fn prepare_workspace_keeps_the_list_and_search_in_view() {
         assert_eq!(ui.get_library_scroll_y(), 0.);
         ui.invoke_library_scroll_page(true);
         assert!(ui.get_library_scroll_y() < 0.);
-        click(&ui, "Return to decks");
+        click(&ui, "Library library tab");
+        assert_eq!(geometry(deck), transport);
         assert_eq!(ui.get_library_tab(), 0);
         assert_eq!(ui.get_selected_track(), 1);
         assert_eq!(ui.get_analysis_marked_count(), 2);
