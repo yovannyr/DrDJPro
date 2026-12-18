@@ -10,7 +10,9 @@ pub(crate) use filters::Filters;
 mod feedback;
 pub(crate) type MixVotes = std::collections::HashMap<(i32, i32), bool>;
 pub(crate) use feedback::Vote;
+pub(crate) mod local_sets;
 mod mix_preferences;
+use local_sets::{LocalImport, QueueSet};
 pub(crate) use mix_preferences::MixPreferences;
 use rusqlite::{params, Connection, Row, TransactionBehavior};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
@@ -242,6 +244,10 @@ type Pending<T> = Result<Receiver<Result<T, String>>, String>;
 type StoreResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) enum Request {
+    BackupLocal(Reply<()>),
+    ImportLocal(LocalImport, Reply<usize>),
+    QueueList(Reply<Vec<Summary>>),
+    QueueRead(i64, Reply<QueueSet>),
     MixVotes(Vec<i32>, Reply<MixVotes>),
     Preferences(i32, Reply<std::collections::HashMap<i32, bool>>),
     Feedback(Option<Vote>, Reply<(u64, u64)>),
@@ -308,11 +314,33 @@ impl SmartPlaylists {
     }
 
     pub(crate) fn try_queue_list(&self) -> TryPending<Vec<Summary>> {
-        self.try_begin(Request::List)
+        self.try_begin(Request::QueueList)
     }
 
-    pub(crate) fn try_queue_read(&self, id: i64) -> TryPending<Saved> {
-        self.try_begin(|reply| Request::Read(id, reply))
+    pub(crate) fn try_queue_read(&self, id: i64) -> TryPending<QueueSet> {
+        self.try_begin(|reply| Request::QueueRead(id, reply))
+    }
+
+    pub(crate) fn try_local_backup(&self) -> TryPending<()> {
+        self.try_begin(Request::BackupLocal)
+    }
+
+    pub(crate) fn try_import_sets(&self, sets: &mut LocalImport) -> TryPending<usize> {
+        let (reply, result) = mpsc::channel();
+        match self.0.try_send(Command::SmartPlaylist(Request::ImportLocal(
+            std::mem::take(sets),
+            reply,
+        ))) {
+            Ok(()) => Ok(Some(result)),
+            Err(mpsc::TrySendError::Full(Command::SmartPlaylist(Request::ImportLocal(
+                original,
+                _,
+            )))) => {
+                *sets = original;
+                Ok(None)
+            }
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub(crate) fn begin_list(&self) -> Pending<Vec<Summary>> {
@@ -394,6 +422,25 @@ impl Request {
                     store.backup_pending = true;
                 }
                 let _ = reply.send(result.map_err(|e| e.to_string()));
+            }
+            Self::BackupLocal(reply) => {
+                let _ = reply.send(local_sets::backup(store));
+            }
+            Self::ImportLocal(sets, reply) => {
+                let result = local_sets::save_sets(&mut store.connection, &sets);
+                if matches!(result, Ok(n) if n>0) {
+                    store.backup_pending = true;
+                }
+                let _ = reply.send(result.map_err(|e| e.to_string()));
+            }
+            Self::QueueList(reply) => {
+                let _ =
+                    reply.send(local_sets::list_sets(&store.connection).map_err(|e| e.to_string()));
+            }
+            Self::QueueRead(id, reply) => {
+                let _ = reply.send(
+                    local_sets::read_set(&mut store.connection, id).map_err(|e| e.to_string()),
+                );
             }
             Self::List(reply) => {
                 let _ = reply.send(list(&store.connection).map_err(|e| e.to_string()));

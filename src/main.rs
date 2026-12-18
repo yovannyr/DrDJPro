@@ -40,6 +40,7 @@ mod library_perf;
 mod library_store;
 mod live_remix;
 mod local_harmony;
+mod local_playlist;
 mod looping;
 mod mc4000;
 mod media_input;
@@ -317,6 +318,16 @@ fn main() -> Result<(), slint::PlatformError> {
             .as_ref()
             .map_or_else(Vec::new, |(left, right)| vec![left.into(), right.into()]);
         controller.restore_library(library_store::default_path(), initial_paths);
+        if std::env::args_os().nth(1).as_deref()
+            == Some(std::ffi::OsStr::new("--import-local-sets"))
+        {
+            controller.request_startup_sets(
+                std::env::args_os()
+                    .skip(2)
+                    .map(std::path::PathBuf::from)
+                    .collect(),
+            );
+        }
         Some(controller)
     } else {
         wire_decks(&ui);

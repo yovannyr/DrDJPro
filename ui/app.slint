@@ -209,6 +209,7 @@ export component AppWindow inherits Window {
         if action == MenuAction.new-crate || action == MenuAction.smart-crate {
             return root.library-ready && !root.crate-editor-open && !root.crate-delete-pending && !root.import-review-open;
         }
+        if action == MenuAction.import-sets { return root.library-ready && !PlanningDialog.auto-active && !PlanningDialog.local-busy && !root.import-review-open; }
         if action == MenuAction.import-files || action == MenuAction.import-folder {
             return root.library-ready && !root.import-review-open;
         }
@@ -241,6 +242,7 @@ export component AppWindow inherits Window {
         else if action == MenuAction.load-a { root.load-library-left(); }
         else if action == MenuAction.load-b { root.load-library-right(); }
         else if action == MenuAction.prep { root.prep-action(0); }
+        else if action == MenuAction.import-sets { root.library-tab-selected(6); PlanningDialog.import-local-sets(); }
         else if action == MenuAction.plan { root.open-set-planning(); }
         else if action == MenuAction.arrange { root.open-crate-order(); }
         else if action == MenuAction.timeline { root.open-timeline(); }
