@@ -2644,6 +2644,33 @@ fn live_queue_fits_lower_library_and_preserves_decks() {
         slint::platform::update_timers_and_animations();
         assert_eq!(ui.get_library_tab(), 6);
         assert_eq!(geometry(tab).0, header.0);
+        let (fade, take_over) = match locale {
+            "x-drdj-es" => ("Mezclar ahora", "Tomar control"),
+            "x-drdj-de" => ("Jetzt überblenden", "Übernehmen"),
+            _ => ("Fade now", "Take over"),
+        };
+        let (at, size) = geometry(fade);
+        assert!(at.x >= 0. && size.width > 0. && size.height > 0.);
+        // The global mixer also has a Take over button. Check the queue row.
+        assert!(
+            ElementHandle::find_by_accessible_label(&ui, take_over).any(|button| {
+                let other = button.absolute_position();
+                other.y == at.y
+                    && other.x >= at.x + size.width
+                    && other.x + button.size().width <= width
+            })
+        );
+        let captured = Rc::new(Cell::new(None));
+        let action = captured.clone();
+        p.on_auto_action(move |op, index| action.set(Some((op, index))));
+        click(&ui, fade);
+        assert_eq!(captured.get(), None);
+        p.set_auto_ready(true);
+        click(&ui, fade);
+        assert_eq!(captured.take(), Some((2, 0)));
+        p.set_auto_ready(false);
+        click(&ui, fade);
+        assert_eq!(captured.get(), None);
         let list = geometry(preview);
         assert!(
             list.1.height >= 23. && list.0.y + list.1.height <= height + 1.,

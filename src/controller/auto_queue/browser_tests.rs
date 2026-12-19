@@ -196,6 +196,15 @@ fn saved_queue_browse_replace_cancel_late_fade_and_continue() {
 
 #[test]
 fn local_set_skips_disappeared_files_and_plays_consecutive_repeats_offline() {
+    play_local_set_with_repeats(false);
+}
+
+#[test]
+fn local_set_fade_now_advances_once_then_continues_automatically() {
+    play_local_set_with_repeats(true);
+}
+
+fn play_local_set_with_repeats(fade_now: bool) {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
     let a = wav_file(300, 48_000 * 12);
@@ -255,13 +264,26 @@ fn local_set_skips_disappeared_files_and_plays_consecutive_repeats_offline() {
             Some(paths[0].as_path())
         );
     }
-    for _ in 0..135 {
+    if fade_now {
+        p.invoke_auto_action(2, 0);
+        c.poll_auto_queue();
+        assert!(p.get_auto_active() && !p.get_auto_ready());
+        assert!(engine.snapshot(DeckId::A).playing);
+        assert!(engine.snapshot(DeckId::B).playing);
+    }
+    // At 48 kHz each step advances 100 ms. The two-second fade must
+    // finish well before the normal transition at the end of track one.
+    let steps = if fade_now { 25 } else { 135 };
+    for _ in 0..steps {
         for _ in 0..4800 {
             sink.next().unwrap();
         }
         c.poll_auto_queue();
     }
-    wait(&|| p.get_auto_ready() && p.get_auto_index() == 1);
+    assert_eq!(p.get_auto_index(), 1, "{}", p.get_auto_status());
+    wait(&|| p.get_auto_ready());
+    assert!(p.get_auto_active());
+    assert!(!engine.snapshot(DeckId::A).playing);
     assert!(engine.snapshot(DeckId::B).playing);
     assert_eq!(
         engine.snapshot(DeckId::A).path.as_deref(),

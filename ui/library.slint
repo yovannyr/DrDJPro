@@ -424,6 +424,12 @@ component LiveQueuePane inherits VerticalLayout {
             text: PlanningDialog.auto-active && !PlanningDialog.auto-play ? @tr("DJ mix") : @tr("Auto Play") + "  ·  " + PlanningDialog.auto-play-seconds + " s";
             vertical-alignment: center; color: #a7c7e5; font-size: 12px;
         }
+        if PlanningDialog.auto-active : LibraryButton {
+            text: @tr("Fade now");
+            enabled: PlanningDialog.auto-ready;
+            active: self.enabled;
+            clicked => { PlanningDialog.auto-action(2, 0); }
+        }
         if PlanningDialog.auto-active : LibraryButton { text: @tr("Take over"); clicked => { PlanningDialog.auto-action(3, 0); } }
     }
     if PlanningDialog.auto-active : QueueRows {
