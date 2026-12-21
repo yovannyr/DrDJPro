@@ -16,7 +16,7 @@ Das **DR** erinnert an die Dominikanische Republik. Ausgesprochen klingt **Dr. D
 
 > Welcher Track kommt als Nächstes? In Dr. DJ Pro erkennst du deinen Remix am Cover, markierst den Einstieg und holst ihn auf Deck B, während Deck A weiterspielt. Die Desktop-Vorschau gibt es für Windows, Mac mit Intel oder Apple Silicon und Ubuntu. Probier deinen ersten Übergang mit zwei Lieblingsstücken aus.
 
-[Zu Dr. DJ Pro 0.3.0](https://github.com/yovannyr/DrDJPro/releases/tag/v0.3.0) · [Zum ersten Mix](01-erster-mix.md)
+[Zu Dr. DJ Pro 0.4.0](https://github.com/yovannyr/DrDJPro/releases/tag/v0.4.0) · [Zum ersten Mix](01-erster-mix.md)
 
 ## So zeigst du die App in einer Minute
 
