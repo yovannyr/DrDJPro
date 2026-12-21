@@ -1,3 +1,4 @@
+import { FluidBadge } from "fluid.slint";
 import { PlanningDialog } from "set-planning.slint";
 import { MessageText } from "message-text.slint";
 // Generated with the full local GUI input; input handlers are retained.
@@ -78,6 +79,7 @@ component MixQuality inherits Text {
 }
 
 export component CratePanel inherits Rectangle {
+    in property <bool> studio;
     in property <bool> managing;
     in property <[CrateRow]> rows;
     in property <string> duration;
@@ -119,6 +121,10 @@ export component CratePanel inherits Rectangle {
     background: #111111; border-color: #333333; border-width: 1px;
     VerticalLayout {
         padding: 3px; spacing: 2px;
+        if root.studio : Text {
+            text: @tr("Library"); font-size: 21px; font-weight: 700;
+            height: 48px; color: #f2f5f8; vertical-alignment: center;
+        }
         HorizontalLayout {
         LibraryButton { text: @tr("All tracks"); active: selection == 0; accessible-label: @tr("All library tracks"); enabled: !busy; clicked => { root.select-crate(0); } }
         LibraryButton { text: @tr("History"); active: history-selected; accessible-label: @tr("Playback history"); enabled: !busy; clicked => { root.select-crate(-1); } }
@@ -132,7 +138,7 @@ export component CratePanel inherits Rectangle {
                 HorizontalLayout { padding: 4px;
                     Rectangle { width: entry.depth * 10px + (entry.has-children ? 24px : 0px); }
                     if entry.icon != "" : Text { text: entry.icon; font-size: 13px; vertical-alignment: center; color: DjTheme.text-primary; }
-                    Text { text: entry.name; font-size: 11px; color: #eeeeee; overflow: elide; vertical-alignment: center; }
+                    Text { text: entry.name; font-size: root.studio ? 14px : 11px; color: #eeeeee; overflow: elide; vertical-alignment: center; }
                     Text { text: entry.smart ? @tr("SMART") : "" + entry.count; font-size: 10px; color: #aaaaaa; horizontal-alignment: right; vertical-alignment: center; }
                 }
                 DropArea {
@@ -470,6 +476,12 @@ component LiveQueuePane inherits VerticalLayout {
 }
 
 export component TrackLibrary inherits Rectangle {
+    in property <bool> fluid;
+    in property <bool> fluid-four;
+    in property <bool> studio;
+    in property <bool> can-load-c;
+    in property <bool> can-load-d;
+    callback load-extra(int);
     private property <int> prepare-group;
     private property <bool> tools-folded;
     private property <bool> prepare-details;
@@ -504,7 +516,7 @@ export component TrackLibrary inherits Rectangle {
     private property <length> card-height: 86px;
     changed cards => { root.table-scroll-x = 0px; root.cancel-deck-drag(); }
     callback focus-tracks();
-    private property <length> track-row-height: root.tab == 4
+    private property <length> track-row-height: root.studio && root.tab == 0 ? 32px : root.tab == 4
         ? max(28px, DjTheme.row-height) + (root.prepare-details ? 20px : 0px)
         : DjTheme.row-height + (root.tab == 2 ? 22px : 0px);
     focus-tracks => { nav.focus(); }
@@ -795,9 +807,10 @@ export component TrackLibrary inherits Rectangle {
         Rectangle {
             // Wrap the existing search and load controls together when translated tabs need the space.
             private property <bool> stacked: tabs.preferred-width + 6px + actions.min-width > self.width;
-            height: self.stacked && root.tab != 6 ? 48px : 22px;
+            height: self.stacked && root.tab != 6 ? (root.studio ? 70px : 48px) : root.studio ? 48px : 22px;
+            background: root.studio ? #1c2025 : transparent;
             tabs := HorizontalLayout {
-                x: 0px; y: 0px; width: self.preferred-width; height: 22px;
+                x: 0px; y: root.studio && !parent.stacked ? 13px : 0px; width: self.preferred-width; height: 22px;
                 spacing: 2px;
                 LibraryButton { active: root.tab == 4 && root.can-analyze; text: @tr("Analyze Files"); accessible-label: @tr("Analyze all library files"); enabled: root.can-analyze; clicked => { root.analyze(); } }
                 for title[index] in [@tr("Library"), @tr("Files"), @tr("Crates"), @tr("History"), @tr("Prepare"), @tr("Queue"), @tr("Prep Queue")] : LibraryTabButton {
@@ -811,10 +824,10 @@ export component TrackLibrary inherits Rectangle {
             actions := HorizontalLayout {
                 visible: root.tab != 6;
                 x: parent.stacked ? 0px : tabs.width + 6px;
-                y: parent.stacked ? 26px : 0px;
-                width: parent.width - self.x; height: 22px;
+                y: parent.stacked ? 26px : root.studio ? 5px : 0px;
+                width: parent.width - self.x; height: root.studio ? 38px : 22px;
                 spacing: 2px;
-                search-input := LineEdit { height: 22px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
+                search-input := LineEdit { height: root.studio ? 36px : 22px; min-width: 80px; text <=> query; placeholder-text: @tr("Search library"); accessible-label: @tr("Library search"); edited => { root.search(); } }
                 LibraryButton { text: "X"; accessible-label: @tr("Clear library search"); enabled: query != ""; clicked => { query = ""; root.search(); } }
                 LibraryButton {
                     min-width: 28px;
@@ -824,8 +837,40 @@ export component TrackLibrary inherits Rectangle {
                     active: TrackTools.auto-a || TrackTools.auto-b || (TrackTools.four-decks && (TrackTools.auto-c || TrackTools.auto-d));
                     clicked => { TrackTools.open-tools(); }
                 }
-                LibraryButton { text: @tr("Load A"); accessible-label: @tr("Load selected into deck A"); enabled: can-load-left; clicked => { root.load-left(); } }
-                LibraryButton { text: @tr("Load B"); accessible-label: @tr("Load selected into deck B"); enabled: can-load-right; clicked => { root.load-right(); } }
+                LibraryButton {
+                    studio-load: root.studio;
+                    text: @tr("Load A"); accessible-label: @tr("Load selected into deck A");
+                    fluid-target: (root.fluid-four || root.studio) && self.active;
+                    active: root.fluid && root.can-load-left && !root.can-load-right;
+                    enabled: root.can-load-left; clicked => { root.load-left(); }
+                    if root.studio : FluidBadge {
+                        x: parent.width - 44px; y: 4px; width: 39px; height: 30px;
+                        label: "A"; accent: DjTheme.deck-a;
+                    }
+                    if root.fluid && !root.studio : Rectangle { x: 1px; y: 1px; width: 3px; height: parent.height - 2px; background: DjTheme.deck-a; }
+                }
+                LibraryButton {
+                    studio-load: root.studio;
+                    text: @tr("Load B"); accessible-label: @tr("Load selected into deck B");
+                    fluid-target: (root.fluid-four || root.studio) && self.active;
+                    active: root.fluid && root.can-load-right && !root.can-load-left;
+                    enabled: root.can-load-right; clicked => { root.load-right(); }
+                    if root.studio : FluidBadge {
+                        x: parent.width - 44px; y: 4px; width: 39px; height: 30px;
+                        label: "B"; accent: DjTheme.deck-b;
+                    }
+                    if root.fluid && !root.studio : Rectangle { x: 1px; y: 1px; width: 3px; height: parent.height - 2px; background: DjTheme.deck-b; }
+                }
+                if root.fluid-four : LibraryButton {
+                    text: @tr("Load C"); accessible-label: @tr("Load selected into deck C");
+                    enabled: root.can-load-c; clicked => { root.load-extra(0); }
+                    Rectangle { x: 1px; y: 1px; width: 3px; height: parent.height - 2px; background: DjTheme.deck-c; }
+                }
+                if root.fluid-four : LibraryButton {
+                    text: @tr("Load D"); accessible-label: @tr("Load selected into deck D");
+                    enabled: root.can-load-d; clicked => { root.load-extra(1); }
+                    Rectangle { x: 1px; y: 1px; width: 3px; height: parent.height - 2px; background: DjTheme.deck-d; }
+                }
             }
         }
         // Only one pane participates in height allocation. Keep the table alive
@@ -1652,7 +1697,9 @@ export component TrackLibrary inherits Rectangle {
                 visible: !root.cards;
                 content-height: root.rows.length * root.track-row-height;
                 for row[index] in root.rows : Rectangle {
-                    height: root.track-row-height; background: root.selection == row.id ? DjTheme.selection-bg : (mod(index, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
+                    height: root.track-row-height;
+                    if (root.fluid-four || root.studio) && root.selection == row.id : Rectangle { x: 0px; width: 3px; height: parent.height; background: white; }
+                    background: root.selection == row.id ? ((root.fluid-four || root.studio) ? #414951 : DjTheme.selection-bg) : (mod(index, 2) == 0 ? DjTheme.panel-bg : DjTheme.panel-dark);
                     private property <bool> ready: LibraryPreparation.ready(row);
                     private property <string> preparation: LibraryPreparation.detail(row);
                     accessible-role: button; accessible-label: @tr("Library track ") + row.id
@@ -1662,7 +1709,7 @@ export component TrackLibrary inherits Rectangle {
                     HorizontalLayout {
                         x: root.table-scroll-x + root.prepare-gutter;
                         width: table-scroll.content-width - root.prepare-gutter;
-                        y: root.tab == 4 ? max(0px, (28px - DjTheme.row-height) / 2) : 0px;
+                        y: root.studio && root.tab == 0 ? (root.track-row-height - DjTheme.row-height) / 2 : root.tab == 4 ? max(0px, (28px - DjTheme.row-height) / 2) : 0px;
                         height: DjTheme.row-height; spacing: 0px;
                         for column in root.columns : Rectangle {
                             width: column.width * 1px; height: DjTheme.row-height;
@@ -1701,7 +1748,9 @@ export component TrackLibrary inherits Rectangle {
                                 : column.id == 2 ? row.path : (row.available ? row.format : @tr("MISSING"));
                             x: (column.id == 0 || column.id == 20) && row.track-color-label != "" ? 13px : 0px;
                             width: max(0px, parent.width - self.x - parent.badge-space);
-                            font-size: 12px; vertical-alignment: center; color: column.id == 7 ? #7cc8ff : column.id == 8
+                            font-size: root.studio ? 15px : root.fluid-four ? 14px : 12px;
+                            font-weight: (root.fluid-four || root.studio) && column.id == 0 ? 600 : 400;
+                            vertical-alignment: center; color: (root.fluid-four || root.studio) ? (column.id == 0 ? white : #c9ced6) : column.id == 7 ? #7cc8ff : column.id == 8
                                 ? (row.key-confidence >= 0 && row.key-confidence < 50 ? #ffbb70 : #c9a7ff) : DjTheme.text-primary; overflow: elide;
                             accessible-role: text; accessible-label: @tr("Track ") + row.id + " " + column.sort-label;
                             accessible-description: column.id == 8 && row.key-confidence >= 0

@@ -2684,3 +2684,55 @@ fn live_queue_fits_lower_library_and_preserves_decks() {
         ui.hide().unwrap();
     }
 }
+
+#[test]
+fn fluid_round_trip_preserves_selection_mixer_and_deck_count() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    assert_eq!(ui.get_layout_index(), 0);
+    ui.set_selected_track(42);
+    ui.set_channel_a(0.75);
+    ui.set_crossfader(0.25);
+    for (count, four) in [(MenuAction::TwoDecks, false), (MenuAction::FourSlots, true)] {
+        ui.invoke_menu_dispatch(count);
+        for (index, action) in [
+            MenuAction::Classic,
+            MenuAction::Modern,
+            MenuAction::Performance,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.invoke_menu_dispatch(action);
+            ui.invoke_menu_dispatch(MenuAction::Fluid);
+            assert_eq!(ui.get_layout_index(), 3);
+            assert_eq!(ui.get_four_decks(), four);
+            ui.invoke_menu_dispatch(action);
+            assert_eq!(ui.get_layout_index(), index as i32);
+            assert_eq!(ui.get_four_decks(), four);
+            assert_eq!(ui.get_selected_track(), 42);
+            assert_eq!(ui.get_channel_a(), 0.75);
+            assert_eq!(ui.get_crossfader(), 0.25);
+        }
+    }
+}
+
+#[test]
+fn fluid_extra_hot_cues_are_one_shot_across_layout_changes() {
+    use std::cell::RefCell;
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    ui.on_performance_pad(move |deck, mode, slot, held| {
+        sink.borrow_mut().push((deck, mode, slot, held));
+    });
+    ui.invoke_menu_dispatch(MenuAction::FourSlots);
+    for deck in [2, 3] {
+        ui.invoke_menu_dispatch(MenuAction::Fluid);
+        ui.invoke_modern_hold_started(deck, HoldAction::HotCue, 1);
+        ui.invoke_menu_dispatch(MenuAction::Classic);
+        ui.invoke_modern_hold_canceled(deck, HoldAction::HotCue, 1);
+    }
+    assert_eq!(&*events.borrow(), &[(2, 0, 1, true), (3, 0, 1, true)]);
+}

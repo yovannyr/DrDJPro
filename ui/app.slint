@@ -18,7 +18,7 @@ import { SectionJumpView } from "section-jump.slint";
 export { SectionQueue, SectionQueueView } from "section-queue.slint";
 export { PhraseGuide, PhraseRegion, PhraseBar, PhraseCount } from "phrase-guide.slint";
 import { TempoSync } from "tempo-sync.slint";
-import { BeatMonitorStrip } from "beat-monitor.slint";
+import { BeatMonitor, BeatMonitorStrip } from "beat-monitor.slint";
 export { BeatMonitor } from "beat-monitor.slint";
 export { TempoSync } from "tempo-sync.slint";
 export { TrackTap } from "track-tap.slint";
@@ -74,6 +74,7 @@ export { MenuAction } from "app-menu.slint";
 import { AiSettings, AiPage, AiOperation } from "ai-settings.slint";
 export { AiPage, AiOperation, AiForm, AiEntry, AiFeatureChoice, AiFoundModel } from "ai-settings.slint";
 import { LayoutMode } from "layout-modes.slint";
+import { ValueRail } from "modern-controls.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
 import { ModernView } from "modern-view.slint";
 import { VirtualPlatter, ChannelMeter, HotCuePad, NudgeHold, LibraryButton, DjAction } from "controls.slint";
@@ -247,9 +248,10 @@ export component AppWindow inherits Window {
         else if action == MenuAction.arrange { root.open-crate-order(); }
         else if action == MenuAction.timeline { root.open-timeline(); }
         else if action == MenuAction.package { root.open-package(); }
-        else if action == MenuAction.classic || action == MenuAction.modern || action == MenuAction.performance {
+        else if action == MenuAction.classic || action == MenuAction.modern || action == MenuAction.performance || action == MenuAction.fluid {
             let mode = action == MenuAction.classic ? LayoutMode.Classic
-                : (action == MenuAction.modern ? LayoutMode.Modern : LayoutMode.Performance);
+                : (action == MenuAction.modern ? LayoutMode.Modern
+                : (action == MenuAction.performance ? LayoutMode.Performance : LayoutMode.Fluid));
             if root.view-mode != mode { root.view-mode = mode; root.layout-changed(); }
         }
         else if action == MenuAction.two-decks || action == MenuAction.four-slots {
@@ -321,14 +323,24 @@ export component AppWindow inherits Window {
     in property<string> crash-notice;
     in property<float> left-duration-seconds;
     in property<float> right-duration-seconds;
-    init => { Palette.color-scheme = ColorScheme.dark; }
+    // Fluid contributes to the window's preferred layout. Read its actual
+    // dimensions outside those bindings to avoid recursive size negotiation.
+    private property <length> fluid-window-width;
+    private property <length> fluid-window-height;
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+        root.fluid-window-width = root.width;
+        root.fluid-window-height = root.height;
+    }
+    changed width => { root.fluid-window-width = root.width; }
+    changed height => { root.fluid-window-height = root.height; }
     default-font-family: DjTheme.font-ui;
     default-font-size: 12px;
     // Layout-only view state; A/B source data and engine ownership stay unchanged.
     in-out property <bool> four-decks: false;
     callback block-deck-change(bool) -> bool;
     in-out property <LayoutMode> view-mode: LayoutMode.Classic;
-    out property <int> layout-index: root.view-mode == LayoutMode.Classic ? 0 : (root.view-mode == LayoutMode.Modern ? 1 : 2);
+    out property <int> layout-index: root.view-mode == LayoutMode.Classic ? 0 : (root.view-mode == LayoutMode.Modern ? 1 : (root.view-mode == LayoutMode.Performance ? 2 : 3));
     in-out property <bool> modern-library-open: true;
     callback layout-changed();
     // Modern view callbacks
@@ -374,6 +386,10 @@ export component AppWindow inherits Window {
         } else if root.four-decks && (deck == 2 || deck == 3) {
             if action == DeckAction.load { root.extra-action(deck - 2, root.selected-playable ? 1 : 0); }
             else if action == DeckAction.play-pause { root.extra-action(deck - 2, 2); }
+            else if root.view-mode == LayoutMode.Fluid && action == DeckAction.monitor
+                && root.extra-ready && root.extra-rows[deck - 2].cue-available {
+                root.extra-action(deck - 2, 3);
+            }
         }
     }
     modern-hold-started(deck, action, slot) => {
@@ -387,6 +403,10 @@ export component AppWindow inherits Window {
             else if action == HoldAction.hot-cue { root.hold-hot-cue-right(slot, true, 5); }
             else if action == HoldAction.nudge-backward { root.nudge-right(-1, true); }
             else if action == HoldAction.nudge-forward { root.nudge-right(1, true); }
+        } else if root.view-mode == LayoutMode.Fluid && root.four-decks
+            && (deck == 2 || deck == 3) && action == HoldAction.hot-cue {
+            // Extra-deck mode 0 is a one-shot cue. Only roll/slicer own releases.
+            root.performance-pad(deck, 0, slot, true);
         }
     }
     modern-hold-ended(deck, action, slot) => {
@@ -435,6 +455,15 @@ export component AppWindow inherits Window {
             else if kind == ControlKind.filter { root.eq-filter-b = value * 2 - 1; root.eq-changed(1); }
             else if kind == ControlKind.volume { root.channel-b = value; root.mixer-changed(); }
             else if kind == ControlKind.pitch { root.pitch-right(root.right-pitch-min + value * (root.right-pitch-max - root.right-pitch-min)); }
+        } else if root.view-mode == LayoutMode.Fluid && root.extra-ready && (deck == 2 || deck == 3) {
+            // ExtraMixerStrip uses dB for trim and the engine's bipolar filter.
+            let i = deck - 2;
+            if kind == ControlKind.volume { root.extra-mix(i, 0, value); }
+            else if kind == ControlKind.gain { root.extra-mix(i, 4, value * 24 - 12); }
+            else if kind == ControlKind.low { root.extra-mix(i, 5, MixerScale.bass-mid-high(value)); }
+            else if kind == ControlKind.mid { root.extra-mix(i, 6, MixerScale.bass-mid-high(value)); }
+            else if kind == ControlKind.high { root.extra-mix(i, 7, MixerScale.bass-mid-high(value)); }
+            else if kind == ControlKind.filter { root.extra-mix(i, 8, value * 2 - 1); }
         }
     }
     modern-jog(deck, phase, x, y) => {
@@ -462,7 +491,16 @@ export component AppWindow inherits Window {
         }
     }
     private property <bool> library-expanded: false;
-    private property <length> modern-deck-height: root.view-mode == LayoutMode.Classic ? 0px : (root.four-decks ? 920px : 550px);
+    // Below 1330 px the jog moves above the controls, adding 104 px per pair.
+    private property <bool> fluid-studio: root.view-mode == LayoutMode.Fluid && !root.four-decks && root.fluid-roomy;
+    private property <bool> fluid-roomy: root.fluid-window-width >= (root.four-decks ? 1366px : 1330px);
+    private property <length> fluid-pair-extra: root.fluid-roomy ? 0px : 104px;
+    private property <length> fluid-height: root.four-decks
+        ? clamp(root.fluid-window-height - 273px, 595px, 623px) + 2 * root.fluid-pair-extra
+        : root.fluid-roomy ? clamp(root.fluid-window-height - 310px, 495px, 582px) : 528px + root.fluid-pair-extra;
+    private property <length> modern-deck-height: root.view-mode == LayoutMode.Classic ? 0px
+        : root.view-mode == LayoutMode.Fluid ? root.fluid-height
+        : (root.four-decks ? 920px : 550px);
     library-toggle() => { root.library-expanded = !root.library-expanded; }
     out property <int> visible-layout-slots: root.four-decks ? 4 : 2;
     out property <int> supported-audio-deck-count: 2;
@@ -1480,6 +1518,7 @@ export component AppWindow inherits Window {
                     return (action == MenuAction.classic && root.view-mode == LayoutMode.Classic)
                         || (action == MenuAction.modern && root.view-mode == LayoutMode.Modern)
                         || (action == MenuAction.performance && root.view-mode == LayoutMode.Performance)
+                        || (action == MenuAction.fluid && root.view-mode == LayoutMode.Fluid)
                         || (action == MenuAction.two-decks && !root.four-decks)
                         || (action == MenuAction.four-slots && root.four-decks);
                 }
@@ -1502,6 +1541,10 @@ export component AppWindow inherits Window {
                 KeyRelationLabel { width: parent.width; height: 32px;
                     stacked: true; show-interval: root.width >= 1280px; font-size: 11px; horizontal-alignment: center;
                     prefix: "A → B"; relation: root.deck-key-relation; }
+            }
+            if root.view-mode == LayoutMode.Fluid && root.fluid-roomy : Text {
+                text: @tr("Fluid") + " / " + (root.four-decks ? "4 " : "2 ") + @tr("Decks");
+                color: #f2f5f8; font-size: 14px; vertical-alignment: center;
             }
             Button { text: TempoSync.queued < 0 ? "SYNC A/B" : TempoSync.queued == 0 ? "◷ A · SYNC" : "◷ B · SYNC";
                 primary: TempoSync.queued >= 0; accessible-label: @tr("Deck synchronization");
@@ -1543,7 +1586,8 @@ export component AppWindow inherits Window {
         }
         deck-scroll := ScrollView {
             min-height: 100px;
-            preferred-height: root.modern-deck-height + (root.view-mode == LayoutMode.Classic ? (root.four-decks ? 656px : 532px) : 0px)
+            preferred-height: root.view-mode == LayoutMode.Fluid && root.fluid-roomy && !root.eq-open && !root.mastering-open
+                ? root.modern-deck-height + 44px : root.modern-deck-height + (root.view-mode == LayoutMode.Classic ? (root.four-decks ? 656px : 532px) : 0px)
                 + 100px + (root.four-decks ? 152px : 0px)
                 + (root.eq-open ? 188px : 0px) + (root.mastering-open ? 200px : 0px);
             vertical-stretch: 0;
@@ -1696,6 +1740,8 @@ export component AppWindow inherits Window {
             preferred-height: root.modern-deck-height;
             four-slots: root.four-decks;
             performance: root.view-mode == LayoutMode.Performance;
+            roomy: root.fluid-roomy;
+            fluid: root.view-mode == LayoutMode.Fluid;
             library-expanded: root.library-expanded;
             active-view: !root.settings-open;
             mixer-available: root.audio-enabled;
@@ -1718,6 +1764,7 @@ export component AppWindow inherits Window {
             deck-a-keylock-active: root.left-keylock;
             deck-a-quantize-active: root.quantize-enabled;
             deck-a-overview: root.left-waveform;
+            deck-a-duration: root.left-duration-seconds;
             deck-a-detail: root.left-detail;
             deck-a-overview-colors: root.left-waveform-colors;
             deck-a-detail-colors: root.left-detail-colors;
@@ -1767,6 +1814,7 @@ export component AppWindow inherits Window {
             deck-b-keylock-active: root.right-keylock;
             deck-b-quantize-active: root.quantize-enabled;
             deck-b-overview: root.right-waveform;
+            deck-b-duration: root.right-duration-seconds;
             deck-b-detail: root.right-detail;
             deck-b-overview-colors: root.right-waveform-colors;
             deck-b-detail-colors: root.right-detail-colors;
@@ -1799,6 +1847,9 @@ export component AppWindow inherits Window {
             deck-b-platter-pitch-percent: root.right-pitch-percent;
             deck-b-cover-image: root.right-cover-image;
             deck-b-cover: root.right-cover;
+            extra-rows: root.extra-rows;
+            deck-c-cues: root.view-mode == LayoutMode.Fluid ? root.c-hot-cues : [];
+            deck-d-cues: root.view-mode == LayoutMode.Fluid ? root.d-hot-cues : [];
             deck-c-title: root.deck-c-data.title;
             deck-c-bpm: root.deck-c-data.bpm;
             deck-c-supported: root.extra-ready && !root.extra-rows[0].busy;
@@ -1909,6 +1960,16 @@ Rectangle {
                 Button {text:@tr("SAMPLER");accessible-label:@tr("Show sampler");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;root.sampler-open=!root.sampler-open;root.fx-open=false;root.monitor-open=false;root.audio-device-open=false;}}
                 Button {text:@tr("FX");accessible-label:@tr("Show delay effects");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;if root.fx-open {root.fx-tap-cancel(0);root.fx-tap-cancel(1);}root.fx-open=!root.fx-open;root.audio-device-open=false;root.sampler-open=false;}}
                 Button {text:@tr("MON");accessible-label:@tr("Show headphone monitor");enabled:root.audio-enabled;clicked=>{root.usb-finder-open=false;root.monitor-open=!root.monitor-open;root.audio-device-open=false;root.sampler-open=false;}}
+                if root.view-mode == LayoutMode.Fluid : Button {
+                    text: root.library-expanded ? @tr("LIBRARY −") : @tr("LIBRARY +");
+                    accessible-label: root.library-expanded ? @tr("Reduce track library") : @tr("Expand track library");
+                    clicked => { root.library-toggle(); }
+                }
+                if root.view-mode == LayoutMode.Fluid && root.four-decks && !root.fluid-roomy : Slider {
+                    accessible-label: @tr("Crossfader"); minimum: 0; maximum: 1;
+                    max-width: 280px; enabled: root.audio-enabled && !root.settings-open;
+                    value <=> root.crossfader; changed => { root.mixer-changed(); }
+                }
                 // Modern and Performance draw their own channel faders and crossfader.
                 if root.view-mode == LayoutMode.Classic : Slider { accessible-label: @tr("Channel A fader"); minimum: 0; maximum: 1; value <=> root.channel-a; changed => { root.mixer-changed(); } }
                 if root.view-mode == LayoutMode.Classic : Text { text: @tr("CROSSFADER"); color: DjTheme.text-secondary; font-size: 11px; vertical-alignment: center; }
@@ -1939,6 +2000,18 @@ Rectangle {
                         vertical-alignment: center;
                     }
                 }
+            }
+            if root.fluid-studio : Text {
+                width: 200px; x: (parent.width - self.width) / 2; height: parent.height;
+                text: "A          Δ  " + BeatMonitor.delta-text + " BPM          B";
+                color: #b5bec8; font-size: 14px; horizontal-alignment: center; vertical-alignment: center;
+            }
+            if root.view-mode == LayoutMode.Fluid && root.four-decks && root.fluid-roomy : ValueRail {
+                x: (parent.width - self.width) / 2; y: 2px; width: 280px; height: 32px;
+                vertical: false; console: true; value: root.crossfader;
+                enabled: root.audio-enabled && !root.settings-open; label: @tr("Crossfader");
+                requested(value) => { root.modern-control-requested(-1, ControlKind.crossfader, value); }
+                gesture-ended => { root.modern-gesture-ended(-1); }
             }
         }
         Rectangle {
@@ -2059,14 +2132,15 @@ Rectangle {
         Rectangle {
             visible: root.view-mode == LayoutMode.Classic || root.modern-library-open;
             accessible-role: groupbox; accessible-label: @tr("Track library area"); vertical-stretch: 1;
-            min-height: root.library-expanded ? 360px : 245px;
+            min-height: root.library-expanded ? 360px : root.view-mode == LayoutMode.Fluid ? (root.four-decks && root.fluid-roomy ? 140px : 190px) : 245px;
             HorizontalLayout { spacing: 6px;
                 crate-panel := CratePanel {
+                    studio: root.fluid-studio;
                     hovered-crate: track-library.hovered-deck > 1 ? track-library.hovered-deck - 1 : -1;
                     accepts-track(data, id) => { return root.accepts-crate-track(data, id); }
                     add-dropped(data, id) => { return root.drop-crate-track(data, id); }
                     managing: root.library-tab == 2;
-                    accessible-role: groupbox; accessible-label: @tr("Crate navigation"); width: 190px;
+                    accessible-role: groupbox; accessible-label: @tr("Crate navigation"); width: root.fluid-studio ? min(285px, root.fluid-window-width * 0.15) : 190px;
                     rows: root.crate-rows; names: root.crate-names; selection: root.selected-crate;
                     duration: root.crate-duration;
                     history-selected: root.selected-crate == -1;
@@ -2089,6 +2163,12 @@ Rectangle {
                     set-icon(icon) => { root.set-crate-icon(icon); }
                 }
         track-library := TrackLibrary {
+            studio: root.fluid-studio;
+            fluid: root.view-mode == LayoutMode.Fluid;
+            fluid-four: root.view-mode == LayoutMode.Fluid && root.four-decks;
+            can-load-c: root.extra-load-ready && root.selected-playable && !root.extra-rows[0].playing;
+            can-load-d: root.extra-load-ready && root.selected-playable && !root.extra-rows[1].playing;
+            load-extra(i) => { root.extra-action(i, 1); }
             capture-deck-drag: Platform.os == OperatingSystemType.windows && root.view-mode == LayoutMode.Classic && !root.settings-open;
             accepting-deck(px, py, data) => {
                 // Captured Windows drags reserve 0 and 1 for the decks.
@@ -2283,8 +2363,8 @@ Rectangle {
             track-transfer(path) => { return root.track-transfer(path); }
             busy: root.loading || root.library-busy || !root.audio-enabled;
             can-relocate: root.library-can-relocate-selected;
-            can-load-left: root.audio-enabled && root.selected-track >= 0;
-            can-load-right: root.audio-enabled && root.selected-track >= 0;
+            can-load-left: root.view-mode == LayoutMode.Fluid ? root.can-load-selected-a : root.audio-enabled && root.selected-track >= 0;
+            can-load-right: root.view-mode == LayoutMode.Fluid ? root.can-load-selected-b : root.audio-enabled && root.selected-track >= 0;
             import-files => { root.import-library(); } import-folder => { root.import-library-folder(); } search => { root.library-search(); }
             relocate-track => { root.relocate-library-track(); }
             select-track(id) => { root.select-library(id); } move-selection(delta) => { root.move-library-selection(delta); }
@@ -2382,12 +2462,13 @@ Rectangle {
             HorizontalLayout { height: 32px; spacing: 8px;
                 Text { text: @tr("Layout"); color: DjTheme.text-primary; vertical-alignment: center; }
                 ComboBox {
-                    width: 150px; model: [@tr("Classic"), @tr("Modern"), @tr("Performance")];
+                    width: 150px; model: [@tr("Classic"), @tr("Modern"), @tr("Performance"), @tr("Fluid")];
                     current-index: root.layout-index;
                     accessible-label: @tr("Performance layout");
                     selected => {
                         let selected-mode = self.current-index == 1 ? LayoutMode.Modern
-                            : (self.current-index == 2 ? LayoutMode.Performance : LayoutMode.Classic);
+                            : (self.current-index == 2 ? LayoutMode.Performance
+                            : (self.current-index == 3 ? LayoutMode.Fluid : LayoutMode.Classic));
                         if root.view-mode != selected-mode {
                             root.view-mode = selected-mode;
                             root.layout-changed();

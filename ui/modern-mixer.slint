@@ -1,3 +1,4 @@
+import { FluidBadge, Headphones } from "fluid.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { DjTheme } from "theme.slint";
 import { ControlKind, DeckAction } from "modern-state.slint";
@@ -25,10 +26,19 @@ export component ModernChannelStrip inherits Rectangle {
     callback gesture-ended(int);
     callback action(int, DeckAction);
     // Performance: knobs in two columns so they stay large in a short mixer.
+    in property <bool> roomy;
+    in property <bool> fluid: false;
     in property <bool> wide: false;
-    width: root.wide ? 118px : 69px; background: root.wide ? transparent : #10141a;
+    in property <bool> console;
+    in property <bool> studio;
+    width: root.studio ? 144px : root.console ? 191px : root.fluid && root.roomy ? 152px : (root.wide ? 118px : 69px); background: root.wide ? transparent : #10141a;
+    if root.fluid && !root.console : FluidBadge {
+        x: (parent.width - self.width) / 2; y: 1px;
+        label: ["A", "B", "C", "D"][root.deck-index]; accent: root.accent;
+    }
     HorizontalLayout {
-        padding: 3px; spacing: 2px;
+        visible: !root.console;
+        padding: 3px; padding-top: root.fluid ? 22px : 3px; spacing: 2px;
         if root.wide : GridLayout {
             spacing: 2px;
             Row {
@@ -65,7 +75,15 @@ export component ModernChannelStrip inherits Rectangle {
                     gesture-ended => { root.gesture-ended(root.deck-index); }
                 }
                 HoldButton {
-                    text: @tr("PFL"); active: root.monitored; accent: root.accent;
+                    text: root.fluid ? "" : @tr("PFL");
+                    if root.fluid : Headphones {
+                        x: (parent.width - self.width) / 2; y: 7px;
+                        ink: root.monitored ? root.accent : ModernTheme.text;
+                    }
+                    if root.fluid && root.monitored : Rectangle {
+                        x: 3px; y: 4px; height: parent.height - 8px; width: 3px; background: root.accent;
+                    }
+                    active: root.monitored; accent: root.accent;
                     accessibility-label: root.deck-name + @tr(" PFL");
                     accessible-checkable: true;
                     accessible-checked: root.monitored;
@@ -76,7 +94,7 @@ export component ModernChannelStrip inherits Rectangle {
                 }
             }
         }
-        if !root.wide : VerticalLayout {
+        if !root.wide && !root.console : VerticalLayout {
             spacing: 0px;
             ModernKnob {
                 deck-name: root.deck-name; label: @tr("Gain"); value: root.gain; accent: root.accent; enabled: root.controllable;
@@ -126,15 +144,119 @@ export component ModernChannelStrip inherits Rectangle {
         VerticalLayout {
             spacing: 5px;
             Rectangle {
-                height: 80px; width: 8px; border-radius: 2px; clip: true;
+                height: root.fluid ? 48px : 80px; width: 8px; border-radius: 2px; clip: true;
                 background: @linear-gradient(0deg, DjTheme.meter-green 0%, DjTheme.meter-green 68%, DjTheme.meter-yellow 84%, DjTheme.meter-red 100%);
                 Rectangle { y: 0; height: parent.height * (1 - clamp(root.meter, 0, 1)); background: #1c2129; }
             }
             ValueRail {
-                width: 20px; value: root.volume; enabled: root.controllable; label: @tr("Channel volume"); accent: root.accent;
+                width: 20px; value: root.volume; enabled: root.controllable && !root.console; label: @tr("Channel volume"); accent: root.accent;
                 requested(value) => { root.control-requested(root.deck-index, ControlKind.volume, value); }
                 gesture-ended => { root.gesture-ended(root.deck-index); }
             }
+        }
+    }
+    private property <bool> right-deck: mod(root.deck-index, 2) == 1;
+    private property <length> gutter: 8px;
+    private property <length> knob-w: 74px;
+    private property <length> knob-h: root.studio ? 38px : 44px;
+    private property <length> rail-w: 36px;
+    private property <length> rail-h: root.studio ? 176px : 220px;
+    private property <length> meter-w: 16px;
+    private property <int> seg-count: root.studio ? 35 : 44;
+    private property <length> seg-step: 5px;
+    private property <length> rail-y: root.studio ? 55px : 60px;
+    private property <int> segs-on: root.studio ? floor(sqrt(clamp(root.meter, 0, 1)) * root.seg-count) : round(clamp(root.meter, 0, 1) * root.seg-count);
+    private property <[string]> knob-labels: [@tr("Gain"), @tr("High"), @tr("Mid"), @tr("Low"), @tr("Filter")];
+    private property <[float]> knob-values: [root.gain, root.high, root.mid, root.low, root.filter];
+    private property <length> knob-x: root.right-deck ? root.width - root.knob-w - root.gutter : root.gutter;
+    private property <length> meter-x: root.right-deck ? root.gutter : root.width - root.meter-w - root.gutter;
+
+    if root.console : Rectangle {
+        FluidBadge {
+            x: root.studio ? 7px : 18px;
+            y: 14px; width: 39px; height: 30px;
+            label: ["A", "B", "C", "D"][root.deck-index];
+            accent: root.accent;
+        }
+
+        HoldButton {
+            x: root.studio ? 53px : 67px;
+            y: 14px; width: root.studio ? 88px : 105px; height: 30px; fluid: true;
+            text: "     " + @tr("PFL");
+            active: root.monitored; highlighted: root.monitored; highlight-color: root.accent;
+            accent: root.accent;
+            accessibility-label: root.deck-name + @tr(" PFL");
+            accessible-checkable: true;
+            accessible-checked: root.monitored;
+            accessible-description: root.monitor-available ? @tr("Pre-fader headphone cue") :
+                @tr("Independent headphone cue requires an output device with at least four channels.");
+            enabled: root.controllable && root.monitor-available;
+            Headphones {
+                x: 9px;
+                y: (parent.height - 15px) / 2;
+                width: 15px;
+                height: 15px;
+                ink: root.monitored ? #101215 : ModernTheme.text;
+            }
+            if root.monitored : Rectangle {
+                x: 4px;
+                y: 5px;
+                width: 3px;
+                height: parent.height - 10px;
+                border-radius: 1.5px;
+                background: root.accent;
+            }
+            started => { root.action(root.deck-index, DeckAction.monitor); }
+        }
+
+        for index in 5 : ModernKnob {
+            x: root.knob-x;
+            y: root.studio ? 45px + index * 39px : 56px + index * 48px;
+            width: root.knob-w;
+            height: root.knob-h;
+            deck-name: root.deck-name;
+            label: root.knob-labels[index];
+            value: root.knob-values[index];
+            console: true; studio: root.studio; mirrored: root.right-deck;
+            accent: root.accent;
+            enabled: root.controllable;
+            requested(value) => {
+                root.control-requested(root.deck-index,
+                    index == 0 ? ControlKind.gain
+                    : index == 1 ? ControlKind.high
+                    : index == 2 ? ControlKind.mid
+                    : index == 3 ? ControlKind.low
+                    : ControlKind.filter,
+                    value);
+            }
+            gesture-ended => { root.gesture-ended(root.deck-index); }
+        }
+
+        ValueRail {
+            console: true;
+            x: (root.studio ? (root.right-deck ? 44px : 100px) : root.right-deck ? 67px : 124px) - root.rail-w / 2;
+            y: root.rail-y;
+            width: root.rail-w;
+            height: root.rail-h;
+            value: root.volume;
+            label: @tr("Channel volume");
+            accent: root.accent;
+            enabled: root.controllable;
+            requested(value) => { root.control-requested(root.deck-index, ControlKind.volume, value); }
+            gesture-ended => { root.gesture-ended(root.deck-index); }
+        }
+
+        for seg in root.seg-count : Rectangle {
+            x: root.meter-x;
+            y: root.rail-y + (root.seg-count - 1 - seg) * root.seg-step;
+            width: root.meter-w;
+            height: 4px;
+            border-radius: 1px;
+            background: seg < root.segs-on
+                ? (seg >= (root.studio ? 34 : 38) ? DjTheme.meter-red
+                   : seg >= (root.studio ? 29 : 30) ? DjTheme.meter-yellow
+                   : DjTheme.meter-green)
+                : #1c2129;
         }
     }
 }
