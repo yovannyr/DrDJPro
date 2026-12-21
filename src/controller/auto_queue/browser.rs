@@ -266,7 +266,9 @@ impl AudioController {
         } else {
             &mut run.plan
         };
-        if !matches!(plan.origin,Origin::Saved((key,_),_) if key<0) {
+        if matches!(plan.origin, Origin::Crate(_)) {
+            ui.set_status(native("Skipped unreadable track").into());
+        } else if !matches!(plan.origin,Origin::Saved((key,_),_) if key<0) {
             return false;
         }
         let index = if starting || boundary { 0 } else { run.next };
@@ -319,7 +321,7 @@ impl AudioController {
             .all(|id| !engine.beat_transport_playing(id) && !engine.pending_quantized_start(id))
     }
 
-    fn start_saved_queue(&self, plan: Plan) -> Result<(), String> {
+    pub(super) fn start_saved_queue(&self, plan: Plan) -> Result<(), String> {
         let ui = self.ui.upgrade().ok_or("Wait for the next deck")?;
         self.mix_guard(&ui)?;
         if self.auto_queue.borrow().is_some()
@@ -332,6 +334,11 @@ impl AudioController {
         let panel = ui.planning_dialog();
         let mut options = preferences::selection(&panel);
         options.auto_play = true;
+        let crate_run = matches!(plan.origin, Origin::Crate(_));
+        if crate_run {
+            options.limit_seconds = 0;
+            options.skip_trim = false;
+        }
         let item = plan.entries.first().ok_or("No following track")?;
         let path = item.path.clone();
         let target = DeckId::A;
@@ -347,6 +354,7 @@ impl AudioController {
         panel.set_auto_active(true);
         panel.set_auto_ready(false);
         panel.set_queue_starting(true);
+        panel.set_crate_active(crate_run);
         panel.set_queue_locked(true);
         panel.set_auto_status(native("Loading").into());
         self.auto_queue_preview.borrow_mut().take();
@@ -371,6 +379,7 @@ impl AudioController {
             phase: Phase::Starting,
             trigger: false,
             chosen: false,
+            paused_at: None,
         });
         Ok(())
     }
@@ -419,7 +428,10 @@ impl AudioController {
         let ui = self.ui.upgrade().ok_or("Wait for the next deck")?;
         let mut state = self.auto_queue.borrow_mut();
         let run = state.as_mut().ok_or("Start Automix first")?;
-        if !run.options.auto_play || matches!(run.phase, Phase::Starting) {
+        if matches!(run.plan.origin, Origin::Crate(_))
+            || !run.options.auto_play
+            || matches!(run.phase, Phase::Starting)
+        {
             return Err("Wait for the next deck".into());
         }
         self.validate_mix_owner(run, &ui, &self.engine.borrow())?;

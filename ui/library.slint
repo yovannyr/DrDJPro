@@ -466,7 +466,7 @@ component LiveQueuePane inherits VerticalLayout {
         LibraryButton {
             text: !PlanningDialog.auto-active ? @tr("Start set") : PlanningDialog.queue-pending == "" ? @tr("Up next") : @tr("Replace next set");
             active: self.enabled;
-            enabled: !PlanningDialog.local-busy && PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
+            enabled: !PlanningDialog.crate-active && !PlanningDialog.local-busy && PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
             clicked => { PlanningDialog.queue-commit(PlanningDialog.auto-active); }
         }
     }
@@ -1903,5 +1903,46 @@ export component TrackLibrary inherits Rectangle {
         }
             }
         }
+    }
+}
+
+export component CrateFooter inherits HorizontalLayout {
+    in property <int> selection;
+    in property <bool> busy;
+    spacing: 6px;
+    horizontal-stretch: 0;
+    if !PlanningDialog.crate-active : LibraryButton {
+        single-shot: true;
+        text: @tr("Auto Play");
+        enabled: root.selection > 0 && !root.busy && !PlanningDialog.auto-active
+            && !PlanningDialog.crate-searching && PlanningDialog.crate-count > 0;
+        clicked => { PlanningDialog.auto-action(11, 0); }
+    }
+    if PlanningDialog.crate-active : LibraryButton {
+        single-shot: true;
+        text: PlanningDialog.queue-starting ? @tr("Loading") : PlanningDialog.crate-paused ? @tr("Resume") : @tr("Pause");
+        enabled: !PlanningDialog.queue-starting;
+        active: !PlanningDialog.crate-paused;
+        clicked => { PlanningDialog.auto-action(12, 0); }
+    }
+    Text {
+        color: DjTheme.text-primary; font-size: 11px; vertical-alignment: center;
+        accessible-role: text; accessible-label: self.text;
+        max-width: 190px; overflow: elide;
+        text: PlanningDialog.crate-active ? PlanningDialog.queue-name
+            + (PlanningDialog.queue-starting ? "" : " · " + (PlanningDialog.auto-index + 1) + "/" + PlanningDialog.auto-order.length)
+            : root.selection <= 0 ? @tr("Select a crate")
+            : PlanningDialog.crate-searching ? @tr("Searching…")
+            : PlanningDialog.crate-count == 0 ? @tr("No matching tracks")
+            : @tr("{} tracks", PlanningDialog.crate-count) + " · " + PlanningDialog.crate-time;
+    }
+    if PlanningDialog.crate-active : LibraryButton {
+        single-shot: true;
+        text: @tr("Fade now"); enabled: PlanningDialog.auto-ready && !PlanningDialog.crate-paused;
+        clicked => { PlanningDialog.auto-action(2, 0); }
+    }
+    if PlanningDialog.crate-active : LibraryButton {
+        single-shot: true;
+        text: @tr("Take over"); clicked => { PlanningDialog.auto-action(3, 0); }
     }
 }

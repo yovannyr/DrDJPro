@@ -468,6 +468,8 @@ const DETAIL_IMAGE_HEIGHT: u32 = 144;
 const PITCH_PICKUP_TOLERANCE: f32 = 0.05;
 
 struct SearchPage {
+    order: Arc<Vec<i32>>,
+    duration_ms: Option<u64>,
     scope_counts: (usize, usize),
     crate_duration: String,
     ids: Vec<i32>,
@@ -486,6 +488,7 @@ struct SearchWorker {
     projection: Option<ProjectionCache>,
     published: Option<crate::library::SearchSpec>,
     published_total: usize,
+    published_ids: Arc<Vec<i32>>,
 }
 
 impl SearchWorker {
@@ -495,15 +498,16 @@ impl SearchWorker {
         std::thread::Builder::new()
             .name("library-search".into())
             .spawn(move || {
-                let mut cached: Option<(crate::library::SearchSpec, Vec<i32>)> = None;
+                let mut cached = None;
                 while let Ok((projection, spec)) = requests.recv() {
                     let mut key = spec.clone();
                     key.page_index = 0;
                     key.reveal_track = None;
                     if cached.as_ref().is_none_or(|(previous, _)| *previous != key) {
-                        cached = Some((key, projection.search(&spec)));
+                        let (ids, duration) = projection.ordered_results(&spec);
+                        cached = Some((key, (Arc::new(ids), duration)));
                     }
-                    let ids = &cached.as_ref().unwrap().1;
+                    let (ids, duration_ms) = &cached.as_ref().unwrap().1;
                     let total = ids.len();
                     let page_index = spec
                         .reveal_track
@@ -514,6 +518,8 @@ impl SearchWorker {
                     let end = start.saturating_add(LIBRARY_PAGE_SIZE).min(total);
                     let (count, missing, duration) = projection.scope_summary(&spec);
                     let page = SearchPage {
+                        order: Arc::clone(ids),
+                        duration_ms: *duration_ms,
                         scope_counts: (*count, *missing),
                         crate_duration: duration.clone(),
                         ids: ids[start..end].to_vec(),
@@ -533,6 +539,7 @@ impl SearchWorker {
             projection: None,
             published: None,
             published_total: 0,
+            published_ids: Arc::default(),
         })
     }
 
@@ -9669,6 +9676,8 @@ impl AudioController {
                     self.publish_track_selection(&ui, -1);
                     ui.set_library_can_relocate_selected(false);
                     ui.set_crate_duration(Default::default());
+                    ui.planning_dialog().set_crate_searching(false);
+                    ui.planning_dialog().set_crate_count(0);
                     ui.set_library_count("Search unavailable".into());
                     ui.set_library_empty("Search unavailable. Change search to retry.".into());
                     return;
@@ -9763,6 +9772,7 @@ impl AudioController {
         }
         let projection = Arc::clone(&worker.projection.as_ref().unwrap().3);
         ui.set_crate_duration(Default::default());
+        ui.planning_dialog().set_crate_searching(true);
         worker.wanted = Some(spec.clone());
         worker.pending = Some((projection, spec));
         if let Err(error) = worker.send_pending() {
@@ -9778,6 +9788,8 @@ impl AudioController {
             ui.set_library_can_next_page(false);
             self.publish_track_selection(&ui, -1);
             ui.set_library_can_relocate_selected(false);
+            ui.planning_dialog().set_crate_searching(false);
+            ui.planning_dialog().set_crate_count(0);
             ui.set_library_count("Search unavailable".into());
             ui.set_library_empty("Search unavailable. Change search to retry.".into());
             return;
@@ -10284,6 +10296,7 @@ impl AudioController {
                             self.playlist_reveal.set(None);
                             worker.published = Some(published);
                             worker.published_total = page.total;
+                            worker.published_ids = Arc::clone(&page.order);
                             accepted = Some((spec, page));
                         } else {
                             self.controller_browse_pending.set(0);
@@ -10320,6 +10333,8 @@ impl AudioController {
                 ui.set_library_can_next_page(false);
                 self.publish_track_selection(&ui, -1);
                 ui.set_library_can_relocate_selected(false);
+                ui.planning_dialog().set_crate_searching(false);
+                ui.planning_dialog().set_crate_count(0);
                 ui.set_library_count("Search unavailable".into());
                 ui.set_library_empty("Search unavailable. Change search to retry.".into());
             }
@@ -10365,6 +10380,16 @@ impl AudioController {
             self.publish_search_rows(page.ids, page.total);
             if let Some(ui) = self.ui.upgrade() {
                 ui.set_crate_duration(page.crate_duration.into());
+                let panel = ui.planning_dialog();
+                panel.set_crate_searching(false);
+                panel.set_crate_count(page.total as i32);
+                panel.set_crate_time(match page.duration_ms {
+                    Some(ms) => {
+                        let s = ms / 1000;
+                        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60).into()
+                    }
+                    None => "—".into(),
+                });
                 if let Some(row) = controller_row.or(moved_row) {
                     ui.invoke_reveal_library_row(row as i32);
                 } else if requested_row.is_none() {
@@ -13517,6 +13542,7 @@ mod tests {
             projection: None,
             published: None,
             published_total: 0,
+            published_ids: Arc::default(),
         });
         c.controller_browse_row.set(Some(1));
         c.controller_browse_pending.set(3);
@@ -14593,6 +14619,7 @@ mod tests {
             projection: None,
             published: None,
             published_total: 0,
+            published_ids: Arc::default(),
         });
         control(&ui, "Library search").set_accessible_value("track-000005");
         assert!(!c.search_in_progress());
@@ -14637,6 +14664,7 @@ mod tests {
             projection: None,
             published: None,
             published_total: 0,
+            published_ids: Arc::default(),
         });
         c.poll_search();
         assert!(c.search_worker.borrow().is_none());

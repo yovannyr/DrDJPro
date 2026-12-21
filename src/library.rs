@@ -703,6 +703,18 @@ impl SearchProjection {
         })
     }
 
+    /// Compute the filtered duration on the search worker, before pagination.
+    pub(crate) fn ordered_results(&self, spec: &SearchSpec) -> (Vec<i32>, Option<u64>) {
+        if spec.scope <= 0 {
+            return (self.search(spec), None);
+        }
+        let records = self.sorted_records(spec);
+        let duration = records.iter().try_fold(0u64, |sum, t| {
+            sum.checked_add(t.duration.filter(|&ms| ms > 0)?)
+        });
+        (records.into_iter().map(|t| t.id).collect(), duration)
+    }
+
     pub(crate) fn search(&self, spec: &SearchSpec) -> Vec<i32> {
         self.sorted_records(spec)
             .into_iter()

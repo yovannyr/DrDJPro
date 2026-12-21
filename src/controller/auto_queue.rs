@@ -1,6 +1,7 @@
 //! Local queue automation on the control thread. The engine's output clock
 //! drives the fade. Decoder jobs and SQLite operations stay off the audio thread.
 mod browser;
+mod crate_play;
 pub(super) mod preferences;
 mod sources;
 pub(super) use browser::Browser;
@@ -55,6 +56,7 @@ pub(super) enum Origin {
     Recommendations,
     Preparation(Vec<i32>),
     Manual,
+    Crate(String),
 }
 
 #[derive(PartialEq)]
@@ -112,6 +114,7 @@ pub(super) struct Run {
     phase: Phase,
     trigger: bool,
     chosen: bool,
+    paused_at: Option<u64>,
 }
 fn same_renderer(
     engine: &DualDeckEngine,
@@ -209,6 +212,8 @@ impl AudioController {
             let Some(ui) = c.ui.upgrade() else { return };
             let panel = ui.planning_dialog();
             let result = match op {
+                11 => c.start_crate_queue(),
+                12 => c.toggle_crate_pause(&ui),
                 1 => c.arm_mix(&ui, false),
                 2 => c.trigger_mix(),
                 3 => {
@@ -233,6 +238,9 @@ impl AudioController {
             };
             if let Err(message) = result {
                 panel.set_auto_status(native(&message).into());
+                if op == 11 || op == 12 {
+                    ui.set_status(native(&message).into());
+                }
             }
         });
     }
@@ -334,6 +342,7 @@ impl AudioController {
             phase: Phase::Loading,
             trigger: false,
             chosen: manual,
+            paused_at: None,
         };
         drop(engine);
         self.preload_mix(&mut run)?;
@@ -354,6 +363,17 @@ impl AudioController {
                 .filter(|t| t.available && t.path == entry.path)
                 .ok_or("Playlist track unavailable or changed")
         };
+        // The playing renderer is already owned. A library edit must not
+        // invalidate the frozen file that is currently audible.
+        if matches!(run.plan.origin, Origin::Crate(_)) {
+            return Ok(run
+                .incoming()?
+                .path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned());
+        }
         let a = lookup(&run.plan.entries[run.index])?;
         let b = lookup(run.incoming()?)?;
         let engine = self.engine.borrow();
@@ -466,7 +486,7 @@ impl AudioController {
         run.next_version = self.engine.borrow().command_version(id);
         run.next_token = self.engine.borrow().renderer_token(id);
         if let Some(ui) = self.ui.upgrade() {
-            ui.planning_dialog().set_auto_ready(true);
+            ui.planning_dialog().set_auto_ready(run.paused_at.is_none());
             ui.planning_dialog()
                 .set_auto_status(format!("{id:?} · {} · {description}", native("Ready")).into());
         }
@@ -474,7 +494,7 @@ impl AudioController {
     fn trigger_mix(&self) -> Result<(), String> {
         let mut state = self.auto_queue.borrow_mut();
         let run = state.as_mut().ok_or("Start Automix first")?;
-        if !matches!(run.phase, Phase::Ready) {
+        if run.paused_at.is_some() || !matches!(run.phase, Phase::Ready) {
             return Err("Wait for the next deck".into());
         }
         run.trigger = true;
@@ -487,7 +507,8 @@ impl AudioController {
         self.mix_guard(&ui)?;
         self.validate_mix_owner(run, &ui, &self.engine.borrow())?;
         let index = index as usize;
-        if (playlist_row && run.plan.origin != Origin::Playlist(self.open_mix_identity()?))
+        if matches!(run.plan.origin, Origin::Crate(_))
+            || (playlist_row && run.plan.origin != Origin::Playlist(self.open_mix_identity()?))
             || !matches!(run.phase, Phase::Ready)
             || index <= run.index
             || index >= run.plan.entries.len()
@@ -540,6 +561,8 @@ impl AudioController {
             let panel = ui.planning_dialog();
             panel.set_auto_ready(false);
             panel.set_auto_active(false);
+            panel.set_crate_active(false);
+            panel.set_crate_paused(false);
             panel.set_queue_error(
                 if matches!(
                     message,
@@ -663,6 +686,9 @@ impl AudioController {
         self.mix_guard(ui)?;
         let engine = self.engine.borrow();
         self.validate_mix_owner(run, ui, &engine)?;
+        if run.paused_at.is_some() {
+            return Ok(false);
+        }
         let target = run.target();
         let source = engine.snapshot(run.program);
         let incoming = engine.snapshot(target);
@@ -888,6 +914,9 @@ impl AudioController {
     }
 
     fn continue_queue(&self, run: &mut Run, ui: &AppWindow) -> Result<bool, String> {
+        if matches!(run.plan.origin, Origin::Crate(_)) {
+            self.skip_stale_crate_entries(run, ui);
+        }
         if run.boundary() {
             let source = self.engine.borrow().snapshot(run.program);
             let stop = self.final_stop(run, &source);

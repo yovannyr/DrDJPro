@@ -133,7 +133,7 @@ impl AudioController {
         let panel = ui.planning_dialog();
         let library = self.library.borrow();
         panel.set_queue_name(match &plan.origin {
-            Origin::Saved(_, name) => name.as_str().into(),
+            Origin::Saved(_, name) | Origin::Crate(name) => name.as_str().into(),
             Origin::Playlist(_) => self.opened_queue_name().into(),
             _ => native("Queue").into(),
         });
@@ -166,7 +166,7 @@ impl AudioController {
         match &run.plan.origin {
             Origin::Playlist(identity) => self.mix_playlist_current(*identity),
             Origin::Preparation(ids) => self.library.borrow().prep_queue() == ids.as_slice(),
-            Origin::Saved(..) | Origin::Manual | Origin::Recommendations => true,
+            Origin::Crate(_) | Origin::Saved(..) | Origin::Manual | Origin::Recommendations => true,
         }
     }
 
@@ -192,6 +192,7 @@ impl AudioController {
             && engine.command_version(id) == run.next_version
             && engine.command_version(run.program) == run.source_version
             && !engine.snapshot(id).playing
-            && engine.snapshot(run.program).playing != matches!(run.phase, Phase::Starting)
+            && engine.snapshot(run.program).playing
+                == (run.paused_at.is_none() && !matches!(run.phase, Phase::Starting))
     }
 }
