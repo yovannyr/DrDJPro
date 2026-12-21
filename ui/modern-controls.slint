@@ -3,6 +3,9 @@ import { DjTheme } from "theme.slint";
 
 // Edge-aware control: never turn a cue press into an ordinary clicked callback.
 export component HoldButton inherits Rectangle {
+    in property <bool> fluid: false;
+    in property <bool> highlighted: false;
+    in property <color> highlight-color: #f2f5f8;
     in property <string> text;
     in property <string> accessibility-label: root.text;
     in property <bool> enabled: false;
@@ -19,9 +22,11 @@ export component HoldButton inherits Rectangle {
     preferred-width: 56px;
     height: 32px;
     border-radius: 5px;
-    border-width: 1px;
+    border-width: root.fluid && !key.has-focus ? 0px : 1px;
     border-color: key.has-focus ? ModernTheme.blue : (root.active && root.enabled ? root.accent : ModernTheme.line);
-    background: root.engaged ? root.accent
+    background: root.highlighted && root.enabled ? root.highlight-color
+        : root.fluid && !root.engaged && !root.active ? (touch.has-hover && root.enabled ? #414951 : #30363d)
+        : root.engaged ? root.accent
         : (root.active ? root.accent.mix(ModernTheme.raised, 0.18)
         : (touch.has-hover && root.enabled ? ModernTheme.raised.brighter(0.25) : ModernTheme.raised));
     forward-focus: key;
@@ -54,8 +59,8 @@ export component HoldButton inherits Rectangle {
         height: root.caption != "" ? 18px : parent.height;
         horizontal-alignment: root.stripe != transparent ? left : center;
         text: root.text;
-        color: !root.enabled ? ModernTheme.muted : (root.engaged ? ModernTheme.background : (root.active ? root.accent.brighter(0.3) : ModernTheme.text));
-        font-size: self.dense ? 10px : 11px; font-weight: 600; letter-spacing: self.dense ? 0px : 0.3px;
+        color: !root.enabled ? ModernTheme.muted : root.highlighted ? #101215 : (root.engaged ? ModernTheme.background : (root.active ? root.accent.brighter(0.3) : ModernTheme.text));
+        font-size: root.fluid && parent.width >= 65px ? 13px : self.dense ? 10px : 11px; font-weight: 600; letter-spacing: self.dense ? 0px : 0.3px;
         vertical-alignment: center; overflow: elide;
     }
     touch := TouchArea {
@@ -98,6 +103,7 @@ export component HoldButton inherits Rectangle {
 
 // value is controller-owned; a drag proposes a new value instead of changing audio state.
 export component ValueRail inherits Rectangle {
+    in property <bool> console;
     in property <float> value: 0.5;
     in property <bool> vertical: true;
     in property <bool> enabled: false;
@@ -128,7 +134,7 @@ export component ValueRail inherits Rectangle {
     property <length> pointer-offset;
     property <length> thumb-start: (root.vertical ? 1 - root.level : root.level) * root.travel;
     property <float> level: clamp(root.value, 0, 1);
-    Rectangle {
+    if !root.console : Rectangle {
         x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
         y: root.vertical ? root.thumb / 2 : (parent.height - 4px) / 2;
         width: root.vertical ? 4px : root.travel;
@@ -136,7 +142,7 @@ export component ValueRail inherits Rectangle {
         border-radius: 2px;
         background: #2a303b;
     }
-    Rectangle {
+    if !root.console : Rectangle {
         x: root.vertical ? (parent.width - 4px) / 2 : root.thumb / 2;
         y: root.vertical ? root.thumb / 2 + (1 - root.level) * root.travel : (parent.height - 4px) / 2;
         width: root.vertical ? 4px : root.thumb-start;
@@ -144,7 +150,7 @@ export component ValueRail inherits Rectangle {
         border-radius: 2px;
         background: root.enabled ? root.accent : #4a525f;
     }
-    Rectangle {
+    if !root.console : Rectangle {
         width: root.thumb; height: root.thumb; border-radius: root.thumb / 2;
         x: root.vertical ? (parent.width - root.thumb) / 2 : root.thumb-start;
         y: root.vertical ? root.thumb-start : (parent.height - root.thumb) / 2;
@@ -156,6 +162,40 @@ export component ValueRail inherits Rectangle {
             border-radius: self.width / 2;
             background: root.enabled ? root.accent : #4a525f;
             animate width { duration: 80ms; }
+        }
+    }
+    if root.console && !root.vertical : Rectangle {
+        width: parent.width; height: parent.height;
+        Rectangle {
+            x: root.thumb / 2; y: (parent.height - 6px) / 2;
+            width: root.travel; height: 6px; border-radius: 2px; background: #080a0c;
+        }
+        for i in 21 : Rectangle {
+            x: root.thumb / 2 + i * root.travel / 20;
+            y: 1px; width: 1px; height: mod(i, 5) == 0 ? 8px : 5px;
+            background: #89929d;
+        }
+        Rectangle {
+            x: root.thumb-start; y: 1px; width: root.thumb; height: parent.height - 2px;
+            border-radius: 3px; background: #515862;
+            Rectangle { x: 8px; width: 2px; height: parent.height; background: #f2f5f8; }
+        }
+    }
+    if root.console && root.vertical : Rectangle {
+        width: parent.width; height: parent.height;
+        Rectangle {
+            width: 6px; x: (parent.width - self.width) / 2; background: #101215;
+            y: 6px; height: parent.height - 12px; border-radius: 3px;
+        }
+        for tick in 17 : Rectangle {
+            x: 0px; y: 9px + tick * root.travel / 16; width: parent.width; height: 1px;
+            Rectangle { x: 0px; width: 6px; background: #89929d; }
+            Rectangle { x: parent.width - 6px; width: 6px; background: #89929d; }
+        }
+        Rectangle {
+            x: 0px; width: parent.width; height: root.thumb; y: root.thumb-start;
+            background: #515862; border-radius: 3px;
+            Rectangle { y: 8px; height: 2px; width: parent.width; background: #f2f5f8; }
         }
     }
     function drag-to(position: length) {
@@ -220,6 +260,9 @@ export component ValueRail inherits Rectangle {
 
 // The mixer owns the value, including updates from the hardware controller.
 export component ModernKnob inherits Rectangle {
+    in property <bool> console;
+    in property <bool> studio;
+    in property <bool> mirrored;
     in property <string> label;
     in property <string> deck-name;
     in property <float> value: 0.5;
@@ -247,8 +290,9 @@ export component ModernKnob inherits Rectangle {
         (root.offset < 0 ? root.neutral-value : 1 - root.neutral-value);
     animate pointer-angle { duration: root.dragging ? 0ms : 70ms; easing: ease-out; }
     wheel := Rectangle {
-        width: min(32px, root.height - 15px); height: self.width;
-        x: (parent.width - self.width) / 2; y: (root.height - self.height - 13px) / 2;
+        width: root.studio ? 28px : root.console ? 34px : min(32px, root.height - 15px); height: self.width;
+        x: root.console ? (root.mirrored ? parent.width - self.width : 0px) : (parent.width - self.width) / 2;
+        y: (root.height - self.height - (root.console ? 0px : 13px)) / 2;
         border-radius: self.width / 2;
         background: @radial-gradient(circle, #2a303b 0%, #171b22 100%); border-width: 1px;
         border-color: keys.has-focus ? ModernTheme.blue : #333a46;
@@ -256,11 +300,14 @@ export component ModernKnob inherits Rectangle {
             width: 5px; height: 5px; border-radius: 2.5px;
             x: (parent.width - self.width) / 2 + (parent.width / 2 - 4px) * sin(root.pointer-angle);
             y: (parent.height - self.height) / 2 - (parent.height / 2 - 4px) * cos(root.pointer-angle);
-            background: root.enabled ? root.accent : ModernTheme.muted;
+            background: root.console ? #f2f5f8 : root.enabled ? root.accent : ModernTheme.muted;
         }
     }
     Text {
-        y: wheel.y + wheel.height; height: 13px; text: root.label; color: ModernTheme.muted;
+        x: root.console && !root.mirrored ? 35px : 0px;
+        width: root.console ? parent.width - 35px : parent.width;
+        y: root.console ? (parent.height - 13px) / 2 : wheel.y + wheel.height;
+        height: 13px; text: root.label; color: ModernTheme.muted;
         font-size: 10px; horizontal-alignment: center; vertical-alignment: center;
     }
     property <float> drag-value: 0.5;

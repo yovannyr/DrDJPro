@@ -1,0 +1,49 @@
+export component FluidBadge inherits Rectangle {
+    in property <string> label;
+    in property <color> accent: #3aa0ff;
+
+    width: 32px;
+    height: 20px;
+    border-radius: 3px;
+    background: #2a2e35;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: root.accent;
+    }
+
+    Text {
+        x: 3px;
+        width: parent.width - 3px;
+        height: parent.height;
+        text: root.label;
+        color: white;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component Headphones inherits Rectangle {
+    in property <color> ink: #1b1e24;
+
+    width: 18px;
+    height: 18px;
+    background: transparent;
+
+    Path {
+        x: 0px; y: 0px;
+        commands: "M 2 12 L 2 9 A 7 7 0 0 1 16 9 L 16 12";
+        stroke: root.ink; stroke-width: 1.7px; fill: transparent;
+    }
+    for offset in [1px, 12px] : Rectangle {
+        x: offset; y: 9px; width: 5px; height: 7px;
+        background: root.ink; border-radius: 1.5px;
+    }
+}

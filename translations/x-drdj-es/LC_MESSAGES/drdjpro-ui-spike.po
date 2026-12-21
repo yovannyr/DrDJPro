@@ -2430,6 +2430,12 @@ msgstr "Cargar A"
 msgid "Load B"
 msgstr "Cargar B"
 
+msgid "Load C"
+msgstr "Cargar C"
+
+msgid "Load D"
+msgstr "Cargar D"
+
 msgid "Load HID mapping profile"
 msgstr "Cargar perfil de mapeo HID"
 
@@ -2438,6 +2444,12 @@ msgstr "Cargar seleccionado en el deck A"
 
 msgid "Load selected into deck B"
 msgstr "Cargar seleccionado en el deck B"
+
+msgid "Load selected into deck C"
+msgstr "Cargar seleccionado en el deck C"
+
+msgid "Load selected into deck D"
+msgstr "Cargar seleccionado en el deck D"
 
 msgid "Loading browser"
 msgstr "Cargando navegador"
@@ -6968,3 +6980,6 @@ msgstr "Importar M3U8…"
 
 msgid "Import local M3U8 or M3U playlists as sets"
 msgstr "Importar listas locales M3U8 o M3U como sets"
+
+msgid "Fluid"
+msgstr "Fluid"

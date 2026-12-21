@@ -278,16 +278,19 @@ component NudgeHold inherits Rectangle {
 
 export component LibraryButton inherits Rectangle {
     in property <bool> tab-style;
+    in property <bool> fluid-target;
+    in property <bool> studio-load;
+    private property <length> label-space: root.studio-load ? 66px : 14px;
     in property <string> text;
     in property <string> compact-text;
     in property <bool> enabled: true;
     in property <bool> active;
     callback clicked();
-    min-width: label.preferred-width + 14px;
-    preferred-width: label.preferred-width + 14px;
+    min-width: label.preferred-width + root.label-space;
+    preferred-width: label.preferred-width + root.label-space;
     horizontal-stretch: 0;
-    height: 22px;
-    background: tab-style ? (active ? #0d3f57 : touch.has-hover && enabled ? #293847 : transparent)
+    height: root.studio-load ? 38px : 22px;
+    background: root.fluid-target ? #f2f5f8 : root.studio-load ? (touch.has-hover && root.enabled ? #414951 : #30363d) : tab-style ? (active ? #0d3f57 : touch.has-hover && enabled ? #293847 : transparent)
         : active ? #07577e : (touch.has-hover && enabled ? #343434 : #242424);
     border-color: focus.has-focus ? #eeeeee : tab-style ? transparent : (active ? #258db5 : #414141);
     border-width: 1px;
@@ -297,10 +300,11 @@ export component LibraryButton inherits Rectangle {
     accessible-enabled: enabled;
     accessible-action-default => { if enabled { root.clicked(); } }
     label := Text {
-        text: root.text; font-size: 11px;
+        text: root.text; font-size: root.studio-load ? 15px : 11px;
+        x: 0px; width: parent.width - (root.studio-load ? 46px : 0px);
         // Measure the full label independently of the allocated width.
         opacity: root.compact-text != "" && root.width < self.preferred-width + 14px ? 0 : 1;
-        color: root.enabled ? #eeeeee : #777777;
+        color: root.fluid-target ? #101215 : root.enabled ? #eeeeee : #777777;
         horizontal-alignment: center; vertical-alignment: center;
     }
     if root.compact-text != "" : Text {

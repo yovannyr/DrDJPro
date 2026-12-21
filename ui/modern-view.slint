@@ -1,7 +1,8 @@
+import { MixerScale } from "mixer-scale.slint";
 import { SectionJumpView } from "section-jump.slint";
 import { ModernTheme } from "modern-theme.slint";
 import { DeckAction, HoldAction, ControlKind, JogPhase } from "modern-state.slint";
-import { BeatLine } from "theme.slint";
+import { BeatLine, ExtraMixerRow } from "theme.slint";
 import { ModernPair } from "modern-pair.slint";
 import { HotCueRow } from "theme.slint";
 import { DjButton as Button } from "dj-button.slint";
@@ -10,6 +11,10 @@ import { DjButton as Button } from "dj-button.slint";
 // Nimmt deck-spezifische primitive Properties — die Mapping-Logik
 // erfolgt in app.slint, nicht in Slint-Funktionen (Slint 1.18 Limit).
 export component ModernView inherits Rectangle {
+    in property <[ExtraMixerRow]> extra-rows;
+    private property <bool> fluid-mixer: root.fluid && root.extra-rows.length == 2;
+    in property <bool> roomy;
+    in property <bool> fluid: false;
     in property <SectionJumpView> left-section;
     in property <SectionJumpView> right-section;
     callback select-section-target(int,int);
@@ -69,6 +74,7 @@ export component ModernView inherits Rectangle {
     in property <bool> deck-a-monitored: false;
     in property <bool> deck-a-monitor-available: false;
     in property <float> deck-a-platter-angle: 0.0;
+    in property <float> deck-a-duration;
     in property <string> deck-a-platter-time: "";
     in property <bool> deck-a-platter-touched: false;
     in property <float> deck-a-platter-position: 0.5;
@@ -120,6 +126,7 @@ export component ModernView inherits Rectangle {
     in property <bool> deck-b-monitored: false;
     in property <bool> deck-b-monitor-available: false;
     in property <float> deck-b-platter-angle: 0.0;
+    in property <float> deck-b-duration;
     in property <string> deck-b-platter-time: "";
     in property <bool> deck-b-platter-touched: false;
     in property <float> deck-b-platter-position: 0.5;
@@ -201,7 +208,7 @@ export component ModernView inherits Rectangle {
 
     VerticalLayout {
         padding: 2px; spacing: 3px;
-        HorizontalLayout {
+        if !root.fluid : HorizontalLayout {
             height: 26px; spacing: 6px;
             Button {
                 text: root.library-expanded ? @tr("LIBRARY −") : @tr("LIBRARY +");
@@ -218,7 +225,8 @@ export component ModernView inherits Rectangle {
             arm-section-jump(deck) => { root.arm-section-jump(deck); }
             cancel-section-jump(deck) => { root.cancel-section-jump(deck); }
             first-index: 0; compact: root.four-slots;
-            performance: root.performance && !root.four-slots;
+            roomy: root.roomy; fluid: root.fluid;
+            performance: root.fluid || (root.performance && !root.four-slots);
             active-view: root.active-view;
             show-crossfader: true;
             mixer-available: root.mixer-available;
@@ -264,6 +272,7 @@ export component ModernView inherits Rectangle {
             left-meter: root.deck-a-meter; left-monitored: root.deck-a-monitored;
             left-monitor-available: root.deck-a-monitor-available;
             left-platter-angle: root.deck-a-platter-angle;
+            left-duration: root.deck-a-duration;
             left-platter-time: root.deck-a-platter-time;
             left-platter-touched: root.deck-a-platter-touched;
             left-platter-position: root.deck-a-platter-position;
@@ -309,6 +318,7 @@ export component ModernView inherits Rectangle {
             right-meter: root.deck-b-meter; right-monitored: root.deck-b-monitored;
             right-monitor-available: root.deck-b-monitor-available;
             right-platter-angle: root.deck-b-platter-angle;
+            right-duration: root.deck-b-duration;
             right-platter-time: root.deck-b-platter-time;
             right-platter-touched: root.deck-b-platter-touched;
             right-platter-position: root.deck-b-platter-position;
@@ -330,10 +340,20 @@ export component ModernView inherits Rectangle {
         // Secondary pair (4-slot only: C/D)
         if root.four-slots : ModernPair {
             first-index: 2; compact: root.four-slots;
+            roomy: root.roomy; fluid: root.fluid; performance: root.fluid;
             active-view: root.active-view;
             show-crossfader: false;
             crossfader: root.crossfader;
             left-accent: ModernTheme.green;
+            left-volume: root.fluid-mixer ? root.extra-rows[0].volume : 1;
+            left-gain: root.fluid-mixer ? (root.extra-rows[0].trim + 12) / 24 : 0.5;
+            left-filter: root.fluid-mixer ? (root.extra-rows[0].filter + 1) / 2 : 0.5;
+            left-meter: root.fluid-mixer ? root.extra-rows[0].peak : 0;
+            left-monitored: root.fluid-mixer ? root.extra-rows[0].cued : false;
+            left-monitor-available: root.fluid-mixer ? root.extra-rows[0].cue-available : false;
+            left-low: root.fluid-mixer ? MixerScale.position(root.extra-rows[0].low) : 0.667;
+            left-mid: root.fluid-mixer ? MixerScale.position(root.extra-rows[0].mid) : 0.667;
+            left-high: root.fluid-mixer ? MixerScale.position(root.extra-rows[0].high) : 0.667;
             left-cover-image: root.deck-c-cover-image;
             left-cover: root.deck-c-cover;
             left-title: root.deck-c-title;
@@ -357,6 +377,15 @@ export component ModernView inherits Rectangle {
             left-detail-loop-start: root.deck-c-detail-loop-start;
             left-detail-loop-end: root.deck-c-detail-loop-end;
             right-accent: ModernTheme.purple;
+            right-volume: root.fluid-mixer ? root.extra-rows[1].volume : 1;
+            right-gain: root.fluid-mixer ? (root.extra-rows[1].trim + 12) / 24 : 0.5;
+            right-filter: root.fluid-mixer ? (root.extra-rows[1].filter + 1) / 2 : 0.5;
+            right-meter: root.fluid-mixer ? root.extra-rows[1].peak : 0;
+            right-monitored: root.fluid-mixer ? root.extra-rows[1].cued : false;
+            right-monitor-available: root.fluid-mixer ? root.extra-rows[1].cue-available : false;
+            right-low: root.fluid-mixer ? MixerScale.position(root.extra-rows[1].low) : 0.667;
+            right-mid: root.fluid-mixer ? MixerScale.position(root.extra-rows[1].mid) : 0.667;
+            right-high: root.fluid-mixer ? MixerScale.position(root.extra-rows[1].high) : 0.667;
             right-cover-image: root.deck-d-cover-image;
             right-cover: root.deck-d-cover;
             right-title: root.deck-d-title;
