@@ -1,6 +1,6 @@
 # Installation und Updates
 
-Für **Dr. DJ Pro 0.4.0** gibt es vier Installationspakete. Öffne auf der Release-Seite den Bereich **Assets** und wähle die Datei für deinen Rechner. [Version 0.4.0 herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/v0.4.0)
+Für **Dr. DJ Pro 0.4.1** gibt es vier Installationspakete. Öffne auf der Release-Seite den Bereich **Assets** und wähle die Datei für deinen Rechner. [Version 0.4.1 herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/v0.4.1)
 
 
 ![Wähle die Plattform und bei einem Mac den passenden Prozessor. Die Dateiendung zeigt, wie das Paket installiert wird.](bilder/installation.png)
@@ -9,10 +9,10 @@ Für **Dr. DJ Pro 0.4.0** gibt es vier Installationspakete. Öffne auf der Relea
 
 | Dein System | Datei unter „Assets“ | Installation und Start |
 | --- | --- | --- |
-| Windows x64 | `Dr-DJ-Pro-0.4.0-Windows-x64.msi` | MSI öffnen und die Installation abschließen. **Dr. DJ Pro** im Startmenü öffnen. Die Installation gilt für dein Benutzerkonto. |
-| macOS ab 14, Apple Silicon | `Dr-DJ-Pro-0.4.0-macOS-Apple-Silicon.dmg` | DMG öffnen, **Dr. DJ Pro** auf **Programme** ziehen und von dort starten. |
-| macOS ab 14, Intel | `Dr-DJ-Pro-0.4.0-macOS-Intel.dmg` | DMG öffnen, **Dr. DJ Pro** auf **Programme** ziehen und von dort starten. |
-| Ubuntu 24.04 amd64 | `Dr-DJ-Pro-0.4.0-Ubuntu-amd64.deb` | Im Downloadordner mit der Paketverwaltung installieren, etwa mit `sudo apt install ./Dr-DJ-Pro-0.4.0-Ubuntu-amd64.deb`. **Dr. DJ Pro** im Anwendungsmenü öffnen. |
+| Windows x64 | `Dr-DJ-Pro-0.4.1-Windows-x64.msi` | MSI öffnen und die Installation abschließen. **Dr. DJ Pro** im Startmenü öffnen. Die Installation gilt für dein Benutzerkonto. |
+| macOS ab 14, Apple Silicon | `Dr-DJ-Pro-0.4.1-macOS-Apple-Silicon.dmg` | DMG öffnen, **Dr. DJ Pro** auf **Programme** ziehen und von dort starten. |
+| macOS ab 14, Intel | `Dr-DJ-Pro-0.4.1-macOS-Intel.dmg` | DMG öffnen, **Dr. DJ Pro** auf **Programme** ziehen und von dort starten. |
+| Ubuntu 24.04 amd64 | `Dr-DJ-Pro-0.4.1-Ubuntu-amd64.deb` | Im Downloadordner mit der Paketverwaltung installieren, etwa mit `sudo apt install ./Dr-DJ-Pro-0.4.1-Ubuntu-amd64.deb`. **Dr. DJ Pro** im Anwendungsmenü öffnen. |
 
 Auf dem Mac zeigt ** → Über diesen Mac** den passenden Prozessortyp. Steht dort ein Apple-Chip wie **M1** oder **M2**, wähle Apple Silicon. Für einen Intel-Prozessor wähle das Intel-Paket.
 
@@ -24,9 +24,9 @@ Führe im Downloadordner den passenden Befehl aus. Vergleiche die gesamte ausgeg
 
 | System | SHA-256 berechnen |
 | --- | --- |
-| Windows (PowerShell) | `Get-FileHash .\Dr-DJ-Pro-0.4.0-Windows-x64.msi -Algorithm SHA256` |
-| macOS | `shasum -a 256 Dr-DJ-Pro-0.4.0-macOS-Apple-Silicon.dmg` (auf Intel den Intel-Dateinamen einsetzen) |
-| Ubuntu | `sha256sum Dr-DJ-Pro-0.4.0-Ubuntu-amd64.deb` |
+| Windows (PowerShell) | `Get-FileHash .\Dr-DJ-Pro-0.4.1-Windows-x64.msi -Algorithm SHA256` |
+| macOS | `shasum -a 256 Dr-DJ-Pro-0.4.1-macOS-Apple-Silicon.dmg` (auf Intel den Intel-Dateinamen einsetzen) |
+| Ubuntu | `sha256sum Dr-DJ-Pro-0.4.1-Ubuntu-amd64.deb` |
 
 ## Vor einem Update die Bibliothek sichern
 
