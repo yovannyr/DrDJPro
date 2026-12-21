@@ -1,7 +1,7 @@
 //! A read-only browser, separate from the editor and the frozen running queue.
 use super::*;
 use crate::library::Track;
-use crate::library_store::smart_playlists::{Saved, Summary};
+use crate::library_store::smart_playlists::{local_sets::QueueSet as Saved, Summary};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 type Reply<T> = Option<Receiver<Result<T, String>>>;
@@ -45,6 +45,12 @@ pub(super) fn row(index: usize, track: Option<&Track>) -> slint::SharedString {
 impl AudioController {
     pub(super) fn wire_queue_browser(self: &Rc<Self>, ui: &AppWindow) {
         let panel = ui.planning_dialog();
+        let weak = Rc::downgrade(self);
+        panel.on_import_local_sets(move || {
+            if let Some(c) = weak.upgrade() {
+                c.pick_local_sets();
+            }
+        });
         let weak = Rc::downgrade(self);
         panel.on_queue_select(move |i| {
             if let Some(c) = weak.upgrade() {
@@ -182,7 +188,6 @@ impl AudioController {
                 }
                 let library = self.library.borrow();
                 let rows: Vec<_> = saved
-                    .draft
                     .entries
                     .iter()
                     .enumerate()
@@ -207,22 +212,27 @@ impl AudioController {
     fn queue_plan(&self) -> Result<Plan, String> {
         let b = self.queue_browser.borrow();
         let saved = b.selected.as_ref().ok_or("Open a saved playlist")?;
-        if b.generation != self.library_generation.get() || saved.draft.entries.is_empty() {
+        if b.generation != self.library_generation.get() || saved.entries.is_empty() {
             return Err("Queue changed. Preview it again.".into());
         }
         let library = self.library.borrow();
         let entries = saved
-            .draft
             .entries
             .iter()
-            .map(|e| {
-                library
+            .filter_map(|e| {
+                let item = library
                     .track_by_id(e.track_id)
                     .filter(|t| t.available && t.path == e.path && e.live_track_id == Some(t.id))
-                    .map(Item::from)
-                    .ok_or("Resolve missing tracks before Automix")
+                    .map(Item::from);
+                if saved.summary.id < 0 && item.is_none() {
+                    return None;
+                }
+                Some(item.ok_or("Resolve missing tracks before Automix"))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if entries.is_empty() {
+            return Err("Resolve missing tracks before Automix".into());
+        }
         Ok(Plan {
             generation: b.generation,
             origin: Origin::Saved(
@@ -231,6 +241,75 @@ impl AudioController {
             ),
             entries,
         })
+    }
+
+    /// Called only for a real decoder failure after the normal ownership and
+    /// cancellation checks, never for a manual takeover or a rejected install.
+    pub(in crate::controller) fn skip_failed_local_load(&self, id: DeckId) -> bool {
+        let Some(ui) = self.ui.upgrade() else {
+            return false;
+        };
+        let mut state = self.auto_queue.borrow_mut();
+        let Some(run) = state.as_mut() else {
+            return false;
+        };
+        let starting = matches!(run.phase, Phase::Starting);
+        if run.target() != id || !(starting || matches!(run.phase, Phase::Loading)) {
+            return false;
+        }
+        let boundary = run.boundary();
+        let plan = if boundary {
+            let Some(plan) = run.successor.as_mut() else {
+                return false;
+            };
+            plan
+        } else {
+            &mut run.plan
+        };
+        if !matches!(plan.origin,Origin::Saved((key,_),_) if key<0) {
+            return false;
+        }
+        let index = if starting || boundary { 0 } else { run.next };
+        if index >= plan.entries.len() {
+            return false;
+        }
+        plan.entries.remove(index);
+        let panel = ui.planning_dialog();
+        panel.set_local_status(native("Skipped unreadable track").into());
+        ui.set_loading(false);
+        if starting {
+            let Some(item) = run.plan.entries.first() else {
+                return false;
+            };
+            let path = item.path.clone();
+            self.start_load(id, Arc::new(move || Some(path.clone())), item.hint);
+            if self.pending.borrow().is_none() {
+                return false;
+            }
+            run.load = self.load_generation.get();
+            run.cancel_load = self.pending_cancel.borrow().clone();
+            self.show_queue(&ui, &run.plan, 0);
+            panel.set_auto_index(-1);
+            panel.set_auto_next_index(0);
+            return true;
+        }
+        if boundary {
+            if run.successor.as_ref().is_some_and(|p| p.entries.is_empty()) {
+                run.successor = None;
+                panel.set_queue_pending(Default::default());
+                panel.set_queue_already_pending(false);
+                panel.set_queue_locked(false);
+            }
+        } else {
+            self.show_queue(&ui, &run.plan, run.index);
+        }
+        run.cancel_load = None;
+        run.chosen = false;
+        if run.boundary() && run.successor.is_some() {
+            self.preload_mix(run).is_ok()
+        } else {
+            matches!(self.continue_queue(run, &ui), Ok(false))
+        }
     }
 
     fn queue_idle(&self) -> bool {

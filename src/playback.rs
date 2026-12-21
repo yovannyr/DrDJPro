@@ -214,6 +214,20 @@ impl PreparedTrack {
     }
 }
 
+/// Worker-only import check: require at least one actual audio sample.
+/// A successful tag/container probe by itself does not establish codec support.
+pub(crate) fn decodable_start(path: &Path, cancel: &crate::cancellation::Cancellation) -> bool {
+    match crate::opus_audio::is_opus(path) {
+        Ok(true) => {
+            crate::opus_audio::decode_stream_until(path, cancel, |_, _, pcm| Ok(!pcm.is_empty()))
+                .is_ok()
+        }
+        Ok(false) => open_pcm_decoder(path)
+            .is_ok_and(|mut decoder| decoder.next().is_some_and(f32::is_finite)),
+        Err(_) => false,
+    }
+}
+
 fn open_pcm_decoder(
     path: &Path,
 ) -> Result<Decoder<std::io::BufReader<crate::media_input::AudioWindow>>, String> {

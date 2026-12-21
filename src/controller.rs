@@ -21,6 +21,7 @@ mod itunes;
 mod layer_view;
 mod library_filters;
 mod local_keys;
+pub(crate) mod local_sets;
 mod mastering;
 mod metadata_diagnosis;
 mod midi_mapping;
@@ -570,6 +571,8 @@ pub struct AudioController {
     source_monitor: RefCell<source_monitor::State>,
     recorder: RefCell<recorder::State>,
     broadcasting: RefCell<broadcasting::State>,
+    startup_sets: RefCell<Vec<PathBuf>>,
+    local_sets: RefCell<local_sets::ImportState>,
     queue_browser: RefCell<auto_queue::Browser>,
     auto_queue: RefCell<Option<auto_queue::Run>>,
     auto_queue_preview: RefCell<Option<auto_queue::Plan>>,
@@ -859,6 +862,8 @@ impl AudioController {
             source_monitor: RefCell::default(),
             recorder: RefCell::default(),
             broadcasting: RefCell::default(),
+            startup_sets: RefCell::default(),
+            local_sets: RefCell::default(),
             queue_browser: RefCell::default(),
             auto_queue: RefCell::default(),
             auto_queue_preview: RefCell::default(),
@@ -5995,6 +6000,7 @@ impl AudioController {
         self.refresh();
     }
     pub fn restore_library(&self, path: Result<PathBuf, String>, initial_paths: Vec<PathBuf>) {
+        self.startup_sets.take();
         if self.metadata_write_pending() {
             if let Some(ui) = self.ui.upgrade() {
                 ui.set_status("Wait for the metadata save to finish.".into());
@@ -6513,6 +6519,7 @@ impl AudioController {
             }
             Some(Ok(crate::library_store::Event::Loaded(result))) => {
                 self.storage_ready.set(true);
+                let startup_sets = self.startup_sets.take();
                 let paths = self.initial_paths.take();
                 let explicit_paths = !paths.is_empty();
                 if let Some(ui) = self.ui.upgrade() {
@@ -6631,6 +6638,12 @@ impl AudioController {
                                 }
                                 .into(),
                             );
+                        }
+                        if !startup_sets.is_empty() {
+                            if let Some(ui) = self.ui.upgrade() {
+                                ui.invoke_library_tab_selected(6);
+                                self.begin_local_sets(Some(startup_sets));
+                            }
                         }
                         if !explicit_paths {
                             if let Some(session) = session_to_restore {
@@ -8924,18 +8937,23 @@ impl AudioController {
                 .is_some_and(|c| c.is_cancelled());
             self.pending.borrow_mut().take();
             let cancelled = cancelled || !self.accept_mix_preload(id);
-            self.complete_load(
-                id,
-                if cancelled {
-                    Some(Err("Operation cancelled".into()))
-                } else {
-                    result
-                },
-            );
+            let skipped =
+                !cancelled && matches!(&result, Some(Err(_))) && self.skip_failed_local_load(id);
+            if !skipped {
+                self.complete_load(
+                    id,
+                    if cancelled {
+                        Some(Err("Operation cancelled".into()))
+                    } else {
+                        result
+                    },
+                );
+            }
         }
         self.maintain_sync(self.engine.borrow().control_now());
         self.poll_mix_preferences();
         self.poll_auto_queue();
+        self.poll_local_sets();
         self.poll_queue_browser();
         self.save_library();
         self.poll_device_switch();

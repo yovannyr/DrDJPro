@@ -6962,3 +6962,9 @@ msgstr "Cancelar siguiente"
 
 msgid "Prep list"
 msgstr "Lista prep."
+
+msgid "Import M3U8…"
+msgstr "Importar M3U8…"
+
+msgid "Import local M3U8 or M3U playlists as sets"
+msgstr "Importar listas locales M3U8 o M3U como sets"

@@ -424,6 +424,12 @@ component LiveQueuePane inherits VerticalLayout {
             text: PlanningDialog.auto-active && !PlanningDialog.auto-play ? @tr("DJ mix") : @tr("Auto Play") + "  ·  " + PlanningDialog.auto-play-seconds + " s";
             vertical-alignment: center; color: #a7c7e5; font-size: 12px;
         }
+        if PlanningDialog.auto-active : LibraryButton {
+            text: @tr("Fade now");
+            enabled: PlanningDialog.auto-ready;
+            active: self.enabled;
+            clicked => { PlanningDialog.auto-action(2, 0); }
+        }
         if PlanningDialog.auto-active : LibraryButton { text: @tr("Take over"); clicked => { PlanningDialog.auto-action(3, 0); } }
     }
     if PlanningDialog.auto-active : QueueRows {
@@ -446,12 +452,19 @@ component LiveQueuePane inherits VerticalLayout {
             selected(value) => { PlanningDialog.queue-select(self.current-index); }
         }
         LibraryButton {
+            text: @tr("Import M3U8…");
+            accessible-label: @tr("Import local M3U8 or M3U playlists as sets");
+            enabled: !PlanningDialog.local-busy && !PlanningDialog.auto-active;
+            clicked => { PlanningDialog.import-local-sets(); }
+        }
+        LibraryButton {
             text: !PlanningDialog.auto-active ? @tr("Start set") : PlanningDialog.queue-pending == "" ? @tr("Up next") : @tr("Replace next set");
             active: self.enabled;
-            enabled: PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
+            enabled: !PlanningDialog.local-busy && PlanningDialog.queue-preview.length > 0 && !PlanningDialog.queue-already-pending && !PlanningDialog.queue-locked && (PlanningDialog.auto-active ? PlanningDialog.auto-play : PlanningDialog.queue-can-start);
             clicked => { PlanningDialog.queue-commit(PlanningDialog.auto-active); }
         }
     }
+    if PlanningDialog.local-status != "" : Text { text: PlanningDialog.local-status; color: #bdd9f2; font-size: 11px; height: 16px; overflow: elide; }
     if PlanningDialog.queue-error != "" : Text { text: MessageText.display(PlanningDialog.queue-error); color: #ffc474; font-size: 11px; height: 16px; overflow: elide; }
     QueueRows { rows: PlanningDialog.queue-preview; vertical-stretch: 1; }
 }

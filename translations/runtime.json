@@ -1,4 +1,10 @@
 [
+  ["Skipped unreadable track", "Unlesbaren Titel übersprungen", "Pista ilegible omitida", "Skipped unreadable track"],
+  ["Reading local playlists…", "Lokale Playlists werden gelesen…", "Leyendo listas locales…", "Reading local playlists…"],
+  ["New sets", "Neue Sets", "Sets nuevos", "New sets"],
+  ["Skipped entries", "Übersprungene Einträge", "Entradas omitidas", "Skipped entries"],
+  ["Failed lists", "Fehlerhafte Listen", "Listas con errores", "Failed lists"],
+  ["Playlist too large", "Playlist zu groß", "Lista demasiado grande", "Playlist too large"],
   ["Downbeat", "Erste Eins", "Primer tiempo", "Downbeat"],
   ["Tempo changes", "Tempowechsel", "Cambios de tempo", "Tempo changes"],
   ["Meter changes", "Taktwechsel", "Cambios de compás", "Meter changes"],
