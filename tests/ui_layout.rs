@@ -2736,3 +2736,77 @@ fn fluid_extra_hot_cues_are_one_shot_across_layout_changes() {
     }
     assert_eq!(&*events.borrow(), &[(2, 0, 1, true), (3, 0, 1, true)]);
 }
+
+#[test]
+fn crate_autoplay_footer_is_fixed_and_ignores_held_keys() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    i_slint_backend_testing::init_no_event_loop();
+    for mode in [
+        LayoutMode::Classic,
+        LayoutMode::Modern,
+        LayoutMode::Performance,
+        LayoutMode::Fluid,
+    ] {
+        for decks in [MenuAction::TwoDecks, MenuAction::FourSlots] {
+            let ui = AppWindow::new().unwrap();
+            message_text::wire(&ui);
+            slint::select_bundled_translation("x-drdj-en").unwrap();
+            ui.set_audio_enabled(true);
+            ui.invoke_menu_dispatch(decks);
+            ui.set_view_mode(mode);
+            ui.set_selected_crate(1);
+            let panel = ui.planning_dialog();
+            panel.set_crate_count(24);
+            let events = Rc::new(Cell::new((0, 0)));
+            let capture = events.clone();
+            panel.on_auto_action(move |op, _| capture.set((op, capture.get().1 + 1)));
+            ui.window().set_size(slint::LogicalSize::new(850., 860.));
+            ui.show().unwrap();
+            slint::platform::update_timers_and_animations();
+            let button = |label: &str| {
+                ElementHandle::find_by_accessible_label(&ui, label)
+                    .find(|e| {
+                        e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+                    })
+                    .unwrap_or_else(|| panic!("missing {label} in {mode:?}"))
+            };
+            let start = button("Auto Play");
+            let pos = start.absolute_position();
+            assert!(
+                pos.x < 50. && pos.y > 0. && pos.y + start.size().height <= 860.,
+                "{mode:?} {pos:?}"
+            );
+            start.invoke_accessible_default_action();
+            assert_eq!(events.get(), (11, 1));
+            panel.set_crate_active(true);
+            panel.set_auto_active(true);
+            panel.set_queue_name("Party".into());
+            slint::platform::update_timers_and_animations();
+            let pause = button("Pause");
+            let at = pause.absolute_position();
+            assert_eq!(pos, at);
+            assert!(
+                ElementHandle::find_by_accessible_label(&ui, "Take over").any(|e| e
+                    .absolute_position()
+                    .y
+                    == at.y
+                    && e.absolute_position().x + e.size().width <= 850.)
+            );
+            let position = slint::LogicalPosition::new(at.x + 8., at.y + 8.);
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            assert_eq!(events.get(), (12, 2));
+            chord(&ui, &[], Key::Return, true);
+            assert_eq!(events.get(), (12, 3));
+            chord(&ui, &[], " ", true);
+            assert_eq!(events.get(), (12, 4));
+            ui.hide().unwrap();
+        }
+    }
+}

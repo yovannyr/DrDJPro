@@ -6983,3 +6983,15 @@ msgstr "Import local M3U8 or M3U playlists as sets"
 
 msgid "Fluid"
 msgstr "Fluid"
+
+msgid "Select a crate"
+msgstr "Select a crate"
+
+msgid "Searching…"
+msgstr "Searching…"
+
+msgid "No matching tracks"
+msgstr "No matching tracks"
+
+msgid "{} tracks"
+msgstr "{} tracks"

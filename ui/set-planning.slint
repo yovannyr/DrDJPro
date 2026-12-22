@@ -38,6 +38,11 @@ export global PlanningDialog {
     callback queue-select(int);
     callback queue-commit(bool);
     callback queue-clear();
+    in property <bool> crate-active;
+    in property <bool> crate-paused;
+    in property <bool> crate-searching;
+    in property <int> crate-count;
+    in property <string> crate-time;
     in property <bool> auto-active;
     in property <bool> auto-ready;
     in property <string> auto-status;

@@ -80,7 +80,7 @@ import { ModernView } from "modern-view.slint";
 import { VirtualPlatter, ChannelMeter, HotCuePad, NudgeHold, LibraryButton, DjAction } from "controls.slint";
 import { WaveformStrip, DetailWaveform } from "waveform.slint";
 import { CompactDeck, DeckPlaceholder } from "deck.slint";
-import { CratePanel, TrackLibrary, MixHistoryRow, MixTransitionRow, MixQuery, MixTotalsView, MixReplayPoint, MixBreakdownRow } from "library.slint";
+import { CrateFooter, CratePanel, TrackLibrary, MixHistoryRow, MixTransitionRow, MixQuery, MixTotalsView, MixReplayPoint, MixBreakdownRow } from "library.slint";
 export { MixHistoryRow, MixTransitionRow, MixQuery, MixTotalsView, MixMonthView, MixReplayPoint, MixBreakdownRow } from "library.slint";
 import { ImportReviewRow, ImportReviewPanel } from "import-review.slint";
 export { ImportReviewRow } from "import-review.slint";
@@ -2377,7 +2377,11 @@ Rectangle {
             }
         }
         HorizontalLayout { height: 24px; spacing: 6px;
-            if PlanningDialog.auto-active || root.auto-next != "" : Text {
+            if root.view-mode == LayoutMode.Classic || root.modern-library-open : CrateFooter {
+                selection: root.selected-crate;
+                busy: root.loading || root.library-busy || !root.audio-enabled;
+            }
+            if (PlanningDialog.auto-active && !PlanningDialog.crate-active) || root.auto-next != "" : Text {
                 text: PlanningDialog.auto-active ? PlanningDialog.auto-status : @tr("Next") + " · " + root.auto-next;
                 color: DjTheme.deck-a; font-size: 12px; vertical-alignment: center;
                 max-width: 390px; overflow: elide;

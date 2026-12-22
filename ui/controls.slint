@@ -277,6 +277,7 @@ component NudgeHold inherits Rectangle {
 }
 
 export component LibraryButton inherits Rectangle {
+    in property <bool> single-shot;
     in property <bool> tab-style;
     in property <bool> fluid-target;
     in property <bool> studio-load;
@@ -321,7 +322,10 @@ export component LibraryButton inherits Rectangle {
         focus-on-click: false;
         enabled: root.enabled;
         key-pressed(event) => {
-            if root.enabled && (event.text == Key.Return || event.text == " ") { root.clicked(); return accept; }
+            if root.enabled && (event.text == Key.Return || event.text == " ") {
+                if !root.single-shot || !event.repeat { root.clicked(); }
+                return accept;
+            }
             return reject;
         }
     }
