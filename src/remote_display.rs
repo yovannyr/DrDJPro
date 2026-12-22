@@ -1,21 +1,87 @@
 //! Generic remote-window composition; all engine actions stay on the UI thread.
-use crate::{remote_input::MidiPads, AppWindow, RemoteDisplayWindow};
+use crate::{remote_input::MidiPads, AppWindow, RemoteDeckFrame, RemoteDisplayWindow};
 use drdj_remote::{
-    Config, Cue, DisplayWorker, PadEvent, PadProfile, PadState, Resolution, Snapshot,
-    VelocityCurve, Widgets,
+    Config, Cue, DisplayBatch, DisplayWorker, Levels, PadEvent, PadProfile, PadState, RenderedDeck,
+    RequestId, Resolution, Snapshot, VelocityCurve, Widgets,
 };
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::{atomic::Ordering, Arc},
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
-fn snapshot(ui: &AppWindow, view: &RemoteDisplayWindow) -> Snapshot {
-    let a = view.get_deck() != 1;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DisplayMode {
+    DeckA = 0,
+    DeckB = 1,
+    Both = 2,
+}
+impl DisplayMode {
+    fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::DeckA),
+            1 => Some(Self::DeckB),
+            2 => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    fn capture(
+        self,
+        id: RequestId,
+        ui: &AppWindow,
+        view: &RemoteDisplayWindow,
+    ) -> DisplayBatch<Snapshot> {
+        let config = Config {
+            resolution: if view.get_resolution() == 1 {
+                Resolution::Half
+            } else {
+                Resolution::Full
+            },
+            transport_page: view.get_transport_page(),
+            widgets: Widgets {
+                track: view.get_track(),
+                loops: view.get_loops(),
+                cues: view.get_cues(),
+                levels: view.get_levels(),
+                eq: view.get_eq(),
+                crossfader: view.get_crossfader(),
+            },
+        };
+        let a = ui.get_channel_a_peak_level();
+        let b = ui.get_channel_b_peak_level();
+        let (primary, secondary) = match self {
+            Self::DeckA => (
+                snapshot(ui, Deck::A, config, Levels::Channels([a, b])),
+                None,
+            ),
+            Self::DeckB => (
+                snapshot(ui, Deck::B, config, Levels::Channels([a, b])),
+                None,
+            ),
+            Self::Both => (
+                snapshot(ui, Deck::A, config, Levels::Deck(a)),
+                Some(snapshot(ui, Deck::B, config, Levels::Deck(b))),
+            ),
+        };
+        DisplayBatch {
+            id,
+            primary,
+            secondary,
+        }
+    }
+}
+
+enum Deck {
+    A,
+    B,
+}
+
+fn snapshot(ui: &AppWindow, deck: Deck, config: Config, levels: Levels) -> Snapshot {
     let (title, artist, bpm, key, loaded, playing, position, duration, range, active, cues, eq) =
-        if a {
+        if matches!(deck, Deck::A) {
             (
                 ui.get_left_title(),
                 ui.get_left_artist(),
@@ -46,6 +112,15 @@ fn snapshot(ui: &AppWindow, view: &RemoteDisplayWindow) -> Snapshot {
                 [ui.get_eq_low_b(), ui.get_eq_mid_b(), ui.get_eq_high_b()],
             )
         };
+    if !loaded {
+        return Snapshot {
+            config,
+            levels,
+            eq: eq.map(|v| (v + 24.) / 36.),
+            crossfader: ui.get_crossfader(),
+            ..Default::default()
+        };
+    }
     let duration = if duration.is_finite() {
         duration.clamp(0., 86400.)
     } else {
@@ -61,22 +136,7 @@ fn snapshot(ui: &AppWindow, view: &RemoteDisplayWindow) -> Snapshot {
         format!("{:02}:{:02}", t / 60, t % 60)
     };
     Snapshot {
-        config: Config {
-            resolution: if view.get_resolution() == 1 {
-                Resolution::Half
-            } else {
-                Resolution::Full
-            },
-            transport_page: view.get_transport_page(),
-            widgets: Widgets {
-                track: view.get_track(),
-                loops: view.get_loops(),
-                cues: view.get_cues(),
-                levels: view.get_levels(),
-                eq: view.get_eq(),
-                crossfader: view.get_crossfader(),
-            },
-        },
+        config,
         title: title.to_string(),
         artist: artist.to_string(),
         bpm: bpm.to_string(),
@@ -97,7 +157,7 @@ fn snapshot(ui: &AppWindow, view: &RemoteDisplayWindow) -> Snapshot {
                     active: (c.position / 100. - position).abs() * duration < 0.075,
                 })
         }),
-        levels: [ui.get_channel_a_peak_level(), ui.get_channel_b_peak_level()],
+        levels,
         eq: eq.map(|v| (v + 24.) / 36.),
         crossfader: ui.get_crossfader(),
         ..Default::default()
@@ -312,9 +372,60 @@ struct Session {
     display: DisplayWorker,
     pads: Rc<RefCell<Pads>>,
     closed: Rc<Cell<bool>>,
-    last_frame: Option<Arc<drdj_remote::Frame>>,
+    id: RequestId,
+    mode: DisplayMode,
     next_update: Instant,
 }
+
+fn deck_frame(RenderedDeck { frame, snapshot }: RenderedDeck) -> RemoteDeckFrame {
+    let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+        &frame.pixels,
+        128,
+        frame.height as u32,
+    );
+    RemoteDeckFrame {
+        pixels: slint::Image::from_rgb8(pixels),
+        loaded: snapshot.loaded,
+        track_title: snapshot.title.into(),
+        artist: snapshot.artist.into(),
+        time: snapshot.time.into(),
+        tempo_key: if snapshot.loaded {
+            format!("{} BPM | {}", snapshot.bpm, snapshot.key).into()
+        } else {
+            Default::default()
+        },
+    }
+}
+
+impl Session {
+    fn select_mode(&mut self, mode: DisplayMode) {
+        if self.closed.get() || mode == self.mode {
+            return;
+        }
+        self.id.request = self.id.request.wrapping_add(1);
+        self.mode = mode;
+        self.view.set_primary(Default::default());
+        self.view.set_secondary(Default::default());
+        self.view.set_deck(mode as i32);
+        self.next_update = Instant::now();
+    }
+
+    fn present(&self, batch: DisplayBatch<RenderedDeck>) {
+        if self.closed.get() || batch.id != self.id {
+            return;
+        }
+        self.view.set_primary(deck_frame(batch.primary));
+        if let Some(secondary) = batch.secondary {
+            self.view.set_secondary(deck_frame(secondary));
+        }
+    }
+
+    fn close(self, ui: &AppWindow) {
+        self.pads.borrow_mut().stop(ui);
+        let _ = self.view.hide();
+    }
+}
+
 /// Install the REMOTE action. No renderer, MIDI discovery or input starts until requested.
 pub fn wire(ui: &AppWindow) -> Timer {
     wire_state(ui).0
@@ -330,11 +441,8 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
             ui.invoke_close_crash_reports();
             ui.invoke_close_web_browsers();
         }
-        if let Some(session) = closing.borrow_mut().take() {
-            if let Some(ui) = weak_close.upgrade() {
-                session.pads.borrow_mut().stop(&ui);
-            }
-            let _ = session.view.hide();
+        if let (Some(session), Some(ui)) = (closing.borrow_mut().take(), weak_close.upgrade()) {
+            session.close(&ui);
         }
         // Independent auxiliary windows must not keep the app/audio alive.
         let _ = slint::quit_event_loop();
@@ -342,17 +450,37 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
     });
     let current = Rc::clone(&state);
     let weak = ui.as_weak();
+    let next_session = Cell::new(0_u64);
     ui.on_show_remote_display(move || {
-        if let Some(session) = current.borrow().as_ref() {
+        if let Some(session) = current.borrow().as_ref().filter(|s| !s.closed.get()) {
             let _ = session.view.show();
             return;
         }
+        // A close and a new open may arrive before the next timer tick.
+        if let (Some(session), Some(ui)) = (current.borrow_mut().take(), weak.upgrade()) {
+            session.close(&ui);
+        }
+        let session_id = next_session.get();
+        next_session.set(session_id.wrapping_add(1));
         let result = (|| -> Result<Session, String> {
             let view = RemoteDisplayWindow::new().map_err(|e| e.to_string())?;
             crate::message_text::wire(&view);
             let display = DisplayWorker::start().map_err(|e| e.to_string())?;
             let pads = Rc::new(RefCell::new(Pads::new()));
             let closed = Rc::new(Cell::new(false));
+            let state = Rc::downgrade(&current);
+            view.on_select_mode(move |index| {
+                if let (Some(state), Some(mode)) = (state.upgrade(), DisplayMode::from_index(index))
+                {
+                    if let Some(session) = state
+                        .borrow_mut()
+                        .as_mut()
+                        .filter(|s| s.id.session == session_id)
+                    {
+                        session.select_mode(mode);
+                    }
+                }
+            });
             let flag = Rc::clone(&closed);
             view.on_dismiss(move || flag.set(true));
             let flag = Rc::clone(&closed);
@@ -403,7 +531,11 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
                 display,
                 pads,
                 closed,
-                last_frame: None,
+                id: RequestId {
+                    session: session_id,
+                    request: 0,
+                },
+                mode: DisplayMode::DeckA,
                 next_update: Instant::now(),
             })
         })();
@@ -424,15 +556,13 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
             return;
         };
         let mut current = timer_state.borrow_mut();
+        if let Some(session) = current.take_if(|s| s.closed.get()) {
+            session.close(&ui);
+            return;
+        }
         let Some(session) = current.as_mut() else {
             return;
         };
-        if session.closed.get() {
-            session.pads.borrow_mut().stop(&ui);
-            let _ = session.view.hide();
-            *current = None;
-            return;
-        }
         session.pads.borrow_mut().poll(&ui, &session.view);
         let now = Instant::now();
         if now < session.next_update {
@@ -443,29 +573,10 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
         if session.next_update <= now {
             session.next_update = now + period;
         }
-        let s = snapshot(&ui, &session.view);
-        session.view.set_metadata(
-            format!(
-                "{} — {} | {} BPM | {} | {}",
-                s.title, s.artist, s.bpm, s.key, s.time
-            )
-            .into(),
-        );
-        session.display.try_submit(s);
-        if let Some(frame) = session.display.latest() {
-            if session
-                .last_frame
-                .as_ref()
-                .is_none_or(|old| !Arc::ptr_eq(old, &frame))
-            {
-                let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
-                    &frame.pixels,
-                    128,
-                    frame.height as u32,
-                );
-                session.view.set_frame(slint::Image::from_rgb8(buffer));
-                session.last_frame = Some(frame);
-            }
+        let batch = session.mode.capture(session.id, &ui, &session.view);
+        session.display.try_submit(batch);
+        if let Some(batch) = session.display.try_take() {
+            session.present(batch);
         }
     });
     (timer, state)
@@ -493,6 +604,9 @@ mod tests {
         p
     }
     fn send(p: &Pads, epoch: u64, age: Duration) {
+        send_message(p, epoch, age, [0x90, 0, 64]);
+    }
+    fn send_message(p: &Pads, epoch: u64, age: Duration, bytes: [u8; 3]) {
         assert!(p
             .worker
             .as_ref()
@@ -501,10 +615,183 @@ mod tests {
             .push(crate::remote_input::Packet {
                 epoch,
                 received: Instant::now() - age,
-                bytes: [0x90, 0, 64],
+                bytes,
                 len: 3
             })
             .is_ok());
+    }
+
+    fn render_tick(ui: &AppWindow, session: &Session) -> DisplayBatch<RenderedDeck> {
+        let timeout = Instant::now() + Duration::from_secs(3);
+        while !session
+            .display
+            .try_submit(session.mode.capture(session.id, ui, &session.view))
+        {
+            assert!(Instant::now() < timeout);
+            std::thread::yield_now();
+        }
+        loop {
+            if let Some(output) = session.display.try_take() {
+                return output;
+            }
+            assert!(Instant::now() < timeout);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn both_decks_share_settings_but_render_independent_observations_in_four_slots() {
+        use i_slint_backend_testing::ElementHandle;
+        let ui = ui();
+        ui.set_four_decks(true);
+        ui.set_left_loaded(true);
+        ui.set_right_loaded(true);
+        let title = "Árbol 東京 ".repeat(20);
+        ui.set_left_title(title.as_str().into());
+        ui.set_right_title("Zwei".into());
+        ui.set_left_artist("Léa".into());
+        ui.set_right_artist("한결".into());
+        ui.set_left_duration_seconds(120.);
+        ui.set_right_duration_seconds(180.);
+        ui.set_left_position(25.);
+        ui.set_right_position(50.);
+        ui.set_channel_a_peak_level(0.25);
+        ui.set_channel_b_peak_level(0.75);
+        ui.set_left_loop_active(true);
+        ui.set_right_loop_active(true);
+        let range = |start, end| crate::LoopRange {
+            start,
+            end,
+            valid: true,
+            ..Default::default()
+        };
+        ui.set_left_loop_range(range(20., 40.));
+        ui.set_right_loop_range(range(45., 80.));
+        let cue = |position, tint| {
+            ModelRc::new(VecModel::from(vec![crate::HotCueRow {
+                position,
+                tint,
+                occupied: true,
+                valid: true,
+                ..Default::default()
+            }]))
+        };
+        ui.set_left_hot_cues(cue(25., slint::Color::from_rgb_u8(231, 13, 77)));
+        ui.set_right_hot_cues(cue(60., slint::Color::from_rgb_u8(20, 200, 80)));
+        let (_timer, state) = wire_state(&ui);
+        ui.invoke_show_remote_display();
+        let view = state.borrow().as_ref().unwrap().view.clone_strong();
+        view.invoke_select_mode(2);
+        let current = state.borrow();
+        let session = current.as_ref().unwrap();
+        view.set_eq(false);
+        for (resolution, transport, height) in [(0, false, 64), (1, true, 32), (1, false, 32)] {
+            view.set_resolution(resolution);
+            view.set_transport_page(transport);
+            let batch = render_tick(&ui, session);
+            let a = &batch.primary;
+            let b = batch.secondary.as_ref().unwrap();
+            assert_eq!(a.snapshot.loop_range, Some((0.2, 0.4)));
+            assert_eq!(b.snapshot.loop_range, Some((0.45, 0.8)));
+            assert!(a.snapshot.cues[0].active);
+            assert!(!b.snapshot.cues[0].active);
+            for deck in [a, b] {
+                assert_eq!(deck.frame.height, height);
+                assert_eq!(deck.snapshot.config.transport_page, transport);
+                assert!(!deck.snapshot.config.widgets.eq);
+            }
+            if height == 64 || transport {
+                let base: usize = if height == 64 { 28 } else { 0 };
+                let pixel = |deck: &RenderedDeck, x: usize, y: usize| {
+                    let offset: usize = ((base + y) * 128 + x) * 3;
+                    <[u8; 3]>::try_from(&deck.frame.pixels[offset..offset + 3]).unwrap()
+                };
+                assert_eq!(pixel(a, 0, 8), [231, 13, 77]);
+                assert_eq!(pixel(b, 0, 8), [20, 200, 80]);
+                assert_eq!(pixel(a, 30, 15), [95, 95, 95]);
+                assert_eq!(pixel(b, 30, 15), [70, 225, 110]);
+            }
+            session.present(batch);
+            let left = view.get_primary();
+            let right = view.get_secondary();
+            assert_eq!(left.track_title, title.as_str());
+            assert_eq!(right.track_title, "Zwei");
+            assert_eq!(left.artist, "Léa");
+            assert_eq!(right.artist, "한결");
+            assert_eq!(left.time, "00:30/02:00");
+            assert_eq!(right.time, "01:30/03:00");
+            let panel = |label| {
+                ElementHandle::find_by_accessible_label(&view, label)
+                    .next()
+                    .unwrap()
+            };
+            let left = panel("Deck A Generic remote framebuffer");
+            let right = panel("Deck B Generic remote framebuffer");
+            assert!(left.accessible_description().unwrap().contains(&title));
+            assert!(left.absolute_position().x < right.absolute_position().x);
+            assert!(left.size().width > 0.);
+            assert!((left.size().width - right.size().width).abs() <= 1.);
+        }
+        ui.set_right_loaded(false);
+        session.present(render_tick(&ui, session));
+        assert!(view.get_primary().loaded);
+        assert!(!view.get_secondary().loaded);
+        let empty =
+            ElementHandle::find_by_accessible_label(&view, "Deck B Generic remote framebuffer")
+                .next()
+                .unwrap();
+        assert_eq!(empty.accessible_description().unwrap().trim(), "No track");
+    }
+
+    #[test]
+    fn repeated_open_preserves_mode_and_held_pads_and_stale_batches_never_return() {
+        let ui = ui();
+        ui.set_audio_enabled(true);
+        ui.set_right_loaded(true);
+        ui.set_left_loaded(true);
+        ui.set_left_title("Old".into());
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let c = Rc::clone(&calls);
+        ui.on_hold_hot_cue_right(move |slot, held, input| c.borrow_mut().push((slot, held, input)));
+        let (_timer, state) = wire_state(&ui);
+        ui.invoke_show_remote_display();
+        let (view, pads, original) = {
+            let current = state.borrow();
+            let s = current.as_ref().unwrap();
+            (s.view.clone_strong(), Rc::clone(&s.pads), s.id)
+        };
+        let previous = render_tick(&ui, state.borrow().as_ref().unwrap());
+        let old = render_tick(&ui, state.borrow().as_ref().unwrap());
+        *pads.borrow_mut() = fake_pads();
+        send_message(&pads.borrow(), 1, Duration::ZERO, [0x90, 10, 64]);
+        pads.borrow_mut().poll(&ui, &view);
+        view.set_levels(false);
+        view.invoke_select_mode(2);
+        ui.invoke_show_remote_display();
+        assert_eq!(view.get_deck(), 2);
+        assert_eq!(
+            state.borrow().as_ref().unwrap().id.session,
+            original.session
+        );
+        assert!(!view.get_levels());
+        view.invoke_select_mode(1);
+        view.invoke_select_mode(0);
+        assert_eq!(*calls.borrow(), vec![(2, true, 15)]);
+        send_message(&pads.borrow(), 1, Duration::ZERO, [0x80, 10, 0]);
+        pads.borrow_mut().poll(&ui, &view);
+        assert_eq!(*calls.borrow(), vec![(2, true, 15), (2, false, 15)]);
+        state.borrow().as_ref().unwrap().present(previous);
+        assert!(!view.get_primary().loaded);
+        view.invoke_dismiss();
+        ui.invoke_show_remote_display();
+        view.invoke_select_mode(2);
+        let current = state.borrow();
+        let session = current.as_ref().unwrap();
+        assert_ne!(session.id.session, original.session);
+        assert_eq!(session.id.request, old.id.request);
+        assert_eq!(session.mode, DisplayMode::DeckA);
+        session.present(old);
+        assert!(!session.view.get_primary().loaded);
     }
     #[test]
     fn disconnect_overflow_and_old_epochs_cannot_leave_or_rearm_holds() {
@@ -573,6 +860,32 @@ mod tests {
         }
     }
     #[test]
+    fn empty_deck_clears_track_data_but_keeps_live_mixer_state() {
+        let ui = ui();
+        let view = RemoteDisplayWindow::new().unwrap();
+        let id = RequestId {
+            session: 1,
+            request: 1,
+        };
+        ui.set_right_loaded(true);
+        ui.set_right_playing(true);
+        ui.set_channel_b_peak_level(0.75);
+        ui.set_eq_low_a(-6.);
+        ui.set_crossfader(0.8);
+        ui.set_left_title("Old track".into());
+        let single = DisplayMode::DeckA.capture(id, &ui, &view).primary;
+        assert!(single.title.is_empty());
+        assert!(matches!(single.levels, Levels::Channels([0., 0.75])));
+        let pair = DisplayMode::Both.capture(id, &ui, &view);
+        assert!(matches!(pair.primary.levels, Levels::Deck(0.)));
+        assert!(matches!(pair.secondary.unwrap().levels, Levels::Deck(0.75)));
+        for deck in [single, pair.primary] {
+            assert_eq!(deck.eq[0], 0.5);
+            assert_eq!(deck.crossfader, 0.8);
+        }
+    }
+
+    #[test]
     fn remote_snapshot_reads_actual_deck_and_widget_properties() {
         let ui = ui();
         let v = RemoteDisplayWindow::new().unwrap();
@@ -587,17 +900,22 @@ mod tests {
             end: 40.,
             ..Default::default()
         });
-        let s = snapshot(&ui, &v);
+        let id = RequestId {
+            session: 1,
+            request: 0,
+        };
+        let s = DisplayMode::DeckA.capture(id, &ui, &v).primary;
         assert_eq!(s.title, "TITLE");
         assert_eq!(s.time, "00:30/02:00");
         assert_eq!(s.loop_range, Some((0.2, 0.4)));
         v.set_resolution(1);
         v.set_track(false);
-        assert_eq!(snapshot(&ui, &v).config.resolution, Resolution::Half);
-        assert!(!snapshot(&ui, &v).config.widgets.track);
-        v.set_deck(1);
+        let s = DisplayMode::DeckA.capture(id, &ui, &v).primary;
+        assert_eq!(s.config.resolution, Resolution::Half);
+        assert!(!s.config.widgets.track);
+        ui.set_right_loaded(true);
         ui.set_right_title("B".into());
-        assert_eq!(snapshot(&ui, &v).title, "B");
+        assert_eq!(DisplayMode::DeckB.capture(id, &ui, &v).primary.title, "B");
     }
     #[test]
     fn remote_pad_routes_all_cues_with_separate_ownership_and_busy_guards() {

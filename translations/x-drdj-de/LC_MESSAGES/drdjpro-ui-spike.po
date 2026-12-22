@@ -1113,6 +1113,9 @@ msgstr "Bibliothek"
 msgid "Bibliothek analysieren"
 msgstr "Bibliothek analysieren"
 
+msgid "Both decks"
+msgstr "Beide Decks"
+
 msgid "Bound AI model"
 msgstr "Gebundenes KI-Modell"
 
@@ -2756,6 +2759,9 @@ msgstr "Keine gespeicherte Regel"
 
 msgid "No second sample"
 msgstr "Kein zweites Sample"
+
+msgid "No track"
+msgstr "Kein Titel"
 
 msgid "No track data. Transport and scratch unavailable."
 msgstr "Keine Trackdaten. Transport und Scratch nicht verfügbar."

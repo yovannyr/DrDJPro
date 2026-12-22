@@ -49,6 +49,17 @@ pub struct Cue {
     pub occupied: bool,
     pub active: bool,
 }
+/// The single-deck view monitors both channels. Paired views show one peak per deck.
+#[derive(Clone, Copy, Debug)]
+pub enum Levels {
+    Channels([f32; 2]),
+    Deck(f32),
+}
+impl Default for Levels {
+    fn default() -> Self {
+        Self::Channels([0.; 2])
+    }
+}
 /// Immutable control-plane observations. Position/loop/cue coordinates are 0..1.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
@@ -65,26 +76,10 @@ pub struct Snapshot {
     pub position: f32,
     pub loop_range: Option<(f32, f32)>,
     pub cues: [Cue; 8],
-    pub levels: [f32; 2],
+    pub levels: Levels,
     /// EQ values normalized from -24..+12 dB to 0..1 by the adapter.
     pub eq: [f32; 3],
     pub crossfader: f32,
-}
-impl Snapshot {
-    pub(crate) fn bound_text(&mut self) {
-        for text in [
-            &mut self.title,
-            &mut self.artist,
-            &mut self.bpm,
-            &mut self.key,
-            &mut self.time,
-            &mut self.loop_caption,
-        ] {
-            if let Some((end, _)) = text.char_indices().nth(128) {
-                text.truncate(end);
-            }
-        }
-    }
 }
 /// Interleaved RGB888 pixels, always 128 columns. Allocation occurs on the worker.
 #[derive(Clone, Debug)]
@@ -190,7 +185,11 @@ pub fn render(s: &Snapshot) -> Frame {
             }
         }
         if w.levels {
-            for (i, level) in s.levels.iter().enumerate() {
+            let levels: &[f32] = match &s.levels {
+                Levels::Channels(peaks) => peaks,
+                Levels::Deck(peak) => std::slice::from_ref(peak),
+            };
+            for (i, level) in levels.iter().enumerate() {
                 f.line(0, base + 15 + i * 2, 63, gray);
                 f.line(0, base + 15 + i * 2, (unit(*level) * 63.) as usize, green);
             }
@@ -301,18 +300,17 @@ mod tests {
             title: "é😀".repeat(1000),
             loaded: true,
             position: f32::NAN,
-            levels: [f32::INFINITY, -1.],
+            levels: Levels::Channels([f32::INFINITY, -1.]),
             eq: [f32::NAN; 3],
             crossfader: f32::INFINITY,
             loop_range: Some((0.9, 0.1)),
             ..Default::default()
         };
-        s.bound_text();
-        assert_eq!(s.title.chars().count(), 128);
         assert_eq!(render(&s).pixels.len(), 24576);
         s.bpm = "9".repeat(1_000_000);
         s.key = "😀".repeat(1_000_000);
         let direct = render(&s);
+        s.title = s.title.chars().take(21).collect();
         s.bpm.truncate(12);
         s.key = "😀".repeat(6);
         assert_eq!(direct.pixels, render(&s).pixels);

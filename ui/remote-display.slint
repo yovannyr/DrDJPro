@@ -1,15 +1,66 @@
 import { MessageText } from "message-text.slint";
 import { ComboBox, CheckBox, SpinBox } from "std-widgets.slint";
 import { DjButton as Button } from "dj-button.slint";
+
+export struct RemoteDeckFrame {
+    pixels: image,
+    loaded: bool,
+    track-title: string,
+    artist: string,
+    time: string,
+    tempo-key: string,
+}
+
+component DeckPanel inherits Rectangle {
+    in property <RemoteDeckFrame> data;
+    in property <string> deck-name;
+    private property <string> track-title: root.data.loaded ? root.data.track-title : @tr("No track");
+    min-width: 0px;
+    clip: true;
+    VerticalLayout {
+        width: 100%; height: 100%;
+        spacing: 3px;
+        Image {
+            width: 100%;
+            source: root.data.pixels;
+            image-fit: contain;
+            min-width: 0px;
+            min-height: 120px;
+            vertical-stretch: 1;
+            accessible-role: image;
+            accessible-label: root.deck-name + " " + @tr("Generic remote framebuffer");
+            accessible-description: root.track-title + " " + root.data.artist + " " + root.data.time + " " + root.data.tempo-key;
+        }
+        HorizontalLayout {
+            Text { text: root.deck-name; color: #eeeeee; font-weight: 700; font-size: 15px; }
+            Text { text: root.data.time; color: #eeeeee; horizontal-alignment: right; font-size: 15px; }
+        }
+        Text {
+            text: root.track-title;
+            color: #eeeeee;
+            font-size: 15px;
+            overflow: elide;
+            accessible-label: @tr("Remote track metadata") + " " + root.deck-name;
+            accessible-description: root.track-title;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: root.data.artist; color: #bdbdbd; font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.data.tempo-key; color: #bdbdbd; font-size: 13px; overflow: elide; }
+        }
+    }
+}
+
 export component RemoteDisplayWindow inherits Window {
     title:@tr("DrDJ generic remote display");preferred-width:660px;preferred-height:570px;
     min-width:620px;min-height:540px;background:#151515;
-    in property<image> frame;
-    in property<string> metadata;
+    in property<RemoteDeckFrame> primary;
+    in property<RemoteDeckFrame> secondary;
     in property<string> pad-status:@tr("Optional standard MIDI input is stopped");
     in property<[string]> pad-ports;
     in-out property<int> pad-port:-1;
     in-out property<int> deck:0;
+    callback select-mode(int);
     in-out property<int> resolution:0;
     in-out property<bool> transport-page:false;
     in-out property<bool> track:true;
@@ -25,13 +76,29 @@ export component RemoteDisplayWindow inherits Window {
     VerticalLayout {
         padding:12px;spacing:8px;
         HorizontalLayout {
-            ComboBox {accessible-label:@tr("Remote deck");model:[@tr("Deck A"),@tr("Deck B")];current-index <=> root.deck;}
+            ComboBox {
+                accessible-label: @tr("Remote deck");
+                model: [@tr("Deck A"), @tr("Deck B"), @tr("Both decks")];
+                current-index <=> root.deck;
+                selected => { root.select-mode(self.current-index); }
+            }
             ComboBox {accessible-label:@tr("Remote resolution");model:[@tr("128 x 64"),@tr("128 x 32")];current-index <=> root.resolution;}
             CheckBox {text:@tr("Transport page (32px)");checked <=> root.transport-page;}
             Button {text:@tr("CLOSE");clicked=>{root.dismiss();}}
         }
-        Image {source:root.frame;image-fit:contain;min-height:192px;accessible-role:image;accessible-label:@tr("Generic remote framebuffer");accessible-description:root.metadata;}
-        Text {text:root.metadata;color:#eeeeee;wrap:word-wrap;font-size:12px;max-height:46px;accessible-label:@tr("Remote track metadata");}
+        panels := Rectangle {
+            property <length> panel-width: root.deck == 2 ? (self.width - 12px) / 2 : self.width;
+            min-height: 192px;
+            vertical-stretch: 1;
+            DeckPanel {
+                x: 0px; width: panels.panel-width; height: 100%;
+                data: root.primary; deck-name: root.deck == 1 ? @tr("Deck B") : @tr("Deck A");
+            }
+            if root.deck == 2 : DeckPanel {
+                x: panels.panel-width + 12px; width: panels.panel-width; height: 100%;
+                data: root.secondary; deck-name: @tr("Deck B");
+            }
+        }
         HorizontalLayout {
             CheckBox {text:@tr("Track");checked <=> root.track;} CheckBox {text:@tr("Loop");checked <=> root.loops;}
             CheckBox {text:@tr("Cues");checked <=> root.cues;} CheckBox {text:@tr("Levels");checked <=> root.levels;}
