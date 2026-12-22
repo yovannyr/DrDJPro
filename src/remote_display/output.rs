@@ -270,7 +270,7 @@ pub(super) fn wire(ui: &AppWindow, state: &SessionState, output: &Rc<RefCell<Out
                 if !c.get_supported() {
                     out.probe(&ui)
                 }
-                let _ = out.targets.act(&ui, s.as_deref(), "refresh");
+                let _ = out.targets.act(&ui, s.as_deref(), "local");
             }
             "add" | "relink" => {
                 if v.get_busy() {

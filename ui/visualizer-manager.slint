@@ -4,6 +4,9 @@ import { RemoteControls as R } from "remote-controls.slint";
 
 export global VisualManager {
     in-out property <bool> opened;
+    in-out property <bool> searching;
+    in-out property <int> device-count: -1;
+    out property <string> connecting: @tr("Connecting…");
     in-out property <bool> scanning;
     in-out property <bool> running;
     in-out property <bool> shuffle;
@@ -158,7 +161,7 @@ export component ManagerPanel inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing:6px; height:30px;
-                    for label[i] in [@tr("Show controls"),@tr("Folders"),@tr("Display")] : Button {text:label;primary:root.tab==i;clicked=>{root.tab=i;}}
+                    for label[i] in [@tr("Show controls"),@tr("Folders"),@tr("Display")] : Button {text:label;primary:root.tab==i;clicked=>{root.tab=i;if i==2 {VisualManager.act("refresh");}}}
                 }
                 Rectangle {
                     height:142px; background:#19222f;border-radius:6px;
@@ -200,16 +203,17 @@ export component ManagerPanel inherits Rectangle {
                         HorizontalLayout {
                             spacing:4px;
                             ComboBox {model:VisualManager.targets;current-index <=> VisualManager.target;accessible-label:@tr("Display target");selected(_)=>{VisualManager.act("target");}}
-                            Action {command:"refresh";text:@tr("Refresh displays");}
+                            Action {command:"refresh";enabled:!VisualManager.searching;text:VisualManager.searching ? @tr("Searching…") : @tr("Refresh displays");}
                             Action {command:"send";text:@tr("Send live");enabled:VisualManager.active && VisualManager.target>=0;primary:true;}
                             Action {command:"disconnect";text:@tr("Disconnect");}
                         }
                         HorizontalLayout {
                             spacing:5px;
-                            Action {command:"lan";text:VisualManager.url=="" ? @tr("Start LAN") : @tr("Stop LAN");enabled:VisualManager.active;primary:VisualManager.url!="";}
-                            Caption {text:VisualManager.url;horizontal-stretch:1;font-size:16px;}
+                            Action {command:"lan";text:VisualManager.url=="" ? @tr("Browser link") : @tr("Stop LAN");enabled:VisualManager.active;primary:VisualManager.url!="";}
+                            Caption {text:VisualManager.url!="" ? VisualManager.url : VisualManager.searching ? @tr("Searching…") : @tr("Network displays") + " · " + max(0,VisualManager.device-count);horizontal-stretch:1;font-size:14px;}
                         }
-                        Caption {text:VisualManager.url=="" ? @tr("Trusted LAN only · HTTP is unencrypted") : @tr("Open this address on the TV and select its code");}
+                        Caption {text:VisualManager.url=="" ? @tr("Select TV above, then Send live") : @tr("Open this address on the TV and select its code");}
+                        Caption {text:@tr("Trusted LAN only · HTTP is unencrypted");}
                     }
                 }
             }

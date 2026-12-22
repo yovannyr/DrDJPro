@@ -1,4 +1,6 @@
 //! Generic remote-window composition; all engine actions stay on the UI thread.
+#[cfg(feature = "projectm")]
+mod dlna;
 mod manager;
 mod output;
 #[cfg(feature = "projectm")]

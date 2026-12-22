@@ -7172,3 +7172,15 @@ msgstr "Catalog filter"
 
 msgid "Immediate"
 msgstr "Immediate"
+
+msgid "Connecting…"
+msgstr "Connecting…"
+
+msgid "Network displays"
+msgstr "Network displays"
+
+msgid "Browser link"
+msgstr "Browser link"
+
+msgid "Select TV above, then Send live"
+msgstr "Select TV above, then Send live"

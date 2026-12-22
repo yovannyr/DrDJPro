@@ -9,7 +9,22 @@
 5. Mit **Live übernehmen** die Auswahl laden. Unter **Show-Steuerung** Intervall, Shuffle, Beatquelle und Blende wählen. **Sofort** überspringt das Warten für einen manuellen Wechsel. **Automatik starten** beginnt die Show. Die Automatik läuft bei geschlossenem Manager weiter.
 6. Unter **Ordner** lassen sich Ordner neu zuordnen und umbenennen. Entfernen ändert nur den Katalog. Unter Windows liegt das Profil in `%LOCALAPPDATA%\DrDJPro\visualizer.json`.
 
-## Fernseher oder Beamer
+## Direkt an einen Fernseher oder Beamer senden
+
+1. Rechner und Empfänger mit demselben vertrauenswürdigen privaten Netz verbinden. Am TV die Medienwiedergabe über das Netzwerk zulassen.
+2. Bei laufendem Visualizer im Manager **Anzeige** öffnen. Die Suche startet automatisch. Bei Bedarf **Displays suchen** anklicken und auf das Ende der Suche warten.
+3. Im Zielmenü den Gerätenamen mit **DLNA** auswählen und **Live senden** drücken. Eine Anfrage auf dem Fernseher gegebenenfalls bestätigen. **Browser-Link** ist nur für die Browseransicht nötig.
+4. Preset wechseln und das Bild prüfen. **Trennen** beendet den Stream. Der Fernseher kann gepufferte Bilder noch einige Sekunden zeigen. Vor dem Wechsel in ein anderes Netz die Verbindung trennen.
+
+Als Sender benötigt DRDJ Pro unter Windows oder Linux einen aktiven projectM-Renderer und FFmpeg mit libx264 im PATH. Auf macOS ist der projectM-Renderer derzeit deaktiviert. Gesendet wird nur das Live-Bild in 720p mit 25 Bildern/s ohne Ton. Das Netzwerkvideo ist zeitversetzt und läuft über unverschlüsseltes HTTP. DRDJ Pro öffnet keine Firewallregeln. Bei fehlendem Bild die Erreichbarkeit im privaten Netz und die Unterstützung für H.264 in MPEG-TS prüfen.
+
+Google Cast benötigt zusätzlich ein aktuelles [catt](https://github.com/skorokithakis/catt) im PATH. Direkte AirPlay-Wiedergabe setzt einen Empfänger voraus, der Video über das ältere HTTP-Verfahren akzeptiert. Diese beiden Übertragungswege sind experimentell. Bei erforderlicher Kopplung ein vom Betriebssystem bereitgestelltes erweitertes Display verwenden, etwa Miracast unter Windows.
+
+### Mac oder Linux-Rechner als Empfänger
+
+Auf dem Zielrechner beispielsweise in Kodi unter **Einstellungen → Dienste → UPnP/DLNA** die UPnP-Unterstützung und die Fernsteuerung über UPnP einschalten. Das nur im vertrauten Netz tun. Kodi geöffnet lassen und in DRDJ Pro **Displays suchen** wählen. Das Ziel muss als MediaRenderer Videowiedergabe anbieten. Ein Dateiserver, eine freigegebene Mediathek oder ein reiner Musikempfänger genügt dafür nicht. Falls der Empfänger kein kompatibles Videoformat meldet, steht die Browseransicht zur Verfügung.
+
+## Angeschlossene und gekoppelte Bildschirme
 
 Für HDMI, DisplayPort und bereits gekoppelte drahtlose Bildschirme in Windows den Desktop **erweitern**. Beim Duplizieren zeigt das Betriebssystem auch die DJ-Oberfläche. Im Manager **Anzeige** öffnen, **Displays suchen**, das Ziel anhand von Name, Position und Auflösung auswählen und **Live senden** drücken. Escape im Vollbild oder **Trennen** beendet die Projektion.
 
@@ -17,12 +32,12 @@ Für HDMI, DisplayPort und bereits gekoppelte drahtlose Bildschirme in Windows d
 
 Nur in einem vertrauenswürdigen privaten Netz verwenden. Die Übertragung über HTTP ist unverschlüsselt. Gastnetze, VPN, Firewall oder Client-Isolation können die Verbindung verhindern. DRDJ Pro ändert keine Firewall- oder Routerregeln.
 
-1. Im Visualizer unter **Anzeige** auf **LAN starten** klicken.
+1. Im Visualizer unter **Anzeige** auf **Browser-Link** klicken.
 2. Die angezeigte Adresse einschließlich Port im Browser des Fernsehers, Projektors oder eines angeschlossenen Rechners öffnen. Ein Klick in die Webseite fordert Vollbild an.
 3. Den sechsstelligen Code am Gerät mit dem Eintrag im Zielmenü vergleichen und genau dieses Gerät über **Live senden** auswählen. Ein neuer Empfänger löst den bisherigen ab.
 4. **Trennen** widerruft die Bildfreigabe. **LAN stoppen** beendet zusätzlich den lokalen Server. Bei einem Verbindungsabbruch die Seite erneut öffnen und den neuen Code auswählen.
 
-Nur fertige Live-Bilder werden als JPEG mit 1280 × 720 und höchstens 20 Bildern/s verschickt. Ton und Vorschaubilder bleiben lokal. Für Beatgenauigkeit die direkte Monitorverbindung bevorzugen. Netzwerk, Bilddekodierung und TV-Bildverbesserung erhöhen die Verzögerung. Geräte ohne Browser benötigen eine vom Betriebssystem unterstützte Displayverbindung.
+Nur fertige Live-Bilder werden als JPEG mit 1280 × 720 und höchstens 20 Bildern/s verschickt. Ton und Vorschaubilder bleiben lokal. Für Beatgenauigkeit die direkte Monitorverbindung bevorzugen. Netzwerk, Bilddekodierung und TV-Bildverbesserung erhöhen die Verzögerung. Für Geräte ohne Browser zuerst die direkte Übertragung oder einen erweiterten Bildschirm prüfen.
 
 ## MC4000
 

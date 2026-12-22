@@ -223,7 +223,17 @@ bleibt zur Kontrolle geöffnet. Escape im Projektionsfenster beendet die Projekt
 beenden. Deckdaten dürfen beim Moduswechsel nicht auf dem Ziel erscheinen.
 Gekoppelte drahtlose Bildschirme werden wie lokale Monitore behandelt.
 
-Für Geräte mit Browser im privaten IPv4-Netz **LAN starten**, die angezeigte
+### Direkte Netzwerkziele
+
+Beim Öffnen von **Anzeige** und über **Displays suchen** asynchron im privaten IPv4-Netz suchen. DLNA-Renderer über SSDP und GetProtocolInfo auf MPEG-TS-Videofähigkeit prüfen. Über mDNS zusätzlich Google Cast mit Videofunktion und AirPlay mit angekündigter Videowiedergabe anbieten. Geräteauswahl vor dem Senden erneut validieren. Die Suche darf keine Wiedergabe starten.
+
+**Live senden** startet FFmpeg mit libx264 im Hintergrund. Nur fertig gerenderte Live-Bilder in 1280 × 720 bei 25 Bildern/s ohne Ton verwenden. Bei Rückstau nur das jüngste Bild behalten. DLNA erhält MPEG-TS über AVTransport. Google Cast über das optionale Programm `catt` und ältere AirPlay-Empfänger über HTTP `/play` erhalten HLS. Keine Umgehung von Kopplung oder PIN. Vom Betriebssystem als Monitor eingebundene Bildschirme werden über die Monitorauswahl bedient. Mac- und Linux-Rechner können als kompatible MediaRenderer empfangen. Als Sender benötigt die Anwendung den aktiven projectM-Renderer, derzeit unter Windows und Linux verfügbar.
+
+Den temporären HTTP-Server an die ausgewählte lokale Adresse binden, zufälligen Sitzungspfad verwenden und Zugriff auf den Zielhost sowie für Cast auf lokale Prüfabrufe beschränken. Nur ausgelieferte Videodaten an den Empfänger als Live-Verbindung werten. Bei Trennung die Auslieferung stoppen und DLNA-Stop nur für die eigene Medienadresse senden. Geräte können bereits gepufferte Bilder weiter anzeigen. Keine Firewallregeln ändern. Die Übertragung ist unverschlüsselt und nur für vertrauenswürdige Netze vorgesehen.
+
+### Browser als Alternative
+
+Für Geräte mit Browser im privaten IPv4-Netz **Browser-Link**, die angezeigte
 Adresse auf dem Ziel öffnen, den dort angezeigten Code vergleichen und
 genau einen Empfänger mit **Live senden** bestätigen. HTTP ist unverschlüsselt,
 deshalb nur im vertrauten Netz verwenden. Keine automatische Router- oder

@@ -15,7 +15,7 @@ description = "DrDJ Pro Rust desktop DJ application"
 
 [features]
 default = []
-projectm = ["dep:drdj-projectm"]
+projectm = ["dep:drdj-projectm","dep:roxmltree","dep:mdns-sd","dep:if-addrs"]
 ml-import = ["dep:drdj-ml", "dep:bytemuck"]
 # A binary linked with xwax must be distributed on GPLv3-compatible terms.
 dvs-xwax = ["dep:drdj-dvs"]
@@ -33,6 +33,9 @@ zeroize = "=1.9.1"
 bytemuck = { version = "=1.25.2", optional = true }
 drdj-itunes = { path = "crates/drdj-itunes" }
 url = "=2.5.8"
+roxmltree = {version = "=0.21.2", optional=true}
+mdns-sd = {version = "=0.23.1", default-features=false, optional=true}
+if-addrs = {version = "=0.15.0", optional=true}
 drdj-visuals = { path = "crates/drdj-visuals" }
 drdj-remote = { path = "crates/drdj-remote" }
 drdj-projectm = { path = "crates/drdj-projectm", optional = true }

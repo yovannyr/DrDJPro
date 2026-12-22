@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 enum Target {
     Monitor(slint::winit_030::winit::monitor::MonitorHandle),
     Browser(Screen),
+    #[cfg(feature = "projectm")]
+    Network(super::dlna::Device),
 }
 impl Target {
     fn label(&self) -> String {
@@ -27,6 +29,8 @@ impl Target {
                 )
             }
             Self::Browser(s) => s.label.clone(),
+            #[cfg(feature = "projectm")]
+            Self::Network(d) => d.label(),
         }
     }
 }
@@ -85,6 +89,12 @@ pub(super) struct Targets {
     lan: Option<Lan>,
     #[cfg(feature = "projectm")]
     encoder: Option<Encoder>,
+    #[cfg(feature = "projectm")]
+    search: Option<super::dlna::Search>,
+    #[cfg(feature = "projectm")]
+    devices: Vec<super::dlna::Device>,
+    #[cfg(feature = "projectm")]
+    cast: Option<super::dlna::Cast>,
     list: Vec<Target>,
     selected: Option<Target>,
     sent: Option<Target>,
@@ -93,7 +103,7 @@ pub(super) struct Targets {
 impl Targets {
     #[cfg(feature = "projectm")]
     pub fn size(&self, session: &Session) -> slint::PhysicalSize {
-        if self.encoder.is_some() {
+        if self.encoder.is_some() || self.cast.is_some() {
             return slint::PhysicalSize::new(1280, 720);
         }
         self.projection
@@ -104,6 +114,9 @@ impl Targets {
     }
     #[cfg(feature = "projectm")]
     pub fn frame(&mut self, picture: &slint::Image, bytes: &[u8], size: (u32, u32)) {
+        if let Some(cast) = &mut self.cast {
+            cast.frame(bytes, size)
+        }
         if let Some(view) = &self.projection {
             view.set_visual(picture.clone())
         }
@@ -118,6 +131,48 @@ impl Targets {
         }
     }
     pub fn poll(&mut self, ui: &AppWindow, session: Option<&Session>) {
+        #[cfg(feature = "projectm")]
+        {
+            use mpsc::TryRecvError::{Disconnected, Empty};
+            let v = ui.global::<VisualManager>();
+            if let Some(rx) = &self.search {
+                match rx.try_recv() {
+                    Err(Empty) => {}
+                    result => {
+                        self.search = None;
+                        v.set_searching(false);
+                        match result {
+                            Ok(Ok(devices)) => {
+                                self.devices = devices;
+                                v.set_device_count(self.devices.len() as i32);
+                            }
+                            Ok(Err(e)) => v.set_error(e.into()),
+                            _ => v.set_error("Discovery stopped".into()),
+                        }
+                        self.refresh(ui, session);
+                    }
+                }
+            }
+            if let Some(cast) = &self.cast {
+                match cast.events.try_recv() {
+                    Ok(Ok(())) => {
+                        if let Some(t) = &self.sent {
+                            v.set_status(format!("Live · {}", t.label()).into())
+                        }
+                    }
+                    Err(Empty) => {}
+                    result => {
+                        let reason = match result {
+                            Ok(Err(e)) => e,
+                            Err(Disconnected) => "Cast stopped".into(),
+                            _ => unreachable!(),
+                        };
+                        self.disconnect(ui, session);
+                        v.set_error(reason.into());
+                    }
+                }
+            }
+        }
         if self.closed.get() {
             self.disconnect(ui, session);
         }
@@ -137,6 +192,17 @@ impl Targets {
             use slint::winit_030::WinitWindowAccessor;
             ui.window()
                 .with_winit_window(|w| list.extend(w.available_monitors().map(Target::Monitor)));
+        }
+        #[cfg(feature = "projectm")]
+        {
+            list.extend(self.devices.iter().cloned().map(Target::Network));
+            // A TV may no longer advertise while playing. Its HTTP connection
+            // determines liveness, never a missed multicast response.
+            if let Some(t @ Target::Network(_)) = &self.sent {
+                if !list.contains(t) {
+                    list.push(t.clone())
+                }
+            }
         }
         if let Some(lan) = &self.lan {
             list.extend(lan.screens().into_iter().map(Target::Browser))
@@ -163,6 +229,7 @@ impl Targets {
     fn disconnect(&mut self, ui: &AppWindow, session: Option<&Session>) {
         #[cfg(feature = "projectm")]
         {
+            self.cast = None;
             self.encoder = None;
         }
         if let Some(lan) = &self.lan {
@@ -177,16 +244,43 @@ impl Targets {
         self.sent = None;
         ui.global::<VisualManager>().set_status(Default::default());
     }
+    #[cfg(feature = "projectm")]
+    fn forget_network(&mut self, ui: &AppWindow) {
+        self.devices.clear();
+        let v = ui.global::<VisualManager>();
+        v.set_device_count(-1);
+        if matches!(self.selected, Some(Target::Network(_))) {
+            self.selected = None;
+            v.set_target(-1)
+        }
+    }
     pub fn stop(&mut self, ui: &AppWindow, session: &Session) {
         self.disconnect(ui, Some(session));
         self.lan = None;
+        #[cfg(feature = "projectm")]
+        {
+            self.search = None;
+            ui.global::<VisualManager>().set_searching(false);
+            self.forget_network(ui);
+            self.refresh(ui, Some(session));
+        }
         ui.global::<VisualManager>().set_url(Default::default());
     }
     pub fn act(&mut self, ui: &AppWindow, s: Option<&Session>, a: &str) -> Result<(), String> {
         let v = ui.global::<VisualManager>();
         match a {
             "target" => self.selected = self.list.get(v.get_target() as usize).cloned(),
-            "refresh" => self.refresh(ui, s),
+            "local" => self.refresh(ui, s),
+            "refresh" => {
+                self.refresh(ui, s);
+                #[cfg(feature = "projectm")]
+                if self.search.is_none() {
+                    self.forget_network(ui);
+                    self.refresh(ui, s);
+                    self.search = Some(super::dlna::search()?);
+                    v.set_searching(true)
+                }
+            }
             #[cfg(feature = "projectm")]
             "lan" if v.get_active() => {
                 if self.lan.take().is_some() {
@@ -207,6 +301,11 @@ impl Targets {
             "send" if v.get_active() => {
                 self.refresh(ui, s);
                 let target = self.selected.clone().ok_or("Select display")?;
+                if let Target::Network(device) = &target {
+                    if self.search.is_some() || !self.devices.contains(device) {
+                        return Err("Refresh displays".into());
+                    }
+                }
                 let session = s.ok_or("Display closed")?;
                 self.disconnect(ui, s);
                 match &target {
@@ -240,6 +339,9 @@ impl Targets {
                         }
                         self.projection = Some(view);
                     }
+                    Target::Network(device) => {
+                        self.cast = Some(super::dlna::Cast::start(device.clone())?);
+                    }
                     Target::Browser(screen) => {
                         let enc = Encoder::new(screen.clone()).map_err(|e| e.to_string())?;
                         if !self.lan.as_ref().is_some_and(|l| l.choose(Some(screen))) {
@@ -249,7 +351,18 @@ impl Targets {
                     }
                 }
                 let _ = session;
-                v.set_status(format!("Live · {}", target.label()).into());
+                v.set_status(
+                    format!(
+                        "{} · {}",
+                        if self.cast.is_some() {
+                            v.get_connecting().to_string()
+                        } else {
+                            "Live".into()
+                        },
+                        target.label()
+                    )
+                    .into(),
+                );
                 self.sent = Some(target);
             }
             _ => return Err(v.get_disabled().to_string()),
