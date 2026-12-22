@@ -214,6 +214,24 @@ Mixer behalten ihre Funktion. Die bisherigen Zuordnungen außerhalb des
 Modus und die Freigabe bei Disconnect bleiben erhalten. Alle Aktionen sind
 auch ohne Controller erreichbar.
 
+## 10 · Zielbildschirm
+
+Unter **Anzeige** die vom Betriebssystem bereitgestellten Monitore, Fernseher
+und Projektoren mit Auflösung und Position auflisten. Erst **Live senden**
+verschiebt die Animation ins Vollbild. Bei Verlust des Ziels die Ausgabe
+beenden. Deckdaten dürfen beim Moduswechsel nicht auf dem Ziel erscheinen.
+Gekoppelte drahtlose Bildschirme werden wie lokale Monitore behandelt.
+
+Für Geräte mit Browser im privaten IPv4-Netz **LAN starten**, die angezeigte
+Adresse auf dem Ziel öffnen, den dort angezeigten Code vergleichen und
+genau einen Empfänger mit **Live senden** bestätigen. HTTP ist unverschlüsselt,
+deshalb nur im vertrauten Netz verwenden. Keine automatische Router- oder
+Firewallfreigabe. Ausschließlich das fertige Live-Bild übertragen, ohne Ton,
+Pfade, Vorschau oder Steuerbefehle. Bei Trennung, Stillstand, Moduswechsel
+oder Sitzungsende das Bild ausblenden. Freigaben nie speichern.
+Auswahl, widerrufene und fremde Empfänger sowie Abbruch im Loopback-Test
+prüfen. Echte TV-, Projektor- und WLAN-Abnahme separat dokumentieren.
+
 ## Technische Grenzen und Fehlerverhalten
 
 - [RemoteControls](../../../ui/remote-controls.slint) und der Manager
