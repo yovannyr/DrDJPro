@@ -416,7 +416,92 @@ struct InputTrace {
     receiver: Receiver<TraceRecord>,
     overflow: Arc<AtomicBool>,
 }
+/// Track only physical browser notes. Release packets are normally filtered by decode.
+#[derive(Default)]
+struct BrowserHolds(AtomicU8);
+impl BrowserHolds {
+    fn duplicate(&self, data: &[u8]) -> bool {
+        let &[status, note, velocity] = data else {
+            return false;
+        };
+        if !matches!(status, 0x8f | 0x9f) {
+            return false;
+        }
+        let Some(i) = [7, 16, 17, 27, 31].iter().position(|v| *v == note) else {
+            return false;
+        };
+        let bit = 1 << i;
+        if status == 0x8f || velocity == 0 {
+            self.0.fetch_and(!bit, Ordering::AcqRel);
+            false
+        } else {
+            self.0.fetch_or(bit, Ordering::AcqRel) & bit != 0
+        }
+    }
+}
+/// Called only from the physical input drain, never from generic MIDI mappings.
+pub fn route_visual(ui: &crate::AppWindow, cmd: &Command) -> bool {
+    use slint::ComponentHandle;
+    let v = ui.global::<crate::VisualManager>();
+    if !v.get_controller() || !v.get_opened() {
+        return false;
+    }
+    let action = match cmd {
+        Command::Browse(delta) => {
+            v.invoke_browse(*delta);
+            return true;
+        }
+        Command::BrowserAction(31) => "preview",
+        Command::BrowserAction(7) => "take",
+        Command::BrowserAction(16) => "prev",
+        Command::BrowserAction(17) => "next",
+        Command::BrowserAction(27) => "auto",
+        _ => return false,
+    };
+    v.invoke_act(action.into());
+    true
+}
+#[test]
+fn physical_visual_actions_are_opt_in_and_exclusive() {
+    use slint::ComponentHandle;
+    use std::{cell::RefCell, rc::Rc};
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = crate::AppWindow::new().unwrap();
+    let v = ui.global::<crate::VisualManager>();
+    v.set_opened(true);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let out = events.clone();
+    v.on_act(move |action| out.borrow_mut().push(action.to_string()));
+    let out = events.clone();
+    v.on_browse(move |d| out.borrow_mut().push(d.to_string()));
+    assert!(!route_visual(&ui, &Command::Browse(10)));
+    v.set_controller(true);
+    assert!(route_visual(&ui, &Command::Browse(-10)));
+    for note in [31, 7, 16, 17, 27] {
+        assert!(route_visual(&ui, &Command::BrowserAction(note)))
+    }
+    assert!(!route_visual(&ui, &Command::Toggle(0)));
+    v.set_opened(false);
+    assert!(!route_visual(&ui, &Command::BrowserAction(7)));
+    assert_eq!(
+        *events.borrow(),
+        ["-10", "preview", "take", "prev", "next", "auto"]
+    );
+}
+#[test]
+fn physical_visual_notes_are_edge_triggered() {
+    let h = BrowserHolds::default();
+    for n in [7, 16, 17, 27, 31] {
+        assert!(!h.duplicate(&[0x9f, n, 1]));
+        assert!(h.duplicate(&[0x9f, n, 127]));
+        assert!(!h.duplicate(&[0x8f, n, 127]));
+        assert!(!h.duplicate(&[0x9f, n, 127]));
+        assert!(!h.duplicate(&[0x9f, n, 0]));
+        assert_eq!(h.0.load(Ordering::Acquire), 0);
+    }
+}
 pub struct Input {
+    browser: Arc<BrowserHolds>,
     _connection: midir::MidiInputConnection<()>,
     output: Option<midir::MidiOutputConnection>,
     greeting: Greeting,
@@ -431,6 +516,9 @@ pub struct Input {
     trace: Option<InputTrace>,
 }
 impl Input {
+    pub fn browser_held(&self) -> bool {
+        self.browser.0.load(Ordering::Acquire) != 0
+    }
     pub fn connect(wake: crate::midi_wake::Wake) -> Result<Option<Self>, String> {
         let mut midi = midir::MidiInput::new("DrDJ MC4000").map_err(|e| e.to_string())?;
         midi.ignore(midir::Ignore::All);
@@ -464,6 +552,8 @@ impl Input {
         let (trace_sender, trace_receiver) = mpsc::sync_channel(128);
         let trace_overflow = Arc::new(AtomicBool::new(false));
         let trace_failed = trace_overflow.clone();
+        let browser = Arc::new(BrowserHolds::default());
+        let held = browser.clone();
         let connection = midi
             .connect(
                 port,
@@ -479,6 +569,9 @@ impl Input {
                         {
                             trace_failed.store(true, Ordering::Release);
                         }
+                    }
+                    if held.duplicate(data) {
+                        return;
                     }
                     if let Some(command) = decode(data) {
                         match command {
@@ -540,6 +633,7 @@ impl Input {
             }
         };
         Ok(Some(Self {
+            browser,
             output,
             feedback: Feedback::default(),
             greeting: Greeting {

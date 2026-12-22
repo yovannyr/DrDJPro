@@ -36,7 +36,7 @@ export component RemoteToolbar inherits VerticalLayout {
             clicked => { RemoteControls.toggle-fullscreen(); }
         }
         if RemoteControls.supported : Button {
-            text: @tr("Preset folder…");
+            text: @tr("Manage presets…");
             clicked => { RemoteControls.choose-folder(); }
         }
         if RemoteControls.supported : Button {

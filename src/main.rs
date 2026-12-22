@@ -343,9 +343,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let external_drop_timer = controller.as_ref().map(|controller| {
         let controller = Rc::downgrade(controller);
         let deactivated = controller.clone();
+        let visuals_ui = ui.as_weak();
         external_drop::install(
             &ui,
             move || {
+                if let Some(ui) = visuals_ui.upgrade() {
+                    ui.global::<VisualManager>().set_controller(false);
+                }
                 if let Some(controller) = deactivated.upgrade() {
                     controller.handle_window_deactivated();
                 }
@@ -358,6 +362,19 @@ fn main() -> Result<(), slint::PlatformError> {
         )
     });
 
+    #[cfg(not(windows))]
+    {
+        use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+        let weak = ui.as_weak();
+        ui.window().on_winit_window_event(move |_, event| {
+            if matches!(event, WindowEvent::Focused(false)) {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<VisualManager>().set_controller(false)
+                }
+            }
+            EventResult::Propagate
+        });
+    }
     let audio_owner = controller
         .as_ref()
         .map(|controller| controller.audio_owner());
@@ -413,13 +430,36 @@ fn main() -> Result<(), slint::PlatformError> {
     let _remote_display_timer = {
         let mut capture = playback::VisualizerCapture::default();
         let audio = audio_owner.as_ref().map(Rc::downgrade);
-        remote_display::wire_with_audio(&ui, move |active, pcm| {
-            capture.update(
-                audio.as_ref().and_then(std::rc::Weak::upgrade).as_ref(),
-                active,
-                pcm,
-            );
-        })
+        let view = ui.as_weak();
+        let transport = audio.clone();
+        remote_display::wire_with_beats(
+            &ui,
+            move |active, pcm| {
+                capture.update(
+                    audio.as_ref().and_then(std::rc::Weak::upgrade).as_ref(),
+                    active,
+                    pcm,
+                );
+            },
+            move || {
+                let (Some(ui), Some(owner)) = (
+                    view.upgrade(),
+                    transport.as_ref().and_then(std::rc::Weak::upgrade),
+                ) else {
+                    return [None, None];
+                };
+                let Ok(engine) = owner.try_borrow() else {
+                    return [None, None];
+                };
+                if !ui.get_controller_meter_live() {
+                    return [None, None];
+                }
+                engine.visual_beats(
+                    [ui.get_channel_a_peak_level(), ui.get_channel_b_peak_level()],
+                    [ui.get_right_sync_active(), ui.get_left_sync_active()],
+                )
+            },
+        )
     };
     let crash_reports = crash_handler::wire_ui(&ui, &crash_startup);
     let _web_browser_timer = web_browser::wire(&ui);
@@ -446,6 +486,36 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut mc4000_was_connected = midi.is_some();
     let midi_trace = std::env::var_os("DRDJ_MIDI_TRACE").is_some_and(|v| v == "1");
     let midi_slot = Rc::new(std::cell::RefCell::new(midi));
+    let view = ui.as_weak();
+    let slot = Rc::downgrade(&midi_slot);
+    ui.global::<VisualManager>().on_toggle_controller(move || {
+        let (Some(ui), Some(slot)) = (view.upgrade(), slot.upgrade()) else {
+            return;
+        };
+        let v = ui.global::<VisualManager>();
+        ui.invoke_drain_midi();
+        if v.get_controller() {
+            v.set_controller(false);
+            return;
+        }
+        let available = slot
+            .try_borrow()
+            .is_ok_and(|s| s.as_ref().is_some_and(|i| !i.browser_held()));
+        if !available
+            || !v.get_opened()
+            || !ui.get_mc4000_connected()
+            || ui.get_controller_editor_open()
+            || ui.get_controller_search_focused()
+            || v.get_editing()
+            || v.get_busy()
+            || ui.get_controller_reconnect_requested()
+        {
+            v.set_error(v.get_blocked());
+            return;
+        }
+        v.set_error(Default::default());
+        v.set_controller(true);
+    });
     let visuals = Timer::default();
     if let Some(c) = &controller {
         let weak = Rc::downgrade(c);
@@ -471,6 +541,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Some(midi) = input.as_mut() {
                     midi.discard_buttons_before(controller.transport_accept_after());
                     if midi.poll(|command, received| {
+                        if mc4000::route_visual(&ui, &command) {
+                            return;
+                        }
                         let transport =
                             midi_trace && matches!(&command, mc4000::Command::Toggle(_));
                         if transport {
@@ -513,6 +586,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let reconnect = ui.get_controller_reconnect_requested();
                 ui.set_controller_reconnect_requested(false);
                 if reconnect {
+                    ui.global::<VisualManager>().set_controller(false);
                     ui.invoke_controller_platter_touch(0, false);
                     ui.invoke_controller_platter_touch(1, false);
                     controller.mc4000_release_holds();
@@ -575,6 +649,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         };
                         ui.set_controller_status(message.into());
                     }
+                }
+                if midi.is_none() {
+                    ui.global::<VisualManager>().set_controller(false);
                 }
                 drop(midi);
                 controller.tick();

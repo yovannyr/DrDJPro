@@ -1,9 +1,9 @@
-//! One rendering thread per application. Its private context never touches Slint's GL state.
+//! One rendering thread per slot. Its private context never touches Slint's GL state.
 //! At most one frame is in flight. Control changes invalidate the old request immediately.
 use crossbeam::queue::ArrayQueue;
 use drdj_remote::RequestId;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::Read,
     path::{Path, PathBuf},
     sync::{
@@ -18,81 +18,30 @@ use std::{
 const ORBIT: &str = include_str!("../../assets/projectm/DrDJ - Orbit.milk");
 const MAX_BYTES: u64 = 1024 * 1024;
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Direction {
-    #[default]
-    Resume,
-    Previous,
-    Next,
-}
-
 #[derive(Default, Clone)]
 pub(super) struct Selection {
-    pub folder: Option<PathBuf>,
     pub current: Option<PathBuf>,
-    pub direction: Direction,
 }
-
 impl Selection {
     fn load(
         &self,
         cancelled: &AtomicBool,
         mut load: impl FnMut(&str, &Path) -> Result<Result<(), String>, String>,
     ) -> Result<PathBuf, String> {
-        let check = || {
-            if cancelled.load(Ordering::Acquire) {
-                Err("Cancelled")
-            } else {
-                Ok(())
-            }
-        };
-        check()?;
-        let Some(dir) = &self.folder else {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        let Some(path) = &self.current else {
             load(ORBIT, Path::new(""))??;
             return Ok("DrDJ - Orbit.milk".into());
         };
-        let mut paths: Vec<_> = fs::read_dir(dir)
-            .map_err(|e| e.to_string())?
-            .take_while(|_| !cancelled.load(Ordering::Acquire))
-            .flatten()
-            .filter(|f| f.file_type().is_ok_and(|t| t.is_file()))
-            .map(|f| f.path())
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("milk"))
-            })
-            .collect();
-        check()?;
-        paths.sort_unstable();
-        let count = paths.len();
-        let current = self
-            .current
-            .as_ref()
-            .and_then(|p| paths.binary_search(p).ok());
-        let mut failure = "No .milk presets".to_string();
-        for offset in 0..count {
-            let i = match (current, self.direction) {
-                (Some(i), Direction::Previous) => (i + count - 1 - offset) % count,
-                (Some(i), Direction::Next) => (i + 1 + offset) % count,
-                (Some(i), Direction::Resume) if offset == 0 => i,
-                (Some(i), Direction::Resume) if offset <= i => offset - 1,
-                _ => offset,
-            };
-            check()?;
-            let path = &paths[i];
-            let result = match read_preset(path) {
-                Ok(data) => {
-                    check()?;
-                    load(&data, dir)?
-                }
-                Err(e) => Err(e),
-            };
-            match result {
-                Ok(()) => return Ok(path.clone()),
-                Err(e) => failure = format!("{}: {e}", path.display()),
-            }
+        drdj_visuals::check_path(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let data = read_preset(path)?;
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
         }
-        Err(failure)
+        load(&data, path.parent().ok_or("Missing texture directory")?)??;
+        Ok(path.clone())
     }
 }
 

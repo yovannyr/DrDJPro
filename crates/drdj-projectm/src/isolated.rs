@@ -203,6 +203,17 @@ pub struct IsolatedRenderer {
     output: ChildStdout,
     events: Sender<Option<Instant>>,
     request: Vec<u8>,
+    // Dropped last, after the pipes and event sender. Reap the prior child
+    // before this render slot can start a replacement.
+    _supervisor: Reap,
+}
+struct Reap(Option<thread::JoinHandle<()>>);
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 fn failure(error: io::Error) -> String {
@@ -228,7 +239,7 @@ impl IsolatedRenderer {
         let input = child.stdin.take().ok_or("Missing projectM input")?;
         let output = child.stdout.take().ok_or("Missing projectM output")?;
         let (events, rx) = mpsc::channel();
-        thread::Builder::new()
+        let supervisor = thread::Builder::new()
             .name("projectM supervisor".into())
             .spawn(move || {
                 let _job = job;
@@ -240,6 +251,7 @@ impl IsolatedRenderer {
             output,
             events,
             request: vec![START],
+            _supervisor: Reap(Some(supervisor)),
         };
         proxy.exchange(None)?.map_err(|e| e.0)?;
         Ok(proxy)

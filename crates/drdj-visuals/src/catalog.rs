@@ -274,6 +274,31 @@ pub struct Catalog {
     pub online: BTreeSet<u64>,
 }
 impl Catalog {
+    /// Immediately invalidate removed or relocated roots, even if a rescan is cancelled.
+    pub fn retain_roots(&mut self, roots: &[Root]) {
+        self.roots
+            .retain(|r| roots.iter().any(|a| a.id == r.id && a.path == r.path));
+        self.online
+            .retain(|i| self.roots.iter().any(|r| r.id == *i));
+        self.index.clear();
+        self.entries.retain_mut(|e| {
+            e.aliases.retain(|i| i.path(&self.roots).is_some());
+            if e.id.path(&self.roots).is_none() {
+                if e.aliases.is_empty() {
+                    return false;
+                }
+                e.id = e.aliases.remove(0);
+                e.path = e.id.path(&self.roots).unwrap();
+                e.search = e.id.relative.to_string_lossy().to_lowercase();
+            }
+            true
+        });
+        for (i, e) in self.entries.iter().enumerate() {
+            for id in std::iter::once(&e.id).chain(&e.aliases) {
+                self.index.insert(id.clone(), i);
+            }
+        }
+    }
     pub fn resolve(&self, id: &Id) -> Option<&Id> {
         self.index.get(id).map(|i| &self.entries[*i].id)
     }
@@ -281,9 +306,12 @@ impl Catalog {
         self.index.get(id).map(|i| &self.entries[*i])
     }
     pub fn pool(&self, p: &Profile) -> Vec<Id> {
+        self.filtered(p, p.source)
+    }
+    pub fn filtered(&self, p: &Profile, source: Source) -> Vec<Id> {
         self.entries
             .iter()
-            .filter(|e| match p.source {
+            .filter(|e| match source {
                 Source::All => true,
                 Source::Favorites => p.favorites.contains(&e.id),
                 Source::Folder(id) => e.id.root == id || e.aliases.iter().any(|a| a.root == id),

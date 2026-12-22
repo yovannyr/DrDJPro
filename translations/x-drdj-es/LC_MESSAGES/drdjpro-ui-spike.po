@@ -7025,3 +7025,150 @@ msgstr "Reintentar"
 
 msgid "This build does not include projectM."
 msgstr "Esta versión no incluye projectM."
+
+msgid "Visualizer preset manager"
+msgstr "Gestor de presets del visualizador"
+
+msgid "Manage presets…"
+msgstr "Gestionar presets…"
+
+msgid "Add folder…"
+msgstr "Añadir carpeta…"
+
+msgid "Relink…"
+msgstr "Reasignar…"
+
+msgid "All presets"
+msgstr "Todos los presets"
+
+msgid "Preset source"
+msgstr "Origen de presets"
+
+msgid "Folder alias"
+msgstr "Nombre de carpeta"
+
+msgid "Search presets"
+msgstr "Buscar presets"
+
+msgid "Private preview"
+msgstr "Vista previa privada"
+
+msgid "Start preview"
+msgstr "Iniciar vista previa"
+
+msgid "Also in show source"
+msgstr "También en la selección del show"
+
+msgid "Take live"
+msgstr "Emitir selección"
+
+msgid "Open display"
+msgstr "Abrir pantalla"
+
+msgid "Live preset"
+msgstr "Preset en directo"
+
+msgid "Favorite selection"
+msgstr "Favorito seleccionado"
+
+msgid "Favorite live"
+msgstr "Favorito en directo"
+
+msgid "Start auto"
+msgstr "Iniciar automático"
+
+msgid "Stop auto"
+msgstr "Detener automático"
+
+msgid "On next beat"
+msgstr "Al próximo pulso"
+
+msgid "Beat source"
+msgstr "Origen del pulso"
+
+msgid "Soft fade"
+msgstr "Fundido"
+
+msgid "Fade duration"
+msgstr "Duración de fundido"
+
+msgid "MC4000 for visuals"
+msgstr "MC4000 para visuales"
+
+msgid "Send live"
+msgstr "Enviar directo"
+
+msgid "Display target"
+msgstr "Pantalla de destino"
+
+msgid "Refresh displays"
+msgstr "Buscar pantallas"
+
+msgid "Start LAN"
+msgstr "Iniciar LAN"
+
+msgid "Stop LAN"
+msgstr "Detener LAN"
+
+msgid "Trusted LAN only · HTTP is unencrypted"
+msgstr "Solo red de confianza · HTTP sin cifrar"
+
+msgid "Open this address on the TV and select its code"
+msgstr "Abrir en el TV y elegir su código"
+
+msgid "No beat · timed"
+msgstr "Sin pulso · por tiempo"
+
+msgid "Preview paused"
+msgstr "Vista previa pausada"
+
+msgid "Cut without preload"
+msgstr "Corte sin precarga"
+
+msgid "Waiting for beat"
+msgstr "Esperando pulso"
+
+msgid "No usable presets"
+msgstr "Sin presets utilizables"
+
+msgid "Scan errors"
+msgstr "Errores de exploración"
+
+msgid "MC4000 unavailable or busy"
+msgstr "MC4000 no disponible u ocupado"
+
+msgid "Unavailable action"
+msgstr "Acción no disponible"
+
+msgid "Cut"
+msgstr "Corte"
+
+msgid "Next preset"
+msgstr "Próximo preset"
+
+msgid "Interval"
+msgstr "Intervalo"
+
+msgid "Shuffle"
+msgstr "Aleatorio"
+
+msgid "Scan"
+msgstr "Exploración"
+
+msgid "Selection"
+msgstr "Selección"
+
+msgid "Folders"
+msgstr "Carpetas"
+
+msgid "Display"
+msgstr "Pantalla"
+
+msgid "Show controls"
+msgstr "Controles del show"
+
+msgid "Catalog filter"
+msgstr "Filtro de catálogo"
+
+msgid "Immediate"
+msgstr "Inmediato"

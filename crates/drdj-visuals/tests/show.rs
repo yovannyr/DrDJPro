@@ -36,6 +36,12 @@ fn nested_offline_and_profile() {
     assert_eq!(ids.len(), 1);
     assert_eq!(ids[0].root, a);
     p.toggle(ids[0].clone());
+    let mut preserved = scan(&p);
+    let mut remaining = p.clone();
+    remaining.remove(a, &preserved);
+    preserved.retain_roots(&remaining.roots);
+    assert_eq!(preserved.entries.len(), 1);
+    assert_eq!(preserved.entries[0].id.root, b);
     let mut multi = p.clone();
     let top = dir.join("sub/deeper");
     fs::create_dir(&top).unwrap();

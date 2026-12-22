@@ -7025,3 +7025,150 @@ msgstr "Retry"
 
 msgid "This build does not include projectM."
 msgstr "This build does not include projectM."
+
+msgid "Visualizer preset manager"
+msgstr "Visualizer preset manager"
+
+msgid "Manage presets…"
+msgstr "Manage presets…"
+
+msgid "Add folder…"
+msgstr "Add folder…"
+
+msgid "Relink…"
+msgstr "Relink…"
+
+msgid "All presets"
+msgstr "All presets"
+
+msgid "Preset source"
+msgstr "Preset source"
+
+msgid "Folder alias"
+msgstr "Folder alias"
+
+msgid "Search presets"
+msgstr "Search presets"
+
+msgid "Private preview"
+msgstr "Private preview"
+
+msgid "Start preview"
+msgstr "Start preview"
+
+msgid "Also in show source"
+msgstr "Also in show source"
+
+msgid "Take live"
+msgstr "Take live"
+
+msgid "Open display"
+msgstr "Open display"
+
+msgid "Live preset"
+msgstr "Live preset"
+
+msgid "Favorite selection"
+msgstr "Favorite selection"
+
+msgid "Favorite live"
+msgstr "Favorite live"
+
+msgid "Start auto"
+msgstr "Start auto"
+
+msgid "Stop auto"
+msgstr "Stop auto"
+
+msgid "On next beat"
+msgstr "On next beat"
+
+msgid "Beat source"
+msgstr "Beat source"
+
+msgid "Soft fade"
+msgstr "Soft fade"
+
+msgid "Fade duration"
+msgstr "Fade duration"
+
+msgid "MC4000 for visuals"
+msgstr "MC4000 for visuals"
+
+msgid "Send live"
+msgstr "Send live"
+
+msgid "Display target"
+msgstr "Display target"
+
+msgid "Refresh displays"
+msgstr "Refresh displays"
+
+msgid "Start LAN"
+msgstr "Start LAN"
+
+msgid "Stop LAN"
+msgstr "Stop LAN"
+
+msgid "Trusted LAN only · HTTP is unencrypted"
+msgstr "Trusted LAN only · HTTP is unencrypted"
+
+msgid "Open this address on the TV and select its code"
+msgstr "Open this address on the TV and select its code"
+
+msgid "No beat · timed"
+msgstr "No beat · timed"
+
+msgid "Preview paused"
+msgstr "Preview paused"
+
+msgid "Cut without preload"
+msgstr "Cut without preload"
+
+msgid "Waiting for beat"
+msgstr "Waiting for beat"
+
+msgid "No usable presets"
+msgstr "No usable presets"
+
+msgid "Scan errors"
+msgstr "Scan errors"
+
+msgid "MC4000 unavailable or busy"
+msgstr "MC4000 unavailable or busy"
+
+msgid "Unavailable action"
+msgstr "Unavailable action"
+
+msgid "Cut"
+msgstr "Cut"
+
+msgid "Next preset"
+msgstr "Next preset"
+
+msgid "Interval"
+msgstr "Interval"
+
+msgid "Shuffle"
+msgstr "Shuffle"
+
+msgid "Scan"
+msgstr "Scan"
+
+msgid "Selection"
+msgstr "Selection"
+
+msgid "Folders"
+msgstr "Folders"
+
+msgid "Display"
+msgstr "Display"
+
+msgid "Show controls"
+msgstr "Show controls"
+
+msgid "Catalog filter"
+msgstr "Catalog filter"
+
+msgid "Immediate"
+msgstr "Immediate"

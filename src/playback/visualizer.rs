@@ -231,5 +231,68 @@ impl VisualizerCapture {
     }
 }
 
+/// Observe stamped source positions only on the control thread. No reader,
+/// synchronization commands or allocation are added to the device callback.
+#[cfg(feature = "projectm")]
+impl DualDeckEngine {
+    pub(crate) fn visual_beats(
+        &self,
+        levels: [f32; 2],
+        leaders: [bool; 2],
+    ) -> [Option<drdj_visuals::Beat>; 2] {
+        use super::DeckId;
+        use rodio::Source;
+        if self.output_failed() {
+            return [None, None];
+        }
+        let now = Instant::now();
+        let gains = self.routed_gains();
+        [DeckId::A, DeckId::B].map(|id| {
+            let i = id.index();
+            if !self.channel_routed(id) || !self.beat_transport_playing(id) || self.censoring(id) {
+                return None;
+            }
+            let deck = self.decks[i].try_borrow().ok()?;
+            let grid = deck.grid.as_ref()?;
+            let render = deck.render.as_ref()?;
+            if render.scratching() {
+                return None;
+            }
+            let before = self.render_clock.completed.load(Ordering::Acquire);
+            let stamp = render.rendered_stamp()?;
+            let after = self.render_clock.completed.load(Ordering::Acquire);
+            if !crate::render_bus::RenderClock::frame_is_fresh(
+                stamp.output_frame,
+                before,
+                after,
+                self.output_rate,
+            ) {
+                return None;
+            }
+            let pos = render.stamped_position(stamp);
+            let speed = deck.actual_speed();
+            let period =
+                Duration::try_from_secs_f64(60. / (grid.bpm_at_position(pos) * speed)).ok()?;
+            let rate = deck.track.as_ref()?.samples.sample_rate();
+            let beat = grid.nearest_beat_frame(pos, rate).ok()? as f64 / f64::from(rate);
+            let delta = (beat - pos.as_secs_f64()) / speed;
+            if !delta.is_finite() || delta.abs() > 2. {
+                return None;
+            }
+            let offset = Duration::from_secs_f64(delta.abs());
+            let at = if delta >= 0. {
+                now.checked_add(offset)?
+            } else {
+                now.checked_sub(offset)?
+            };
+            Some(drdj_visuals::Beat {
+                at,
+                period,
+                level: levels[i] * gains[i] * self.master_volume(),
+                leader: leaders[i],
+            })
+        })
+    }
+}
 #[cfg(test)]
 mod tests;

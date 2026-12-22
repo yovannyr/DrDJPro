@@ -71,6 +71,8 @@ export { CrashReportsDialog,CrashReportRow } from "crash-reports.slint";
 import { SettingsFrame, SettingsTab, QuantizeGridRow } from "settings.slint";
 import { RemoteControls, RemoteToolbar } from "remote-controls.slint";
 export { RemoteControls }
+import { VisualManager, ManagerPanel } from "visualizer-manager.slint";
+export { VisualManager }
 import { AppMenuBar, MenuAction, ShortcutLabels } from "app-menu.slint";
 export { MenuAction } from "app-menu.slint";
 import { AiSettings, AiPage, AiOperation } from "ai-settings.slint";
@@ -268,6 +270,7 @@ export component AppWindow inherits Window {
             keyboard-scope.focus();
             RemoteControls.expanded = !RemoteControls.expanded;
         }
+        else if action == MenuAction.visualizer { RemoteControls.choose-folder(); }
         else if action == MenuAction.remote { root.show-remote-display(); }
         else if action == MenuAction.web { root.show-browser(false); }
         else if action == MenuAction.language { root.open-settings(SettingsTab.decks); settings-frame.focus-language(); }
@@ -2864,5 +2867,10 @@ Rectangle {
             if root.menu-info == MenuAction.about : Rectangle { vertical-stretch: 1; }
         }
     }
+    }
+    if VisualManager.opened : ManagerPanel {
+        x: 12px; y: 54px; width: root.width - 24px; height: root.height - 66px;
+        open-display=>{root.show-remote-display();}
+        dismiss=>{VisualManager.act("close");keyboard-scope.focus();}
     }
 }

@@ -1,0 +1,219 @@
+import { DjButton as Button } from "dj-button.slint";
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { RemoteControls as R } from "remote-controls.slint";
+
+export global VisualManager {
+    in-out property <bool> opened;
+    in-out property <bool> scanning;
+    in-out property <bool> running;
+    in-out property <bool> shuffle;
+    in-out property <bool> soft;
+    in-out property <bool> quantize;
+    in-out property <bool> previewing;
+    in-out property <bool> overlap;
+    in-out property <bool> favorite;
+    in-out property <bool> live-star;
+    in-out property <bool> controller;
+    in-out property <bool> editing;
+    in-out property <bool> online;
+    in-out property <bool> busy;
+    in-out property <bool> paused;
+    in-out property <bool> single;
+    in-out property <int> source;
+    in-out property <int> folder;
+    in-out property <int> row;
+    in-out property <int> filter-index;
+    in-out property <bool> immediate;
+    in-out property <bool> retry;
+    in-out property <int> seconds;
+    in-out property <int> fade;
+    in-out property <int> beat;
+    in-out property <int> progress;
+    in-out property <int> target;
+    in-out property <int> remaining;
+    in-out property <string> alias;
+    in-out property <string> query;
+    in-out property <string> name;
+    in-out property <string> live-name;
+    in-out property <string> status;
+    in-out property <string> phase;
+    in-out property <string> next;
+    in-out property <string> url;
+    in-out property <string> error;
+    in-out property <[string]> folders;
+    in-out property <[string]> sources;
+    in-out property <[string]> rows;
+    in-out property <[string]> errors;
+    in-out property <[string]> targets;
+    in-out property <image> preview;
+    in-out property <image> live;
+    out property <bool> active: R.opened && R.mode == 3 && R.supported;
+    out property <string> all: @tr("All presets");
+    out property <string> stars: @tr("Favorites");
+    out property <string> offline: @tr("Offline");
+    out property <string> timed: @tr("No beat · timed");
+    out property <string> waiting: @tr("Waiting for beat");
+    out property <string> empty: @tr("No usable presets");
+    out property <string> blocked: @tr("MC4000 unavailable or busy");
+    out property <string> disabled: @tr("Unavailable action");
+    out property <string> fading: @tr("Fade");
+    out property <string> cut: @tr("Cut");
+    callback toggle-controller();
+    callback act(string);
+    callback browse(int);
+    callback select-row(int);
+}
+
+component Caption inherits Text {
+    color: #d3e2f5;
+    font-size: 13px;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component Action inherits Button {
+    in property <string> command;
+    font-size: 13px;
+    clicked => { VisualManager.act(root.command); }
+}
+
+export component ManagerPanel inherits Rectangle {
+    callback open-display();
+    callback dismiss();
+    background: #10151e;
+    border-color: #3b536d;
+    border-width: 1px;
+    border-radius: 9px;
+    property <int> tab: 0;
+    TouchArea {}
+    VerticalLayout {
+        padding: 14px; spacing: 7px;
+        HorizontalLayout {
+            spacing: 8px; height: 32px;
+            Caption { text: @tr("Visualizer preset manager"); font-size: 18px; font-weight: 700; horizontal-stretch: 1; }
+            Button { clicked=>{VisualManager.toggle-controller();} text:@tr("MC4000 for visuals"); primary:VisualManager.controller; enabled:R.supported; }
+            if !R.opened : Button { text:@tr("Open display"); clicked=>{root.open-display();} }
+            if R.opened && !VisualManager.active : Button { text:@tr("Visualizer (projectM)"); enabled:R.supported; clicked=>{R.select-mode(3);} }
+            Button { text:@tr("Close"); clicked=>{root.dismiss();} }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 32px;
+            Caption {text:@tr("Show controls");}
+            ComboBox { model:VisualManager.sources; current-index <=> VisualManager.source; accessible-label:@tr("Preset source"); selected(_)=>{VisualManager.act("source");} }
+            ComboBox { model:VisualManager.sources; current-index <=> VisualManager.filter-index; accessible-label:@tr("Catalog filter"); selected(_)=>{VisualManager.act("search");} }
+            LineEdit { text <=> VisualManager.query; placeholder-text:@tr("Search presets"); accessible-label:@tr("Search presets"); edited(_)=>{VisualManager.act("search");} changed has-focus=>{VisualManager.editing=self.has-focus;} }
+            Caption { text:VisualManager.rows.length + " / " + VisualManager.progress; }
+            Action { command:"add"; text:@tr("Add folder…"); }
+            Action { command:"scan"; text:VisualManager.scanning ? @tr("Cancel") + " · " + @tr("Scan") : @tr("Rescan"); }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 5; spacing: 6px;
+                Rectangle {
+                    background:#080d14; clip:true; vertical-stretch:1;
+                    list := ListView {
+                        for value[i] in VisualManager.rows : Button {
+                            height:29px; width:list.visible-width;
+                            text:value; primary:i==VisualManager.row; flat:i!=VisualManager.row; font-size:13px;
+                            clicked=>{VisualManager.select-row(i);}
+                        }
+                    }
+
+                    property <int> selected: VisualManager.row;
+                    changed selected=>{
+                        if root.height > 0px {
+                            list.content-y = min(0px,max(list.visible-height - list.content-height,list.visible-height / 2 - self.selected * 29px));
+                        }
+                    }
+                }
+                Caption { text:@tr("Selection") + "  " + VisualManager.name; height:22px; }
+                HorizontalLayout {
+                    spacing:6px; height:32px;
+                    Action { command:"favorite";text:(VisualManager.favorite ? "★ " : "☆ ") + @tr("Favorite selection");enabled:VisualManager.row>=0; }
+                    Action { command:"preview";text:VisualManager.previewing ? @tr("Stop preview") : @tr("Start preview");primary:VisualManager.previewing;enabled:R.supported && (VisualManager.previewing || VisualManager.online) && !(VisualManager.single && VisualManager.active); }
+                    Action { command:"take";text:@tr("Take live");primary:true;enabled:VisualManager.active && VisualManager.online; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 6; spacing: 6px;
+                HorizontalLayout {
+                    spacing:8px;
+                    for label[i] in [@tr("Private preview"),@tr("Live preset")] : VerticalLayout {
+                        spacing:4px;
+                        Caption {text:label;color:i==0 ? #78ceff : #6de6ac;font-weight:700;height:20px;}
+                        Rectangle {background:black;vertical-stretch:1;Image {source:i==0 ? VisualManager.preview : VisualManager.live;image-fit:contain;}}
+                        Caption {height:20px;text:i==1 ? VisualManager.live-name : VisualManager.paused ? @tr("Preview paused") : VisualManager.previewing ? VisualManager.name : "—";}
+                    }
+                }
+                Caption {height:20px;text:!R.supported ? R.detail : VisualManager.single ? @tr("Cut without preload") : VisualManager.overlap ? @tr("Also in show source") : VisualManager.status;color:#ffcb83;}
+                HorizontalLayout {
+                    spacing:5px;height:30px;
+                    Button {text:@tr("Previous");enabled:VisualManager.active;clicked=>{R.preset-step(-1);}}
+                    Button {text:@tr("Next");enabled:VisualManager.active;clicked=>{R.preset-step(1);}}
+                    Button {text:"Orbit";enabled:VisualManager.active;clicked=>{R.use-default();}}
+                    Action {command:"star";text:(VisualManager.live-star?"★ ":"☆ ") + @tr("Favorite live");enabled:VisualManager.active && VisualManager.live-name!="";}
+                    if VisualManager.quantize : Button { text:@tr("Immediate");primary:VisualManager.immediate;clicked=>{VisualManager.act("now");} }
+                    if R.failed || VisualManager.retry : Button {text:@tr("Retry"); clicked=>{R.preset-step(0);}}
+                }
+                HorizontalLayout {
+                    spacing:6px; height:30px;
+                    for label[i] in [@tr("Show controls"),@tr("Folders"),@tr("Display")] : Button {text:label;primary:root.tab==i;clicked=>{root.tab=i;}}
+                }
+                Rectangle {
+                    height:142px; background:#19222f;border-radius:6px;
+                    if root.tab==0 : VerticalLayout {
+                        spacing:5px;padding:7px;
+                        HorizontalLayout {
+                            spacing:5px;
+                            Action {command:"auto";text:VisualManager.running ? @tr("Stop auto") : @tr("Start auto");primary:VisualManager.running;enabled:VisualManager.active;}
+                            ComboBox {model:["15 s","30 s","60 s"];accessible-label:@tr("Interval");current-index <=> VisualManager.seconds;selected(_)=>{VisualManager.act("interval");}}
+                            Action {command:"shuffle";text:@tr("Shuffle");primary:VisualManager.shuffle;enabled:R.supported;}
+                        }
+                        HorizontalLayout {
+                            spacing:5px;
+                            Action {command:"quantize";text:@tr("On next beat");primary:VisualManager.quantize;enabled:R.supported;}
+                            ComboBox {model:[@tr("Automatic"),"A","B"];accessible-label:@tr("Beat source");current-index <=> VisualManager.beat;selected(_)=>{VisualManager.act("beat");}}
+                            Action {command:"soft";text:@tr("Soft fade");primary:VisualManager.soft;enabled:R.supported && !VisualManager.single;}
+                            ComboBox {model:["0.5 s","1 s","2 s"];accessible-label:@tr("Fade duration");enabled:VisualManager.soft && !VisualManager.single;current-index <=> VisualManager.fade;selected(_)=>{VisualManager.act("fade");}}
+                        }
+                        Caption {text:(VisualManager.running ? VisualManager.remaining + " s   " : "") + VisualManager.phase;}
+                        Caption {text:@tr("Next preset") + "  " + VisualManager.next;}
+                    }
+                    if root.tab==1 : VerticalLayout {
+                        spacing:6px;padding:7px;
+                        HorizontalLayout {
+                            spacing:6px;
+                            ComboBox {model:VisualManager.folders;current-index <=> VisualManager.folder;accessible-label:@tr("Folders");selected(_)=>{VisualManager.act("folder");}}
+                            Action {command:"relink";text:@tr("Relink…");enabled:VisualManager.folder>=0;}
+                            Action {command:"remove";text:@tr("Remove");enabled:VisualManager.folder>=0;}
+                        }
+                        HorizontalLayout {
+                            spacing:6px;
+                            LineEdit {text <=> VisualManager.alias;accessible-label:@tr("Folder alias");changed has-focus=>{VisualManager.editing=self.has-focus;}}
+                            Action {command:"rename";text:@tr("Rename");enabled:VisualManager.folder>=0;}
+                        }
+                        ComboBox {model:VisualManager.errors;accessible-label:@tr("Scan errors");}
+                    }
+                    if root.tab==2 : VerticalLayout {
+                        spacing:5px;padding:7px;
+                        HorizontalLayout {
+                            spacing:4px;
+                            ComboBox {model:VisualManager.targets;current-index <=> VisualManager.target;accessible-label:@tr("Display target");selected(_)=>{VisualManager.act("target");}}
+                            Action {command:"refresh";text:@tr("Refresh displays");}
+                            Action {command:"send";text:@tr("Send live");enabled:VisualManager.active && VisualManager.target>=0;primary:true;}
+                            Action {command:"disconnect";text:@tr("Disconnect");}
+                        }
+                        HorizontalLayout {
+                            spacing:5px;
+                            Action {command:"lan";text:VisualManager.url=="" ? @tr("Start LAN") : @tr("Stop LAN");enabled:VisualManager.active;primary:VisualManager.url!="";}
+                            Caption {text:VisualManager.url;horizontal-stretch:1;font-size:16px;}
+                        }
+                        Caption {text:VisualManager.url=="" ? @tr("Trusted LAN only · HTTP is unencrypted") : @tr("Open this address on the TV and select its code");}
+                    }
+                }
+            }
+        }
+        Caption {height:22px;text:VisualManager.error!="" ? VisualManager.error : VisualManager.status;color:VisualManager.error!="" ? #ffbb85 : #9bb9d8;}
+    }
+}

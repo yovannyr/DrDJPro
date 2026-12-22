@@ -4,7 +4,7 @@ export enum MenuAction {
     import-files, import-folder, itunes, quit,
     new-crate, smart-crate, analyze, relocate, load-a, load-b, prep,
     plan, import-sets, arrange, timeline, package,
-    classic, modern, performance, fluid, two-decks, four-slots, remote, remote-controls, web,
+    classic, modern, performance, fluid, two-decks, four-slots, remote, remote-controls, visualizer, web,
     settings, audio, headphones, controller, analysis-settings, language,
     handbook, shortcuts, reports, about
 }
@@ -102,6 +102,7 @@ export component AppMenuBar inherits HorizontalLayout {
         { group: @tr("Ansicht"), title: @tr("4 Slots"), binding: @keys(Alt + "4"), action: MenuAction.four-slots },
         { group: @tr("Ansicht"), title: @tr("Externes Display öffnen"), binding: @keys(Alt + Shift + D), action: MenuAction.remote },
         { group: @tr("Ansicht"), title: @tr("Externe Anzeige"), binding: @keys(Control + Shift + D), action: MenuAction.remote-controls },
+        { group: @tr("Ansicht"), title: @tr("Visualizer preset manager"), binding: @keys(Alt + Shift + V), action: MenuAction.visualizer },
         { group: @tr("Ansicht"), title: @tr("Webbrowser öffnen"), binding: @keys(Alt + Shift + W), action: MenuAction.web },
         { group: @tr("Einstellungen"), title: @tr("Alle Einstellungen…"), binding: @keys(Control + ","), action: MenuAction.settings },
         { group: @tr("Einstellungen"), title: @tr("Audioausgang…"), binding: @keys(Alt + Shift + O), action: MenuAction.audio },
@@ -155,7 +156,7 @@ export component AppMenuBar inherits HorizontalLayout {
     MenuHeading {
         title: @tr("Ansicht");
         start: 16;
-        count: 9;
+        count: 10;
         commands: root.entries;
         available(action) => { return root.available(action); }
         marked(action) => { return root.marked(action); }
@@ -165,7 +166,7 @@ export component AppMenuBar inherits HorizontalLayout {
     }
     settings-heading := MenuHeading {
         title: @tr("Einstellungen");
-        start: 25;
+        start: 26;
         count: 6;
         commands: root.entries;
         available(action) => { return root.available(action); }
@@ -176,7 +177,7 @@ export component AppMenuBar inherits HorizontalLayout {
     }
     MenuHeading {
         title: @tr("Hilfe");
-        start: 31;
+        start: 32;
         count: 4;
         commands: root.entries;
         available(action) => { return root.available(action); }

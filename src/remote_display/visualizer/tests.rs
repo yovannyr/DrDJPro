@@ -1,65 +1,29 @@
 use super::*;
 use std::time::Duration;
 
+use std::fs;
 #[test]
-fn stable_order_wraparound_resume_and_invalid_entries() {
+fn exact_file_parent_and_rejection_without_fallback() {
     let dir = tempfile::tempdir().unwrap();
-    let mut s = Selection {
-        folder: Some(dir.path().into()),
-        ..Default::default()
+    let path = dir.path().join("A.MILK");
+    let s = Selection {
+        current: Some(path.clone()),
     };
     let flag = AtomicBool::new(false);
-    assert!(s.load(&flag, |_, _| Ok(Ok(()))).is_err());
-    for name in ["Z.milk", "A.MILK", "B.milk", "wrong.txt"] {
-        fs::write(dir.path().join(name), format!("[preset00]\nname={name}")).unwrap();
-    }
-    fs::write(dir.path().join("C.milk"), "bad").unwrap();
-    let select = |s: &Selection| {
-        s.load(&flag, |text, _| {
-            if text.contains("B.milk") {
-                Ok(Err("broken shader".into()))
-            } else {
-                Ok(Ok(()))
-            }
+    fs::write(dir.path().join("other.milk"), ORBIT).unwrap();
+    assert!(s.load(&flag, |_, _| panic!()).is_err());
+    fs::write(&path, "bad").unwrap();
+    assert!(s.load(&flag, |_, _| panic!()).is_err());
+    fs::write(&path, ORBIT).unwrap();
+    assert_eq!(
+        s.load(&flag, |_, parent| {
+            assert_eq!(parent, dir.path());
+            Ok(Err("shader".into()))
         })
-        .unwrap()
-    };
-    let a = dir.path().join("A.MILK");
-    let z = dir.path().join("Z.milk");
-    assert_eq!(select(&s), a);
-    s.current = Some(a.clone());
-    s.direction = Direction::Previous;
-    assert_eq!(select(&s), z);
-    s.direction = Direction::Next;
-    assert_eq!(select(&s), z);
-    s.current = Some(z.clone());
-    assert_eq!(select(&s), a);
-    s.direction = Direction::Resume;
-    assert_eq!(select(&s), z);
-    let mut attempts = vec![];
-    assert!(s
-        .load(&flag, |text, _| {
-            attempts.push(text.to_string());
-            Ok(Err("failed".into()))
-        })
-        .is_err());
-    assert_eq!(attempts.len(), 3);
-    let mut count = 0;
-    let err = s.load(&flag, |_, _| {
-        count += 1;
-        if count == 1 {
-            Err("lost".into())
-        } else {
-            Ok(Ok(()))
-        }
-    });
-    assert_eq!(err.unwrap_err(), "lost");
-    assert_eq!(count, 1);
-    attempts.sort();
-    attempts.dedup();
-    assert_eq!(attempts.len(), 3);
-    fs::remove_file(z).unwrap();
-    assert_eq!(select(&s), a);
+        .unwrap_err(),
+        "shader"
+    );
+    assert_eq!(s.load(&flag, |_, _| Ok(Ok(()))).unwrap(), path);
 }
 
 struct Fake;
@@ -167,8 +131,7 @@ fn cancelling_a_blocked_load_discards_remaining_candidates_and_draw() {
         id(1),
         (1, 1),
         Selection {
-            folder: Some(dir.path().into()),
-            ..Default::default()
+            current: Some(dir.path().join("a.milk")),
         },
         vec![],
     )

@@ -1,7 +1,11 @@
 //! Generic remote-window composition; all engine actions stay on the UI thread.
+mod manager;
 mod output;
+#[cfg(feature = "projectm")]
+mod stage;
 #[cfg(windows)]
 mod swap;
+mod targets;
 #[cfg(any(test, feature = "projectm"))]
 mod visualizer;
 use crate::{
@@ -432,7 +436,7 @@ impl Session {
     }
 
     fn close(self, ui: &AppWindow) {
-        self.output.borrow_mut().stop();
+        self.output.borrow_mut().stop(ui, &self);
         ui.global::<RemoteControls>().set_opened(false);
         #[cfg(all(windows, feature = "projectm"))]
         ui.window().request_redraw();
@@ -459,6 +463,17 @@ pub fn wire_with_audio(
     wire_inner(ui, output::Output::new(Box::new(capture))).0
 }
 
+/// Read beat snapshots on the UI thread, independently of the audio callback.
+#[cfg(feature = "projectm")]
+pub fn wire_with_beats(
+    ui: &AppWindow,
+    capture: impl FnMut(bool, &mut Vec<f32>) + 'static,
+    beats: impl FnMut() -> [Option<drdj_visuals::Beat>; 2] + 'static,
+) -> Timer {
+    let mut o = output::Output::new(Box::new(capture));
+    o.beats = Box::new(beats);
+    wire_inner(ui, o).0
+}
 fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
     #[cfg(all(windows, feature = "projectm"))]
     // The library performance recorder owns Slint's single main-window
@@ -469,7 +484,8 @@ fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
     }
     let output = Rc::new(RefCell::new(output));
     let state = Rc::new(RefCell::new(None::<Session>));
-    output::wire(ui, &state);
+    output::wire(ui, &state, &output);
+    let polling = output.clone();
     let closing = Rc::clone(&state);
     let weak_close = ui.as_weak();
     ui.window().on_close_requested(move || {
@@ -632,15 +648,18 @@ fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
             session.close(&ui);
             return;
         }
+        let result = polling.borrow_mut().tick(&ui, current.as_ref());
+        #[cfg(feature = "projectm")]
+        if let (Err(e), Some(s)) = (result, current.as_ref()) {
+            s.fail_visual(&ui, e)
+        }
+        #[cfg(not(feature = "projectm"))]
+        let _ = result;
         let Some(session) = current.as_mut() else {
             return;
         };
         session.pads.borrow_mut().poll(&ui, &session.view);
-        #[cfg(feature = "projectm")]
-        session.output.borrow_mut().poll_probe(&ui);
         if session.mode == DisplayMode::Visualizer {
-            #[cfg(feature = "projectm")]
-            session.tick_visual(&ui);
             return;
         }
         let now = Instant::now();

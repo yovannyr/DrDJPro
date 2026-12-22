@@ -1,6 +1,6 @@
 # Spec 43 – Visualizer-Preset-Manager
 
-**Status** Entwurf · Umsetzung und native Abnahme offen · Erweiterung von [Spec 42](../42-external-display-projectm/spec.md)
+**Status** Implementiert · Native Abnahme offen · Erweiterung von [Spec 42](../42-external-display-projectm/spec.md)
 
 Als DJ möchte ich meine MilkDrop-Sammlung vorbereiten, ein Preset unbemerkt
 ausprobieren und es zum passenden Beat auf den Beamer bringen. Während des
@@ -8,7 +8,7 @@ Sets soll eine automatische Auswahl aus meinen Favoriten weiterlaufen können.
 
 ## Vom ersten Ordner zur laufenden Show
 
-1. Im Hauptfenster **Ansicht → Visualizer-Preset-Manager** öffnen. Alternativ
+1. Im Hauptfenster **Ansicht → Visualizer-Preset-Manager** (Alt+Umschalt+V) öffnen. Alternativ
    führt die Leiste **Externe Anzeige** über **Presets verwalten…** dorthin.
    Der Manager lässt sich auch bei geschlossenem externem Fenster benutzen.
 2. **Ordner hinzufügen…** wählen, etwa den entpackten Ordner „Cream of the
@@ -218,7 +218,8 @@ auch ohne Controller erreichbar.
 
 Unter **Anzeige** die vom Betriebssystem bereitgestellten Monitore, Fernseher
 und Projektoren mit Auflösung und Position auflisten. Erst **Live senden**
-verschiebt die Animation ins Vollbild. Bei Verlust des Ziels die Ausgabe
+öffnet ein eigenes Vollbildfenster für die Animation. Das lokale Fenster
+bleibt zur Kontrolle geöffnet. Escape im Projektionsfenster beendet die Projektion. Bei Verlust des Ziels die Ausgabe
 beenden. Deckdaten dürfen beim Moduswechsel nicht auf dem Ziel erscheinen.
 Gekoppelte drahtlose Bildschirme werden wie lokale Monitore behandelt.
 
