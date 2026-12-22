@@ -19,12 +19,16 @@ mod master_output;
 mod master_stages;
 pub(crate) mod mixer_routing;
 pub(crate) mod tempo_preview;
+#[cfg(any(feature = "projectm", test))]
+mod visualizer;
 use crate::beatgrid::BeatGrid;
 use crate::deck_render::{DeckRenderer, RenderControl, RenderFormat, SeekFrame};
 use crate::looping::{frame_at, frame_time, FrameLoop, PcmSource};
 use crate::playback_speed::PlaybackSpeed;
 pub(crate) use preview_clip::{PreviewClip, SampleVersion, PREVIEW_DURATION};
 pub(crate) use sample_preview::SamplePreviewCache;
+#[cfg(any(feature = "projectm", test))]
+pub(crate) use visualizer::VisualizerCapture;
 /// Maximum resident decoded PCM capacity in the local sample browser cache.
 pub(crate) const MAX_SAMPLE_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
 use rodio::{mixer::Mixer, Decoder, OutputStream, OutputStreamBuilder, Source};
@@ -543,6 +547,8 @@ pub struct DualDeckEngine {
     master_level: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) mastering: Arc<master_dynamics::Controls>,
     pub(crate) master_meter: Arc<master_meter::Feed>,
+    #[cfg(any(feature = "projectm", test))]
+    visualizer: Arc<visualizer::Feed>,
     pub(crate) mastering_presets: Cell<[Option<[f32; 32]>; 4]>,
     pub(crate) mastering_info: Cell<[mixer_routing::PresetInfo; 4]>,
     pub(crate) mastering_venue: Cell<u8>,
@@ -778,6 +784,8 @@ impl DualDeckEngine {
         let (master, master_level) = master_output::MasterOutput::new(all_decks);
         let mastering = Arc::clone(&master.dynamics.control);
         let master_meter = Arc::clone(&master.meter.feed);
+        #[cfg(any(feature = "projectm", test))]
+        let visualizer = Arc::clone(&master.visualizer.feed);
         let master = crate::recording::Tap::new(master, recording_feed.clone(), 3);
         let broadcast_feed = crate::recording::Feed::new();
         let master = crate::recording::Tap::new(master, broadcast_feed.clone(), 3);
@@ -807,6 +815,8 @@ impl DualDeckEngine {
             master_level,
             mastering,
             master_meter,
+            #[cfg(any(feature = "projectm", test))]
+            visualizer,
             mastering_presets: Cell::new([None; 4]),
             mastering_info: Cell::default(),
             mastering_venue: Cell::new(0),

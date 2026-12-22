@@ -11,6 +11,8 @@ use std::{
 pub(super) struct MasterOutput<S> {
     pub(super) meter: super::master_meter::Tap,
     pub(super) dynamics: super::master_dynamics::Dynamics,
+    #[cfg(any(feature = "projectm", test))]
+    pub(super) visualizer: super::visualizer::Producer,
     source: S,
     control: Arc<AtomicU32>,
     channels: u16,
@@ -31,6 +33,8 @@ impl<S: Source> MasterOutput<S> {
             Self {
                 meter: super::master_meter::Tap::new(rate, source.channels()),
                 dynamics: super::master_dynamics::Dynamics::new(rate),
+                #[cfg(any(feature = "projectm", test))]
+                visualizer: super::visualizer::Producer::new(rate),
                 channels: source.channels(),
                 source,
                 control: Arc::clone(&control),
@@ -87,6 +91,9 @@ impl<S: Source> Iterator for MasterOutput<S> {
                 self.right = right;
                 self.dynamics.observe_output(left, self.right, attenuation);
                 self.meter.frame(left, right);
+                // Only the final logical master. Physical headphone lanes bypass this arm.
+                #[cfg(any(feature = "projectm", test))]
+                self.visualizer.frame([left, right]);
                 left
             }
             1 => self.right,
