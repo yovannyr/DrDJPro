@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/drdj-keylock", "crates/drdj-spectrum", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-projectm", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
+members = [".", "crates/drdj-keylock", "crates/drdj-spectrum", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-projectm", "crates/drdj-visuals", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
 resolver = "2"
 
 [patch.crates-io]
@@ -33,6 +33,7 @@ zeroize = "=1.9.1"
 bytemuck = { version = "=1.25.2", optional = true }
 drdj-itunes = { path = "crates/drdj-itunes" }
 url = "=2.5.8"
+drdj-visuals = { path = "crates/drdj-visuals" }
 drdj-remote = { path = "crates/drdj-remote" }
 drdj-projectm = { path = "crates/drdj-projectm", optional = true }
 drdj-keylock = { path = "crates/drdj-keylock" }

@@ -1747,6 +1747,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "drdj-visuals"
+version = "0.1.0"
+dependencies = [
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "drdjpro-ui-spike"
 version = "0.4.1"
 dependencies = [
@@ -1769,6 +1779,7 @@ dependencies = [
  "drdj-remote",
  "drdj-spectrum",
  "drdj-usb",
+ "drdj-visuals",
  "ebur128",
  "flate2",
  "getrandom 0.3.4",
