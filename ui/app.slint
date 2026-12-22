@@ -69,6 +69,8 @@ export { SceneDialog, SceneEventRow } from "midi-scene.slint";
 export { CrateOrderDialog, OrderAnchorRow } from "crate-order.slint";
 export { CrashReportsDialog,CrashReportRow } from "crash-reports.slint";
 import { SettingsFrame, SettingsTab, QuantizeGridRow } from "settings.slint";
+import { RemoteControls, RemoteToolbar } from "remote-controls.slint";
+export { RemoteControls }
 import { AppMenuBar, MenuAction, ShortcutLabels } from "app-menu.slint";
 export { MenuAction } from "app-menu.slint";
 import { AiSettings, AiPage, AiOperation } from "ai-settings.slint";
@@ -222,6 +224,7 @@ export component AppWindow inherits Window {
         if action == MenuAction.load-b { return root.can-load-selected-b; }
         if action == MenuAction.prep { return root.library-ready && root.selected-track > 0; }
         if action == MenuAction.arrange { return root.library-ready && root.selected-crate > 0 && !root.selected-crate-smart; }
+        if action == MenuAction.remote-controls { return RemoteControls.opened; }
         if action == MenuAction.web { return Platform.os == OperatingSystemType.windows; }
         return true;
     }
@@ -260,6 +263,10 @@ export component AppWindow inherits Window {
                 root.four-decks = four;
                 root.layout-changed();
             }
+        }
+        else if action == MenuAction.remote-controls {
+            keyboard-scope.focus();
+            RemoteControls.expanded = !RemoteControls.expanded;
         }
         else if action == MenuAction.remote { root.show-remote-display(); }
         else if action == MenuAction.web { root.show-browser(false); }
@@ -1515,7 +1522,8 @@ export component AppWindow inherits Window {
             menu-bar := AppMenuBar {
                 available(action) => { return root.menu-available(action); }
                 marked(action) => {
-                    return (action == MenuAction.classic && root.view-mode == LayoutMode.Classic)
+                    return (action == MenuAction.remote-controls && RemoteControls.opened && RemoteControls.expanded)
+                        || (action == MenuAction.classic && root.view-mode == LayoutMode.Classic)
                         || (action == MenuAction.modern && root.view-mode == LayoutMode.Modern)
                         || (action == MenuAction.performance && root.view-mode == LayoutMode.Performance)
                         || (action == MenuAction.fluid && root.view-mode == LayoutMode.Fluid)
@@ -1557,6 +1565,9 @@ export component AppWindow inherits Window {
             Button { text: !BroadcastDialog.active ? "LIVE" : BroadcastDialog.rehearsal ? "LOCAL" : BroadcastDialog.paused ? "Ⅱ LIVE" : BroadcastDialog.sending ? "● LIVE" : "… LIVE";
                 accessible-label: @tr("Live stream"); primary: BroadcastDialog.active; enabled: root.audio-enabled || BroadcastDialog.active;
                 clicked => { BroadcastDialog.open-editor(); } }
+        }
+        if RemoteControls.opened && RemoteControls.expanded : RemoteToolbar {
+            restore-focus => { keyboard-scope.focus(); }
         }
         if root.dvs-a-armed || root.dvs-b-armed : HorizontalLayout {
             height: 26px; spacing: 6px;

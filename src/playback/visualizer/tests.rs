@@ -24,7 +24,7 @@ fn overflow_drops_whole_new_frames_and_backlog_age_includes_drops() {
     reader.drain(now, &mut pcm);
     let start = CAPACITY + 17 - 4410;
     assert_eq!(pcm.len(), 2 * (CAPACITY - start));
-    for (i, pair) in pcm.chunks_exact(2).enumerate() {
+    for (i, &pair) in pcm.as_chunks::<2>().0.iter().enumerate() {
         let value = (start + i) as f32;
         assert_eq!(pair, [value, -value]);
     }
@@ -75,7 +75,7 @@ fn consumer_preserves_rate_and_fractional_phase_across_irregular_batches() {
     }
     reader.drain(now, &mut pcm);
     assert_eq!(pcm.len(), 2 * 4410);
-    for (index, pair) in pcm.chunks_exact(2).enumerate() {
+    for (index, &pair) in pcm.as_chunks::<2>().0.iter().enumerate() {
         assert!((pair[0] - (index + 1) as f32 / 4410.).abs() < 1e-6);
         assert_eq!(pair[0], -pair[1]);
     }
@@ -120,7 +120,7 @@ fn concurrent_wraps_publish_only_complete_ordered_stereo_pairs() {
         reader.drain(now, &mut pcm);
     }
     assert_eq!(pcm.len(), 2 * 4 * 4096);
-    for (i, pair) in pcm.chunks_exact(2).enumerate() {
+    for (i, &pair) in pcm.as_chunks::<2>().0.iter().enumerate() {
         assert_eq!(pair, [i as f32, -(i as f32)]);
     }
 }
@@ -199,12 +199,12 @@ mod engine {
                     .iter()
                     .zip(&baseline)
                     .all(|(a, b)| a.to_bits() == b.to_bits()));
-                for frame in actual.chunks_exact(4) {
+                for frame in actual.as_chunks::<4>().0 {
                     assert_eq!(&frame[..2], &expected);
                     assert_eq!(&frame[2..], &[-0.5, 0.375]);
                 }
                 assert_eq!(pcm.len(), 2 * 441);
-                assert!(pcm.chunks_exact(2).all(|pair| pair == expected));
+                assert!(pcm.as_chunks::<2>().0.iter().all(|&pair| pair == expected));
                 capture.update_at(Some(&owner), true, &mut pcm, now);
                 assert!(pcm.is_empty());
             }
@@ -228,7 +228,7 @@ mod engine {
             let limited = -10_f32.powf(-12. / 20.);
             assert_eq!(physical[..2], [0., 0.]);
             assert!((physical[2] - limited).abs() < 1e-5);
-            for frame in pcm.chunks_exact(2) {
+            for frame in pcm.as_chunks::<2>().0 {
                 assert!((frame[0] - physical[2]).abs() < 1e-5);
                 assert!((frame[1] - physical[3]).abs() < 1e-5);
             }

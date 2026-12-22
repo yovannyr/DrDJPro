@@ -7001,3 +7001,27 @@ msgstr "Sin pistas coincidentes"
 
 msgid "{} tracks"
 msgstr "{} pistas"
+
+msgid "Externe Anzeige"
+msgstr "Pantalla externa"
+
+msgid "Visualizer (projectM)"
+msgstr "Visualizador (projectM)"
+
+msgid "Fullscreen"
+msgstr "Pantalla completa"
+
+msgid "Preset folder…"
+msgstr "Carpeta de presets…"
+
+msgid "Built-in preset"
+msgstr "Preset integrado"
+
+msgid "Hide display controls"
+msgstr "Ocultar controles de pantalla"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "This build does not include projectM."
+msgstr "Esta versión no incluye projectM."

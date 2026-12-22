@@ -7001,3 +7001,27 @@ msgstr "No matching tracks"
 
 msgid "{} tracks"
 msgstr "{} tracks"
+
+msgid "Externe Anzeige"
+msgstr "External display"
+
+msgid "Visualizer (projectM)"
+msgstr "Visualizer (projectM)"
+
+msgid "Fullscreen"
+msgstr "Fullscreen"
+
+msgid "Preset folder…"
+msgstr "Preset folder…"
+
+msgid "Built-in preset"
+msgstr "Built-in preset"
+
+msgid "Hide display controls"
+msgstr "Hide display controls"
+
+msgid "Retry"
+msgstr "Retry"
+
+msgid "This build does not include projectM."
+msgstr "This build does not include projectM."

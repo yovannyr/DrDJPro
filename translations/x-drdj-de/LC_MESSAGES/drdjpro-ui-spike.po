@@ -7001,3 +7001,27 @@ msgstr "Keine passenden Titel"
 
 msgid "{} tracks"
 msgstr "{} Titel"
+
+msgid "Externe Anzeige"
+msgstr "Externe Anzeige"
+
+msgid "Visualizer (projectM)"
+msgstr "Visualizer (projectM)"
+
+msgid "Fullscreen"
+msgstr "Vollbild"
+
+msgid "Preset folder…"
+msgstr "Preset-Ordner…"
+
+msgid "Built-in preset"
+msgstr "Standard-Preset"
+
+msgid "Hide display controls"
+msgstr "Anzeigesteuerung ausblenden"
+
+msgid "Retry"
+msgstr "Erneut versuchen"
+
+msgid "This build does not include projectM."
+msgstr "Diese Version enthält kein projectM."

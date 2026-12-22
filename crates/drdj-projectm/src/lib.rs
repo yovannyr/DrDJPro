@@ -4,6 +4,10 @@
 //! `DRDJ_PROJECTM_LIBRARY` to its absolute path. Presets and textures are
 //! processed by native code in this process and must also be trusted.
 
+/// A bad preset is recoverable without rebuilding the render target.
+#[derive(Debug)]
+pub struct Rejected(pub String);
+
 #[cfg(any(windows, target_os = "linux"))]
 mod context;
 #[cfg(any(windows, target_os = "linux"))]
@@ -40,6 +44,15 @@ mod unsupported {
 
         /// Unreachable without a renderer.
         pub fn load(&mut self, _: &str, _: &Path) -> Result<(), String> {
+            match *self {}
+        }
+
+        /// Unreachable without a renderer.
+        pub fn try_preset(
+            &mut self,
+            _: &str,
+            _: &Path,
+        ) -> Result<Result<(), crate::Rejected>, String> {
             match *self {}
         }
 

@@ -1,6 +1,6 @@
 # Spec 42 – Beide Decks und projectM auf dem externen Display
 
-**Status** Entwurf · Umsetzung und native Abnahme offen · Erweiterung von [Spec 29](../29-akai-remote-screen/spec.md)
+**Status** Implementiert · Native Sicht- und Hörabnahme offen · [Prüfprotokoll](pruefprotokoll.md) · [Einrichtung](PROJECTM.md) · Erweiterung von [Spec 29](../29-akai-remote-screen/spec.md)
 
 Als DJ möchte ich auf demselben Bildschirm beide Decks im Blick behalten und
 für das Publikum auf musikreaktive Animationen im Stil von Winamp MilkDrop
@@ -40,7 +40,7 @@ Loslassen. Beim Schließen gilt die bisherige Freigabelogik.
 
 Im Hauptfenster lässt sich ein lokaler Preset-Ordner wählen. Beim ersten
 Start lädt projectM das erste ladbare `.milk`-Preset in stabiler
-Dateinamenfolge. **Zurück** und **Weiter** wechseln zyklisch. Defekte
+Dateinamenfolge. **Vorheriger** und **Weiter** wechseln zyklisch. Defekte
 Einträge pro Wechsel höchstens einmal prüfen. Das zuletzt aktive Preset
 innerhalb der Sitzung erneut verwenden, solange verfügbar. Keine Downloads,
 kein Winamp-Prozess und keine vorausgesetzte Kompatibilität mit allen Presets.

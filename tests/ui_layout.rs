@@ -121,6 +121,31 @@ fn six_menus_and_quantize_fit_the_header_in_both_layouts() {
 }
 
 #[test]
+fn external_display_controls_require_a_session_and_restore_keyboard_shortcuts() {
+    use slint::platform::{Key, PointerEventButton};
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.window().set_size(slint::LogicalSize::new(1366., 900.));
+    ui.show().unwrap();
+    let _timer = remote_display::wire(&ui);
+    let controls = ui.global::<RemoteControls>();
+    ui.invoke_menu_dispatch(MenuAction::RemoteControls);
+    assert!(!controls.get_expanded());
+    ui.invoke_menu_dispatch(MenuAction::Remote);
+    assert!(controls.get_opened() && controls.get_expanded());
+    click(&ui, "Both decks");
+    assert_eq!(controls.get_mode(), 2);
+    let hide = ElementHandle::find_by_accessible_label(&ui, "Hide display controls")
+        .next()
+        .unwrap();
+    hide.mock_single_click(PointerEventButton::Left);
+    assert!(!controls.get_expanded());
+    chord(&ui, &[Key::Control, Key::Shift], "d", false);
+    assert!(controls.get_expanded());
+    assert_eq!(controls.get_mode(), 2);
+}
+
+#[test]
 fn menu_shortcuts_show_german_key_names_in_popups_and_overview() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = AppWindow::new().unwrap();

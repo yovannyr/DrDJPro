@@ -53,7 +53,11 @@ component DeckPanel inherits Rectangle {
 
 export component RemoteDisplayWindow inherits Window {
     title:@tr("DrDJ generic remote display");preferred-width:660px;preferred-height:570px;
-    min-width:620px;min-height:540px;background:#151515;
+    min-width:620px;min-height:540px;background:root.deck == 3 ? #000 : #151515;
+    in property <image> visual;
+    in property <bool> immersive;
+    callback leave-fullscreen();
+
     in property<RemoteDeckFrame> primary;
     in property<RemoteDeckFrame> secondary;
     in property<string> pad-status:@tr("Optional standard MIDI input is stopped");
@@ -73,51 +77,66 @@ export component RemoteDisplayWindow inherits Window {
     in-out property<int> first-note:36;
     in-out property<int> curve:0;
     callback refresh-pads();callback open-pads();callback stop-pads();callback dismiss();
-    VerticalLayout {
-        padding:12px;spacing:8px;
-        HorizontalLayout {
-            ComboBox {
-                accessible-label: @tr("Remote deck");
-                model: [@tr("Deck A"), @tr("Deck B"), @tr("Both decks")];
-                current-index <=> root.deck;
-                selected => { root.select-mode(self.current-index); }
+    forward-focus: remote-keys;
+    public function focus-display() { remote-keys.focus(); }
+    remote-keys := FocusScope {
+        width: 100%; height: 100%;
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: root.immersive;
+            activated => { root.leave-fullscreen(); }
+        }
+        if root.deck == 3 : Image {
+            width: 100%; height: 100%; source: root.visual; image-fit: contain;
+            TouchArea { mouse-cursor: root.immersive ? none : default; }
+        }
+        if root.deck != 3 : VerticalLayout {
+            width: 100%; height: 100%;
+            padding:12px;spacing:8px;
+            HorizontalLayout {
+                ComboBox {
+                    accessible-label: @tr("Remote deck");
+                    model: [@tr("Deck A"), @tr("Deck B"), @tr("Both decks")];
+                    current-index <=> root.deck;
+                    selected => { root.select-mode(self.current-index); }
+                }
+                ComboBox {accessible-label:@tr("Remote resolution");model:[@tr("128 x 64"),@tr("128 x 32")];current-index <=> root.resolution;}
+                CheckBox {text:@tr("Transport page (32px)");checked <=> root.transport-page;}
+                Button {text:@tr("CLOSE");clicked=>{root.dismiss();}}
             }
-            ComboBox {accessible-label:@tr("Remote resolution");model:[@tr("128 x 64"),@tr("128 x 32")];current-index <=> root.resolution;}
-            CheckBox {text:@tr("Transport page (32px)");checked <=> root.transport-page;}
-            Button {text:@tr("CLOSE");clicked=>{root.dismiss();}}
-        }
-        panels := Rectangle {
-            property <length> panel-width: root.deck == 2 ? (self.width - 12px) / 2 : self.width;
-            min-height: 192px;
-            vertical-stretch: 1;
-            DeckPanel {
-                x: 0px; width: panels.panel-width; height: 100%;
-                data: root.primary; deck-name: root.deck == 1 ? @tr("Deck B") : @tr("Deck A");
+            panels := Rectangle {
+                property <length> panel-width: root.deck == 2 ? (self.width - 12px) / 2 : self.width;
+                min-height: 192px;
+                vertical-stretch: 1;
+                DeckPanel {
+                    x: 0px; width: panels.panel-width; height: 100%;
+                    data: root.primary; deck-name: root.deck == 1 ? @tr("Deck B") : @tr("Deck A");
+                }
+                if root.deck == 2 : DeckPanel {
+                    x: panels.panel-width + 12px; width: panels.panel-width; height: 100%;
+                    data: root.secondary; deck-name: @tr("Deck B");
+                }
             }
-            if root.deck == 2 : DeckPanel {
-                x: panels.panel-width + 12px; width: panels.panel-width; height: 100%;
-                data: root.secondary; deck-name: @tr("Deck B");
+            HorizontalLayout {
+                CheckBox {text:@tr("Track");checked <=> root.track;} CheckBox {text:@tr("Loop");checked <=> root.loops;}
+                CheckBox {text:@tr("Cues");checked <=> root.cues;} CheckBox {text:@tr("Levels");checked <=> root.levels;}
+                CheckBox {text:@tr("EQ");checked <=> root.eq;} CheckBox {text:@tr("Crossfader");checked <=> root.crossfader;}
             }
+            Text {text:@tr("Optional standard MIDI pads: notes 1-8 control A cues, 9-16 B cues");color:#eeeeee;}
+            HorizontalLayout {
+                ComboBox {accessible-label:@tr("Remote MIDI input");model:root.pad-ports;current-index <=> root.pad-port;}
+                Button {text:@tr("REFRESH");clicked=>{root.refresh-pads();}}
+                Button {text:@tr("OPEN PADS");clicked=>{root.open-pads();}}
+                Button {text:@tr("STOP PADS");clicked=>{root.stop-pads();}}
+            }
+            HorizontalLayout {
+                Text {text:@tr("Channel");color:#eeeeee;}
+                SpinBox {accessible-label:@tr("Remote pad channel");minimum:1;maximum:16;value <=> root.channel;edited=>{root.stop-pads();}}
+                Text {text:@tr("First note");color:#eeeeee;}
+                SpinBox {accessible-label:@tr("Remote first pad note");minimum:0;maximum:112;value <=> root.first-note;edited=>{root.stop-pads();}}
+                ComboBox {accessible-label:@tr("Remote velocity curve");model:[@tr("Linear"),@tr("Exponential"),@tr("Logarithmic")];current-index <=> root.curve;selected=>{root.stop-pads();}}
+            }
+            Text {text:MessageText.display(root.pad-status);color:#bdbdbd;wrap:word-wrap;accessible-label:@tr("Remote pad status");}
         }
-        HorizontalLayout {
-            CheckBox {text:@tr("Track");checked <=> root.track;} CheckBox {text:@tr("Loop");checked <=> root.loops;}
-            CheckBox {text:@tr("Cues");checked <=> root.cues;} CheckBox {text:@tr("Levels");checked <=> root.levels;}
-            CheckBox {text:@tr("EQ");checked <=> root.eq;} CheckBox {text:@tr("Crossfader");checked <=> root.crossfader;}
-        }
-        Text {text:@tr("Optional standard MIDI pads: notes 1-8 control A cues, 9-16 B cues");color:#eeeeee;}
-        HorizontalLayout {
-            ComboBox {accessible-label:@tr("Remote MIDI input");model:root.pad-ports;current-index <=> root.pad-port;}
-            Button {text:@tr("REFRESH");clicked=>{root.refresh-pads();}}
-            Button {text:@tr("OPEN PADS");clicked=>{root.open-pads();}}
-            Button {text:@tr("STOP PADS");clicked=>{root.stop-pads();}}
-        }
-        HorizontalLayout {
-            Text {text:@tr("Channel");color:#eeeeee;}
-            SpinBox {accessible-label:@tr("Remote pad channel");minimum:1;maximum:16;value <=> root.channel;edited=>{root.stop-pads();}}
-            Text {text:@tr("First note");color:#eeeeee;}
-            SpinBox {accessible-label:@tr("Remote first pad note");minimum:0;maximum:112;value <=> root.first-note;edited=>{root.stop-pads();}}
-            ComboBox {accessible-label:@tr("Remote velocity curve");model:[@tr("Linear"),@tr("Exponential"),@tr("Logarithmic")];current-index <=> root.curve;selected=>{root.stop-pads();}}
-        }
-        Text {text:MessageText.display(root.pad-status);color:#bdbdbd;wrap:word-wrap;accessible-label:@tr("Remote pad status");}
     }
 }

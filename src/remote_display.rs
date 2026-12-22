@@ -1,5 +1,12 @@
 //! Generic remote-window composition; all engine actions stay on the UI thread.
-use crate::{remote_input::MidiPads, AppWindow, RemoteDeckFrame, RemoteDisplayWindow};
+mod output;
+#[cfg(all(windows, feature = "projectm"))]
+mod swap;
+#[cfg(any(test, feature = "projectm"))]
+mod visualizer;
+use crate::{
+    remote_input::MidiPads, AppWindow, RemoteControls, RemoteDeckFrame, RemoteDisplayWindow,
+};
 use drdj_remote::{
     Config, Cue, DisplayBatch, DisplayWorker, Levels, PadEvent, PadProfile, PadState, RenderedDeck,
     RequestId, Resolution, Snapshot, VelocityCurve, Widgets,
@@ -17,6 +24,7 @@ enum DisplayMode {
     DeckA = 0,
     DeckB = 1,
     Both = 2,
+    Visualizer = 3,
 }
 impl DisplayMode {
     fn from_index(index: i32) -> Option<Self> {
@@ -24,6 +32,7 @@ impl DisplayMode {
             0 => Some(Self::DeckA),
             1 => Some(Self::DeckB),
             2 => Some(Self::Both),
+            3 => Some(Self::Visualizer),
             _ => None,
         }
     }
@@ -33,7 +42,7 @@ impl DisplayMode {
         id: RequestId,
         ui: &AppWindow,
         view: &RemoteDisplayWindow,
-    ) -> DisplayBatch<Snapshot> {
+    ) -> Option<DisplayBatch<Snapshot>> {
         let config = Config {
             resolution: if view.get_resolution() == 1 {
                 Resolution::Half
@@ -53,6 +62,7 @@ impl DisplayMode {
         let a = ui.get_channel_a_peak_level();
         let b = ui.get_channel_b_peak_level();
         let (primary, secondary) = match self {
+            Self::Visualizer => return None,
             Self::DeckA => (
                 snapshot(ui, Deck::A, config, Levels::Channels([a, b])),
                 None,
@@ -66,11 +76,11 @@ impl DisplayMode {
                 Some(snapshot(ui, Deck::B, config, Levels::Deck(b))),
             ),
         };
-        DisplayBatch {
+        Some(DisplayBatch {
             id,
             primary,
             secondary,
-        }
+        })
     }
 }
 
@@ -373,6 +383,7 @@ struct Session {
     pads: Rc<RefCell<Pads>>,
     closed: Rc<Cell<bool>>,
     id: RequestId,
+    output: Rc<RefCell<output::Output>>,
     mode: DisplayMode,
     next_update: Instant,
 }
@@ -411,7 +422,7 @@ impl Session {
     }
 
     fn present(&self, batch: DisplayBatch<RenderedDeck>) {
-        if self.closed.get() || batch.id != self.id {
+        if self.closed.get() || self.mode == DisplayMode::Visualizer || batch.id != self.id {
             return;
         }
         self.view.set_primary(deck_frame(batch.primary));
@@ -421,6 +432,8 @@ impl Session {
     }
 
     fn close(self, ui: &AppWindow) {
+        self.output.borrow_mut().stop();
+        ui.global::<RemoteControls>().set_opened(false);
         self.pads.borrow_mut().stop(ui);
         let _ = self.view.hide();
     }
@@ -432,7 +445,22 @@ pub fn wire(ui: &AppWindow) -> Timer {
 }
 type SessionState = Rc<RefCell<Option<Session>>>;
 fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
+    wire_inner(ui, output::Output::new(Box::new(|_, _| {})))
+}
+
+/// Connect a control-thread reader of the live stereo master to the external display.
+#[cfg(feature = "projectm")]
+pub fn wire_with_audio(
+    ui: &AppWindow,
+    capture: impl FnMut(bool, &mut Vec<f32>) + 'static,
+) -> Timer {
+    wire_inner(ui, output::Output::new(Box::new(capture))).0
+}
+
+fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
+    let output = Rc::new(RefCell::new(output));
     let state = Rc::new(RefCell::new(None::<Session>));
+    output::wire(ui, &state);
     let closing = Rc::clone(&state);
     let weak_close = ui.as_weak();
     ui.window().on_close_requested(move || {
@@ -454,6 +482,17 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
     ui.on_show_remote_display(move || {
         if let Some(session) = current.borrow().as_ref().filter(|s| !s.closed.get()) {
             let _ = session.view.show();
+            if session.view.window().is_minimized() {
+                session.view.window().set_minimized(false);
+            }
+            #[cfg(target_os = "windows")]
+            {
+                use slint::winit_030::WinitWindowAccessor;
+                session
+                    .view
+                    .window()
+                    .with_winit_window(|window| window.focus_window());
+            }
             return;
         }
         // A close and a new open may arrive before the next timer tick.
@@ -464,10 +503,26 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
         next_session.set(session_id.wrapping_add(1));
         let result = (|| -> Result<Session, String> {
             let view = RemoteDisplayWindow::new().map_err(|e| e.to_string())?;
+            #[cfg(all(windows, feature = "projectm"))]
+            swap::install(&view);
             crate::message_text::wire(&view);
             let display = DisplayWorker::start().map_err(|e| e.to_string())?;
             let pads = Rc::new(RefCell::new(Pads::new()));
             let closed = Rc::new(Cell::new(false));
+            let leave = Rc::downgrade(&current);
+            let owner = weak.clone();
+            view.on_leave_fullscreen(move || {
+                if let (Some(state), Some(ui)) = (leave.upgrade(), owner.upgrade()) {
+                    if let Some(session) = state
+                        .borrow()
+                        .as_ref()
+                        .filter(|s| s.id.session == session_id)
+                    {
+                        session.set_fullscreen(&ui, false);
+                    }
+                }
+            });
+            let owner = weak.clone();
             let state = Rc::downgrade(&current);
             view.on_select_mode(move |index| {
                 if let (Some(state), Some(mode)) = (state.upgrade(), DisplayMode::from_index(index))
@@ -477,7 +532,9 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
                         .as_mut()
                         .filter(|s| s.id.session == session_id)
                     {
-                        session.select_mode(mode);
+                        if let Some(ui) = owner.upgrade() {
+                            session.choose(&ui, mode);
+                        }
                     }
                 }
             });
@@ -535,12 +592,18 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
                     session: session_id,
                     request: 0,
                 },
+                output: Rc::clone(&output),
                 mode: DisplayMode::DeckA,
                 next_update: Instant::now(),
             })
         })();
         match result {
-            Ok(session) => *current.borrow_mut() = Some(session),
+            Ok(session) => {
+                if let Some(ui) = weak.upgrade() {
+                    output.borrow_mut().open(&ui);
+                }
+                *current.borrow_mut() = Some(session);
+            }
             Err(e) => {
                 if let Some(u) = weak.upgrade() {
                     u.set_status(format!("Remote display: {e}").into());
@@ -564,6 +627,13 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
             return;
         };
         session.pads.borrow_mut().poll(&ui, &session.view);
+        #[cfg(feature = "projectm")]
+        session.output.borrow_mut().poll_probe(&ui);
+        if session.mode == DisplayMode::Visualizer {
+            #[cfg(feature = "projectm")]
+            session.tick_visual(&ui);
+            return;
+        }
         let now = Instant::now();
         if now < session.next_update {
             return;
@@ -573,8 +643,9 @@ fn wire_state(ui: &AppWindow) -> (Timer, SessionState) {
         if session.next_update <= now {
             session.next_update = now + period;
         }
-        let batch = session.mode.capture(session.id, &ui, &session.view);
-        session.display.try_submit(batch);
+        if let Some(batch) = session.mode.capture(session.id, &ui, &session.view) {
+            session.display.try_submit(batch);
+        }
         if let Some(batch) = session.display.try_take() {
             session.present(batch);
         }
@@ -621,11 +692,11 @@ mod tests {
             .is_ok());
     }
 
-    fn render_tick(ui: &AppWindow, session: &Session) -> DisplayBatch<RenderedDeck> {
+    pub(super) fn render_tick(ui: &AppWindow, session: &Session) -> DisplayBatch<RenderedDeck> {
         let timeout = Instant::now() + Duration::from_secs(3);
         while !session
             .display
-            .try_submit(session.mode.capture(session.id, ui, &session.view))
+            .try_submit(session.mode.capture(session.id, ui, &session.view).unwrap())
         {
             assert!(Instant::now() < timeout);
             std::thread::yield_now();
@@ -873,10 +944,10 @@ mod tests {
         ui.set_eq_low_a(-6.);
         ui.set_crossfader(0.8);
         ui.set_left_title("Old track".into());
-        let single = DisplayMode::DeckA.capture(id, &ui, &view).primary;
+        let single = DisplayMode::DeckA.capture(id, &ui, &view).unwrap().primary;
         assert!(single.title.is_empty());
         assert!(matches!(single.levels, Levels::Channels([0., 0.75])));
-        let pair = DisplayMode::Both.capture(id, &ui, &view);
+        let pair = DisplayMode::Both.capture(id, &ui, &view).unwrap();
         assert!(matches!(pair.primary.levels, Levels::Deck(0.)));
         assert!(matches!(pair.secondary.unwrap().levels, Levels::Deck(0.75)));
         for deck in [single, pair.primary] {
@@ -904,18 +975,25 @@ mod tests {
             session: 1,
             request: 0,
         };
-        let s = DisplayMode::DeckA.capture(id, &ui, &v).primary;
+        let s = DisplayMode::DeckA.capture(id, &ui, &v).unwrap().primary;
         assert_eq!(s.title, "TITLE");
         assert_eq!(s.time, "00:30/02:00");
         assert_eq!(s.loop_range, Some((0.2, 0.4)));
         v.set_resolution(1);
         v.set_track(false);
-        let s = DisplayMode::DeckA.capture(id, &ui, &v).primary;
+        let s = DisplayMode::DeckA.capture(id, &ui, &v).unwrap().primary;
         assert_eq!(s.config.resolution, Resolution::Half);
         assert!(!s.config.widgets.track);
         ui.set_right_loaded(true);
         ui.set_right_title("B".into());
-        assert_eq!(DisplayMode::DeckB.capture(id, &ui, &v).primary.title, "B");
+        assert_eq!(
+            DisplayMode::DeckB
+                .capture(id, &ui, &v)
+                .unwrap()
+                .primary
+                .title,
+            "B"
+        );
     }
     #[test]
     fn remote_pad_routes_all_cues_with_separate_ownership_and_busy_guards() {

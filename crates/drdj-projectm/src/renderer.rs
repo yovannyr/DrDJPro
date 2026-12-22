@@ -86,12 +86,22 @@ impl Renderer {
     /// Load trusted MilkDrop text, resolving textures in the preset directory.
     /// Failed loads block further output until a preset succeeds.
     pub fn load(&mut self, data: &str, texture_dir: &Path) -> Result<(), String> {
+        self.try_preset(data, texture_dir)?.map_err(|e| e.0)
+    }
+
+    /// Outer errors require recreating the graphics context. Only an inner
+    /// rejection may be skipped when scanning a folder for a usable preset.
+    pub fn try_preset(
+        &mut self,
+        data: &str,
+        texture_dir: &Path,
+    ) -> Result<Result<(), crate::Rejected>, String> {
         self.loaded = false;
         self.target.check()?;
-        self.instance.load(data, texture_dir)?;
+        let result = self.instance.load(data, texture_dir);
         self.target.check()?;
-        self.loaded = true;
-        Ok(())
+        self.loaded = result.is_ok();
+        Ok(result.map_err(crate::Rejected))
     }
 
     /// Render new 44.1 kHz interleaved stereo PCM, or silence for an empty

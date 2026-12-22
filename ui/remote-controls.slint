@@ -1,0 +1,71 @@
+import { DjButton as Button } from "dj-button.slint";
+import { DjTheme } from "theme.slint";
+
+export global RemoteControls {
+    out property <string> unavailable: @tr("This build does not include projectM.");
+    in-out property <bool> opened;
+    in-out property <bool> expanded;
+    in-out property <bool> fullscreen;
+    in-out property <int> mode;
+    in-out property <bool> supported;
+    in-out property <bool> failed;
+    in-out property <string> detail;
+    callback select-mode(int);
+    callback toggle-fullscreen();
+    callback preset-step(int);
+    callback choose-folder();
+    callback use-default();
+}
+
+export component RemoteToolbar inherits VerticalLayout {
+    callback restore-focus();
+    spacing: 3px;
+    HorizontalLayout {
+        height: 30px;
+        spacing: 5px;
+        Text { text: @tr("Externe Anzeige"); color: DjTheme.text-secondary; vertical-alignment: center; }
+        for label[index] in [@tr("Deck A"), @tr("Deck B"), @tr("Both decks"), @tr("Visualizer (projectM)")] : Button {
+            text: label;
+            primary: RemoteControls.mode == index;
+            enabled: RemoteControls.opened && (index != 3 || RemoteControls.supported);
+            clicked => { RemoteControls.select-mode(index); }
+        }
+        Button {
+            text: @tr("Fullscreen");
+            primary: RemoteControls.fullscreen;
+            clicked => { RemoteControls.toggle-fullscreen(); }
+        }
+        if RemoteControls.supported : Button {
+            text: @tr("Preset folder…");
+            clicked => { RemoteControls.choose-folder(); }
+        }
+        if RemoteControls.supported : Button {
+            text: @tr("Built-in preset");
+            clicked => { RemoteControls.use-default(); }
+        }
+        Button {
+            text: @tr("Close");
+            accessible-label: @tr("Hide display controls");
+            clicked => { root.restore-focus(); RemoteControls.expanded = false; }
+        }
+    }
+    if RemoteControls.mode == 3 || RemoteControls.detail != "" : HorizontalLayout {
+        height: 28px;
+        spacing: 5px;
+        if RemoteControls.mode == 3 : Button { text: @tr("Previous"); clicked => { RemoteControls.preset-step(-1); } }
+        if RemoteControls.mode == 3 : Button { text: @tr("Next"); clicked => { RemoteControls.preset-step(1); } }
+        if RemoteControls.failed : Button {
+            text: @tr("Retry");
+            clicked => { root.restore-focus(); RemoteControls.preset-step(0); }
+        }
+        Text {
+            text: RemoteControls.detail;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            color: RemoteControls.failed ? #ffb677 : DjTheme.text-secondary;
+            overflow: elide;
+            vertical-alignment: center;
+            accessible-label: self.text;
+        }
+    }
+}

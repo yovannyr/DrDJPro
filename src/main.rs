@@ -403,7 +403,20 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let _usb_finder_timer = usb_finder::wire(&ui);
     let _hid_finder_timer = hid_finder::wire(&ui);
+    #[cfg(not(feature = "projectm"))]
     let _remote_display_timer = remote_display::wire(&ui);
+    #[cfg(feature = "projectm")]
+    let _remote_display_timer = {
+        let mut capture = playback::VisualizerCapture::default();
+        let audio = audio_owner.as_ref().map(Rc::downgrade);
+        remote_display::wire_with_audio(&ui, move |active, pcm| {
+            capture.update(
+                audio.as_ref().and_then(std::rc::Weak::upgrade).as_ref(),
+                active,
+                pcm,
+            );
+        })
+    };
     let crash_reports = crash_handler::wire_ui(&ui, &crash_startup);
     let _web_browser_timer = web_browser::wire(&ui);
     let _itunes_timer =
