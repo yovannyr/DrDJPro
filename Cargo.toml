@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/drdj-keylock", "crates/drdj-spectrum", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
+members = [".", "crates/drdj-keylock", "crates/drdj-spectrum", "crates/drdj-proto", "crates/drdj-usb", "crates/drdj-dvs", "crates/drdj-remote", "crates/drdj-projectm", "crates/drdj-itunes", "crates/drdj-ml", "vendor/minidumper"]
 resolver = "2"
 
 [patch.crates-io]
@@ -15,7 +15,7 @@ description = "DrDJ Pro Rust desktop DJ application"
 
 [features]
 default = []
-projectm = []
+projectm = ["dep:drdj-projectm"]
 ml-import = ["dep:drdj-ml", "dep:bytemuck"]
 # A binary linked with xwax must be distributed on GPLv3-compatible terms.
 dvs-xwax = ["dep:drdj-dvs"]
@@ -34,6 +34,7 @@ bytemuck = { version = "=1.25.2", optional = true }
 drdj-itunes = { path = "crates/drdj-itunes" }
 url = "=2.5.8"
 drdj-remote = { path = "crates/drdj-remote" }
+drdj-projectm = { path = "crates/drdj-projectm", optional = true }
 drdj-keylock = { path = "crates/drdj-keylock" }
 drdj-spectrum = { path = "crates/drdj-spectrum" }
 drdj-proto = { path = "crates/drdj-proto" }
@@ -129,6 +130,10 @@ opt-level = 1
 # RustFFT specializes the f32 kernels in the calling crate. Keep the window
 # transform fast in both dev and test builds without optimizing the UI tests.
 [profile.dev.package.drdj-spectrum]
+opt-level = 2
+
+# Full-HD GL readback and vertical row swaps must keep up with presentation.
+[profile.dev.package.drdj-projectm]
 opt-level = 2
 
 [profile.dev.package.rodio]

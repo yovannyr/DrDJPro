@@ -1695,6 +1695,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "drdj-projectm"
+version = "0.1.0"
+dependencies = [
+ "glow",
+ "glutin",
+ "libloading 0.9.1",
+ "raw-window-handle",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "drdj-proto"
 version = "0.1.0"
 dependencies = [
@@ -1753,6 +1764,7 @@ dependencies = [
  "drdj-itunes",
  "drdj-keylock",
  "drdj-ml",
+ "drdj-projectm",
  "drdj-proto",
  "drdj-remote",
  "drdj-spectrum",
