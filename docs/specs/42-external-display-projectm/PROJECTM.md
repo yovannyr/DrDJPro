@@ -23,8 +23,9 @@
    **Standard-Preset** kehrt zu Orbit zurück. Beim Schließen der Sitzung
    endet die Ordnerwahl.
 
-Nur vertrauenswürdige Presets und Texturen verwenden. Der native Parser und
-die Shader laufen im Prozess der Anwendung. Die Dateigrenze liegt bei 1 MiB.
+Nur vertrauenswürdige Presets und Texturen verwenden. Windows führt projectM in
+einem separaten Hilfsprozess ohne Sandbox mit den Rechten der Anwendung aus.
+Unter Linux läuft der native Renderer im Anwendungsprozess. Die Dateigrenze liegt bei 1 MiB.
 Einige Winamp-Effekte verwenden andere Formate oder erfordern zusätzliche
 Texturen. Visuals können flackern. Presets vor einer Veranstaltung prüfen.
 
@@ -90,12 +91,29 @@ enthalten diese externen Bibliotheken nicht.
 
 ## Technische Grenzen
 
-Auf Windows mit WGL und passender Treiberunterstützung steuert der Visualizer
-die Bildrate selbst. Für die Dauer der Animation setzt die Anwendung das
-Swap-Intervall des externen Fensters auf null. Beim Wechsel zur Deckansicht
-stellt sie das ursprüngliche Intervall wieder her. Auf manchen Monitoren können
-während der Animation Bildrisse auftreten. Die globale Treibereinstellung
+Unter Windows teilen sich Hauptfenster und externe Anzeige einen UI-Thread.
+Wartet eines der Fenster auf den nächsten Bildwechsel, kann dadurch auch das
+andere Fenster langsamer werden. Bei WGL mit geeigneter Treiberunterstützung
+setzt die externe Anzeige ihr eigenes Swap-Intervall daher während der
+gesamten Sitzung auf null. Die Deckansicht ist über einen Timer auf
+30 Aktualisierungen pro Sekunde begrenzt. Der Visualizer taktet seine Bilder
+selbst. Nur während der Animation wird auch das Swap-Intervall des Hauptfensters
+auf null gesetzt. Beim Wechsel zur Deckansicht, bei einem Fehler oder beim
+Schließen der Anzeige kehrt das Hauptfenster beim nächsten Zeichnen zur
+bisherigen Einstellung zurück. Das externe Fenster gibt seine Einstellung
+beim Abbau der Grafikfläche frei.
+Im Messmodus mit `DRDJ_LIBRARY_PERF_PATH` behält das Hauptfenster seinen
+eigenen Mess-Callback und seine bisherige Bildtaktung. Auf manchen Monitoren
+können in der externen Deckansicht und während der Animation Bildrisse auftreten. Die globale Treibereinstellung
 bleibt unverändert.
+
+Unter Windows startet die Anwendung für projectM eine eigene Instanz derselben
+EXE. Dadurch verwenden die DJ-Oberfläche und die privaten OpenGL-Flächen
+getrennte Grafiktreiberzustände. Eine Prozessüberwachung beendet den
+Hilfsprozess nach zehn Sekunden ohne Antwort auf eine einzelne Anfrage.
+Eine Windows-Auftragsgruppe (Job Object) bindet ihn an die Lebensdauer des
+Hauptprozesses. Wird der Start blockiert oder die Verbindung unterbrochen,
+bleibt die Ausgabe schwarz. **Erneut versuchen** startet eine neue Instanz.
 
 Der Audiothread schreibt nur in den vorab angelegten Ringpuffer des aktuellen
 Ausgabestroms. Der Leser passt die Rate für die Visualisierung an. Ein eigener

@@ -88,6 +88,10 @@ mod waveform_layers;
 use drdjpro_ui_spike::*;
 
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(all(windows, feature = "projectm"))]
+    if drdj_projectm::run_if_helper() {
+        return Ok(());
+    }
     // Internal monitor/probe modes are dispatched before any UI/audio creation.
     if let Some(result) = crash_handler::internal_mode() {
         if let Err(error) = result {

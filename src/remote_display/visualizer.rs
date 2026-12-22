@@ -143,8 +143,13 @@ trait Backend: Sized {
     fn draw(&mut self, job: &Job, rgb: &mut Vec<u8>) -> Result<(), String>;
 }
 
+#[cfg(all(feature = "projectm", windows))]
+use drdj_projectm::IsolatedRenderer as NativeRenderer;
+#[cfg(all(feature = "projectm", not(windows)))]
+use drdj_projectm::Renderer as NativeRenderer;
+
 #[cfg(feature = "projectm")]
-impl Backend for drdj_projectm::Renderer {
+impl Backend for NativeRenderer {
     fn create() -> Result<Self, String> {
         Self::new()
     }
@@ -177,7 +182,7 @@ pub(super) struct Worker {
 impl Worker {
     #[cfg(feature = "projectm")]
     pub fn start() -> Result<Self, String> {
-        Self::spawn::<drdj_projectm::Renderer>()
+        Self::spawn::<NativeRenderer>()
     }
 
     fn spawn<B: Backend>() -> Result<Self, String> {

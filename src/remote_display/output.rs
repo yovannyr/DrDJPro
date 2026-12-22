@@ -166,6 +166,8 @@ impl Session {
         self.view.set_visual(Default::default());
         c.set_mode(mode as i32);
         c.set_failed(false);
+        #[cfg(all(windows, feature = "projectm"))]
+        ui.window().request_redraw();
         if c.get_supported() {
             c.set_detail(Default::default());
         }
@@ -180,6 +182,8 @@ impl Session {
         output.stop();
         output.selection.direction = direction;
         c.set_failed(false);
+        #[cfg(windows)]
+        ui.window().request_redraw();
         c.set_detail(Default::default());
     }
 
@@ -203,6 +207,8 @@ impl Session {
         output.worker = None;
         self.view.set_visual(Default::default());
         c.set_failed(true);
+        #[cfg(windows)]
+        ui.window().request_redraw();
         c.set_expanded(true);
         c.set_detail(reason.into());
     }

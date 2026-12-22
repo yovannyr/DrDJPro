@@ -2,7 +2,8 @@
 //!
 //! Use a trusted projectM library installed next to the executable or set
 //! `DRDJ_PROJECTM_LIBRARY` to its absolute path. Presets and textures are
-//! processed by native code in this process and must also be trusted.
+//! processed by native code and must also be trusted. The Windows application
+//! uses a separate, unsandboxed worker process. Linux renders in-process.
 
 /// A bad preset is recoverable without rebuilding the render target.
 #[derive(Debug)]
@@ -10,12 +11,16 @@ pub struct Rejected(pub String);
 
 #[cfg(any(windows, target_os = "linux"))]
 mod context;
+#[cfg(windows)]
+mod isolated;
 #[cfg(any(windows, target_os = "linux"))]
 mod native;
 #[cfg(any(windows, target_os = "linux"))]
 mod renderer;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use isolated::{run_if_helper, IsolatedRenderer};
 
 #[cfg(any(windows, target_os = "linux"))]
 pub use renderer::{availability, Renderer};

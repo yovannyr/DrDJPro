@@ -12,7 +12,7 @@ libloading = "=0.9.1"
 [target.'cfg(windows)'.dependencies]
 glutin = { version = "=0.32.3", default-features = false, features = ["wgl"] }
 raw-window-handle = "=0.6.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 glutin = { version = "=0.32.3", default-features = false, features = ["egl"] }

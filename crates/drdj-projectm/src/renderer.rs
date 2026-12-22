@@ -149,7 +149,7 @@ impl Drop for Renderer {
     }
 }
 
-fn buffer_len(width: u32, height: u32) -> Result<usize, String> {
+pub(super) fn buffer_len(width: u32, height: u32) -> Result<usize, String> {
     if !(1..=8192).contains(&width)
         || !(1..=8192).contains(&height)
         || width * height > 32 * 1024 * 1024

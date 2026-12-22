@@ -1,6 +1,6 @@
 //! Generic remote-window composition; all engine actions stay on the UI thread.
 mod output;
-#[cfg(all(windows, feature = "projectm"))]
+#[cfg(windows)]
 mod swap;
 #[cfg(any(test, feature = "projectm"))]
 mod visualizer;
@@ -434,6 +434,8 @@ impl Session {
     fn close(self, ui: &AppWindow) {
         self.output.borrow_mut().stop();
         ui.global::<RemoteControls>().set_opened(false);
+        #[cfg(all(windows, feature = "projectm"))]
+        ui.window().request_redraw();
         self.pads.borrow_mut().stop(ui);
         let _ = self.view.hide();
     }
@@ -458,6 +460,13 @@ pub fn wire_with_audio(
 }
 
 fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
+    #[cfg(all(windows, feature = "projectm"))]
+    // The library performance recorder owns Slint's single main-window
+    // notifier in measurement mode. A second registration can replace it
+    // even when the backend returns AlreadySet.
+    if std::env::var_os("DRDJ_LIBRARY_PERF_PATH").is_none() {
+        swap::install_main(ui);
+    }
     let output = Rc::new(RefCell::new(output));
     let state = Rc::new(RefCell::new(None::<Session>));
     output::wire(ui, &state);
@@ -503,8 +512,8 @@ fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
         next_session.set(session_id.wrapping_add(1));
         let result = (|| -> Result<Session, String> {
             let view = RemoteDisplayWindow::new().map_err(|e| e.to_string())?;
-            #[cfg(all(windows, feature = "projectm"))]
-            swap::install(&view);
+            #[cfg(windows)]
+            swap::install_external(&view);
             crate::message_text::wire(&view);
             let display = DisplayWorker::start().map_err(|e| e.to_string())?;
             let pads = Rc::new(RefCell::new(Pads::new()));

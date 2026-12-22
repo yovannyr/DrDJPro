@@ -1,7 +1,9 @@
-//! Let the visualizer pace the auxiliary WGL drawable. Waiting for the desktop's
-//! swap interval as well can stall both Slint windows on a shared UI thread.
-//! WGL_EXT_swap_control is per window. No driver-wide or main-window changes.
-use crate::RemoteDisplayWindow;
+//! Both Slint windows share the UI thread. Waiting for either WGL swap can
+//! stall delivery to the other. Each drawable saves and restores its own
+//! interval. Deck frames already have a 30 Hz timer and the visualizer has
+//! its own cadence, so the external drawable never needs a second wait.
+#[cfg(feature = "projectm")]
+use crate::{AppWindow, RemoteControls};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
 #[derive(Default)]
@@ -11,14 +13,19 @@ struct Interval {
 }
 
 impl Interval {
-    fn update(&mut self, visual: bool, get: impl FnOnce() -> i32, set: impl FnOnce(i32) -> bool) {
-        if visual && !self.attempted {
+    fn update(
+        &mut self,
+        override_interval: bool,
+        get: impl FnOnce() -> i32,
+        set: impl FnOnce(i32) -> bool,
+    ) {
+        if override_interval && !self.attempted {
             self.attempted = true;
             let previous = get();
             if previous != 0 && set(0) {
                 self.original = Some(previous);
             }
-        } else if !visual {
+        } else if !override_interval {
             self.attempted = false;
             if let Some(previous) = self.original {
                 if set(previous) {
@@ -50,7 +57,7 @@ fn supports_swap_control(extensions: &[u8]) -> bool {
         .any(|name| name == b"WGL_EXT_swap_control")
 }
 
-fn apply(hwnd: isize, interval: &mut Interval, visual: bool) -> Option<()> {
+fn apply(hwnd: isize, interval: &mut Interval, override_interval: bool) -> Option<()> {
     // SAFETY: the HDC belongs to the calling thread's current WGL context.
     // EGL or unrelated drawables must keep their own presentation settings.
     let dc = unsafe { wglGetCurrentDC() };
@@ -81,12 +88,12 @@ fn apply(hwnd: isize, interval: &mut Interval, visual: bool) -> Option<()> {
             std::mem::transmute(address(c"wglGetSwapIntervalEXT")?);
         let set: unsafe extern "system" fn(i32) -> i32 =
             std::mem::transmute(address(c"wglSwapIntervalEXT")?);
-        interval.update(visual, || get(), |value| set(value) != 0);
+        interval.update(override_interval, || get(), |value| set(value) != 0);
     }
     Some(())
 }
 
-fn identity(view: &RemoteDisplayWindow) -> Option<isize> {
+fn identity(view: &impl ComponentHandle) -> Option<isize> {
     use slint::winit_030::{
         winit::raw_window_handle::{HasWindowHandle, RawWindowHandle},
         WinitWindowAccessor,
@@ -101,7 +108,24 @@ fn identity(view: &RemoteDisplayWindow) -> Option<isize> {
         .flatten()
 }
 
-pub(super) fn install(view: &RemoteDisplayWindow) {
+#[cfg(feature = "projectm")]
+fn main_active(opened: bool, mode: i32, failed: bool) -> bool {
+    opened && mode == super::DisplayMode::Visualizer as i32 && !failed
+}
+
+#[cfg(feature = "projectm")]
+pub(super) fn install_main(ui: &AppWindow) {
+    install(ui, |ui| {
+        let c = ui.global::<RemoteControls>();
+        main_active(c.get_opened(), c.get_mode(), c.get_failed())
+    });
+}
+
+pub(super) fn install_external(view: &crate::RemoteDisplayWindow) {
+    install(view, |_| true);
+}
+
+fn install<T: ComponentHandle + 'static>(view: &T, paced: fn(&T) -> bool) {
     let weak = view.as_weak();
     let mut interval = Interval::default();
     let mut hwnd = None;
@@ -110,7 +134,7 @@ pub(super) fn install(view: &RemoteDisplayWindow) {
         if !matches!(api, GraphicsAPI::NativeOpenGL { .. }) {
             return;
         }
-        let visual = match phase {
+        let override_interval = match phase {
             RenderingState::RenderingSetup => {
                 interval = Interval::default();
                 hwnd = None;
@@ -123,18 +147,20 @@ pub(super) fn install(view: &RemoteDisplayWindow) {
                 if hwnd.is_none() {
                     hwnd = identity(&v);
                 }
-                v.get_deck() == super::DisplayMode::Visualizer as i32
+                paced(&v)
             }
             // Slint already holds its mutable window borrow during teardown.
             RenderingState::RenderingTeardown => false,
             _ => return,
         };
-        if visual == interval.attempted && (visual || interval.original.is_none()) {
+        if override_interval == interval.attempted
+            && (override_interval || interval.original.is_none())
+        {
             return;
         }
         if let Some(id) = hwnd {
-            if apply(id, &mut interval, visual).is_none() {
-                interval.attempted = visual;
+            if apply(id, &mut interval, override_interval).is_none() {
+                interval.attempted = override_interval;
             }
         }
     });
@@ -143,6 +169,17 @@ pub(super) fn install(view: &RemoteDisplayWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "projectm")]
+    #[test]
+    fn main_restores_on_failure_close_or_deck_selection() {
+        assert!(main_active(true, 3, false));
+        assert!(!main_active(true, 3, true));
+        assert!(!main_active(false, 3, false));
+        for deck in 0..=2 {
+            assert!(!main_active(true, deck, false));
+        }
+    }
 
     #[test]
     fn exact_extension_required() {
@@ -153,12 +190,12 @@ mod tests {
     }
 
     #[test]
-    fn only_visuals_override_the_window_and_restore_its_original_interval() {
+    fn each_window_restores_its_original_interval_when_pacing_ends() {
         let mut state = Interval::default();
         let mut writes = vec![];
-        for visual in [false, true, true, false, false] {
+        for override_interval in [false, true, true, false, false] {
             state.update(
-                visual,
+                override_interval,
                 || 2,
                 |value| {
                     writes.push(value);
