@@ -81,7 +81,7 @@ fn live_renderer() {
         },
         mime: "video/mp2t",
     };
-    let mut cast = Cast::start(device).unwrap();
+    let mut cast = Cast::start(device, Route::Direct).unwrap();
     let bytes = vec![128; 1280 * 720 * 3];
     let start = Instant::now();
     loop {
@@ -100,4 +100,26 @@ fn live_renderer() {
         thread::sleep(Duration::from_millis(20))
     }
     join.join().unwrap()
+}
+
+#[test]
+fn lg_delayed_source_failure_reports_716() {
+    let addr = Ipv4Addr::LOCALHOST;
+    let control = TcpListener::bind((addr, 0)).unwrap();
+    let url = Url::parse(&format!("http://{}/", control.local_addr().unwrap())).unwrap();
+    let tv = thread::spawn(move || {
+        let mut s = control.accept().unwrap().0;
+        assert!(request(&mut s).contains("SetAVTransportURI"));
+        thread::sleep(Duration::from_millis(3200));
+        let body = "<UPnPError><errorCode>716</errorCode></UPnPError>";
+        write!(
+            s,
+            "HTTP/1.1 500 Error\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    let err = soap(&client(addr).unwrap(), &url, AV, "SetAVTransportURI", "").unwrap_err();
+    tv.join().unwrap();
+    assert!(err.contains("716"), "{err}");
 }

@@ -4,16 +4,16 @@
 
 **Zwei Decks für deine eigene Musiksammlung.** Finde einen Remix am Cover wieder, markiere seinen ersten Downbeat und höre auf Deck B vor, während Deck A läuft. Dr. DJ Pro verbindet die Vorbereitung deiner Library mit einem Mixer für Maus, Tastatur oder Denon DJ MC4000. Die Desktop-App ist in Rust und Slint gebaut.
 
-**[Dr. DJ Pro 0.4.1 herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/v0.4.1)** · **[Dein erster Mix](docs/handbuch/01-erster-mix.md)** · **[Illustriertes Praxis-Handbuch](docs/handbuch/README.md)** · [Handbuch als A5-PDF](docs/handbuch/Dr_DJ_Pro_Handbuch_A5.pdf) · **[Pressekit und Logo](docs/handbuch/11-projektvorstellung.md)**
+**[Dr. DJ Pro 0.5.0 herunterladen](https://github.com/yovannyr/DrDJPro/releases/tag/v0.5.0)** · **[Dein erster Mix](docs/handbuch/01-erster-mix.md)** · **[Illustriertes Praxis-Handbuch](docs/handbuch/README.md)** · [Handbuch als A5-PDF](docs/handbuch/Dr_DJ_Pro_Handbuch_A5.pdf) · **[Pressekit und Logo](docs/handbuch/11-projektvorstellung.md)**
 
 ## Welches Paket brauche ich?
 
-| Dein Rechner | Dr. DJ Pro 0.4.1 |
+| Dein Rechner | Dr. DJ Pro 0.5.0 |
 | --- | --- |
-| Windows x64 | [Windows-Setup (.msi)](https://github.com/yovannyr/DrDJPro/releases/download/v0.4.1/Dr-DJ-Pro-0.4.1-Windows-x64.msi) |
-| Intel-Mac, macOS ab 14 | [macOS Intel (.dmg)](https://github.com/yovannyr/DrDJPro/releases/download/v0.4.1/Dr-DJ-Pro-0.4.1-macOS-Intel.dmg) |
-| Mac mit Apple Silicon, macOS ab 14 | [macOS Apple Silicon (.dmg)](https://github.com/yovannyr/DrDJPro/releases/download/v0.4.1/Dr-DJ-Pro-0.4.1-macOS-Apple-Silicon.dmg) |
-| Ubuntu 24.04 auf Intel/AMD, 64 Bit | [Ubuntu-Paket (.deb)](https://github.com/yovannyr/DrDJPro/releases/download/v0.4.1/Dr-DJ-Pro-0.4.1-Ubuntu-amd64.deb) |
+| Windows x64 | [Windows-Setup (.msi)](https://github.com/yovannyr/DrDJPro/releases/download/v0.5.0/Dr-DJ-Pro-0.5.0-Windows-x64.msi) |
+| Intel-Mac, macOS ab 14 | [macOS Intel (.dmg)](https://github.com/yovannyr/DrDJPro/releases/download/v0.5.0/Dr-DJ-Pro-0.5.0-macOS-Intel.dmg) |
+| Mac mit Apple Silicon, macOS ab 14 | [macOS Apple Silicon (.dmg)](https://github.com/yovannyr/DrDJPro/releases/download/v0.5.0/Dr-DJ-Pro-0.5.0-macOS-Apple-Silicon.dmg) |
+| Ubuntu 24.04 auf Intel/AMD, 64 Bit | [Ubuntu-Paket (.deb)](https://github.com/yovannyr/DrDJPro/releases/download/v0.5.0/Dr-DJ-Pro-0.5.0-Ubuntu-amd64.deb) |
 
 Der Installer braucht keine Rust-Entwicklungsumgebung. Die Windows-Version ist ohne Herausgebersignatur, die Mac-Pakete sind ad hoc signiert und noch ohne Apple-Notarisierung. Die [Installationsanleitung](docs/handbuch/00-installation.md) erklärt Paketwahl, Prüfsummen und Updates.
 

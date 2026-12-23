@@ -86,8 +86,7 @@ $env:DRDJ_PROJECTM_LIBRARY = (Get-Item prefix/bin/projectM-4.dll).FullName
 Bei einer Weitergabe die Lizenztexte und Hinweise aller mitgelieferten
 Komponenten einschließlich der eingebundenen Drittbibliotheken beifügen,
 den entsprechenden Bibliotheksquellcode gemäß LGPL bereitstellen und den
-Austausch der dynamischen Bibliothek ermöglichen. Die Standardinstaller
-enthalten diese externen Bibliotheken nicht.
+Austausch der dynamischen Bibliothek ermöglichen. Ab 0.5.0 enthält der Windows-Installer die dynamischen Bibliotheken, Lizenzhinweise und den zugehörigen projectM-Quellcode. Die übrigen Installer enthalten diese Bibliotheken nicht.
 
 ## Technische Grenzen
 

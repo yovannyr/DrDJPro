@@ -45,3 +45,41 @@ transitive components if distributing a runtime-enabled binary.
 The generated A0 Conv/GRU fixture uses our synthetic constants and no trained or
 third-party weights. No rights for future beat/stem models or training datasets
 are established by this experiment. See `docs/adr/ML-BACKEND.md`.
+
+
+## Windows visualizer
+
+The Windows MSI ships projectM 4.1.8 (LGPL-2.1-or-later) and GLEW 2.3.1 as
+replaceable shared libraries. See Visualizer-Licenses.txt for the license
+texts including hlslparser and projectM-eval. The matching projectM source,
+including its vendored components, is installed as libprojectM-4.1.8.tar.gz.
+The build recipe is in packaging/windows_visuals.py. Users may replace the
+library and reverse engineer the application for debugging such changes.
+
+SOIL2 (Martin Lucas Golini, based on work by Jonathan Dummer) includes ETC1
+utilities, copyright 2009 Google Inc., licensed under the Apache License 2.0
+(included in Licenses.txt), and PowerVR definitions from Imagination
+Technologies Limited. See the included source for individual file notices.
+FFmpeg is invoked as a separate user-installed program and is not bundled.
+
+OpenGL Mathematics (GLM), MIT license
+--------------------------------------------------------------------------------
+Copyright (c) 2005 - G-Truc Creation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

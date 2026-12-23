@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'packaging/**'
+      - 'tools/windows-cast/**'
       - '.github/workflows/desktop-installers.yml'
 
 permissions:
@@ -49,8 +50,11 @@ jobs:
           $tools = Join-Path $env:RUNNER_TEMP "drdj-wix"
           dotnet tool install wix --tool-path $tools --version 5.0.2
           $tools >> $env:GITHUB_PATH
+      - name: Build Windows visualizer and verify live buffer
+        if: runner.os == 'Windows'
+        run: python packaging/windows_visuals.py target/windows-visuals
       - name: Build release
-        run: cargo build --release --locked --bin drdjpro-ui-spike --target ${{ matrix.target }}
+        run: cargo build --release --locked --bin drdjpro-ui-spike --target ${{ matrix.target }} ${{ runner.os == 'Windows' && '--features projectm' || '' }}
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
       - name: Build and verify installer

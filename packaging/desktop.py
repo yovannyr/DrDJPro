@@ -1,4 +1,4 @@
-"""Build the native installer from this checkout's default-feature release executable."""
+"""Build the native installer from this checkout's release executable."""
 
 import argparse
 import json
@@ -24,7 +24,7 @@ def output(*args, cwd=ROOT):
 
 def notices(destination, target):
     metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1",
-                                 "--filter-platform", target))
+                                 "--filter-platform", target, *(["--features", "projectm"] if "windows" in target else [])))
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
     pending = [metadata["resolve"]["root"]]
@@ -72,6 +72,7 @@ def windows(binary, work, dest):
         raise ValueError("Missing redistributable x64 C++ runtime")
     subprocess.run(["wix", "build", ROOT / "packaging/windows.wxs", "-arch", "x64",
                     "-d", f"Source={ROOT}", "-d", f"Version={VERSION}", "-d", f"Binary={binary}",
+                    "-d", f"Visuals={ROOT / 'target/windows-visuals'}",
                     "-d", f"Notices={work / 'Licenses.txt'}", "-d", f"RuntimeDir={runtime}",
                     "-d", "RuntimeFiles=" + ";".join(libs), "-pdbtype", "none",
                     "-intermediatefolder", work / "obj", "-o", dest / f"Dr-DJ-Pro-{VERSION}-Windows-x64.msi"],
