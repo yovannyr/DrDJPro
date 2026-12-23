@@ -27,7 +27,7 @@ Der Installer braucht keine Rust-Entwicklungsumgebung. Die Windows-Version ist o
 | Eine Passage verlängern | Bis zu acht Hot Cues pro Deck setzen. Manuelle Loops mit In und Out bestimmen, Auto-Loops aufs Raster legen, verkürzen, verlängern und gespeicherte Loops wieder aufrufen. |
 | Den Übergang spielen | Trim, Dreiband-EQ, Filter, Kanalfader und Crossfader einsetzen. Mit einem passenden Mehrkanalgerät Master und Kopfhörer getrennt ausgeben, Cue und Master im Kopfhörer mischen oder Split Cue nutzen. |
 | Akzente setzen | Drei Effektslots pro Deck mit Delay, Tief- oder Hochpass bestücken. Der One-Shot-Sampler spielt bis zu vier geladene Sounds. |
-| Den Arbeitsplatz einrichten | Classic und Modern nutzen dieselbe Library und dieselben spielbaren Decks A und B. Modern zeigt eingebettete Cover auf den Decks, die gemeinsame Tabelle als Miniaturen. Die Vier-Slot-Ansicht ergänzt die Anzeigeplätze C und D. |
+| Den Arbeitsplatz einrichten | Fluid ist die Startansicht. Unter **Einstellungen → Alle Einstellungen… → Bibliothek & Ansicht → Startansicht** kannst du auch Klassisch, Modern oder Performance wählen. Alle Ansichten nutzen dieselbe Bibliothek und die Decks A und B. Modern zeigt eingebettete Cover auf den Decks, die gemeinsame Tabelle als Miniaturen. Die Vier-Slot-Ansicht ergänzt die Anzeigeplätze C und D. |
 | Hardware und zweiten Bildschirm nutzen | Der MC4000 steuert unter anderem Transport, Jogwheels, Mixer, Pads und Browse/Load. Für passende Geräte gibt es USB-Erkennung und HID-Profile. Ein separates 128 × 64-Statusfenster lässt sich auf einen zweiten Monitor ziehen. |
 | Hilfe und Diagnose | Die App verwaltet Absturzberichte lokal. Du kannst einen Bericht ansehen und die Übermittlung seines Textes freigeben. Binäre Dumps bleiben lokal. |
 

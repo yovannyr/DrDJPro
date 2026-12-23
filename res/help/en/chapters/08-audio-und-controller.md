@@ -48,6 +48,10 @@ The DVS AUDIO button in the USB DEVICE FINDER appears in outputs with DVS suppor
 
 ## Second Display and Additional MIDI Pads
 
-View → Open External Display shows a separate program window. Drag it to your second screen and select Deck A or Deck B. With Track, Loop, Cues, Levels, EQ or Crossfader you configure the display for your position at the console. At 128 x 32, Transport page (32px) switches to the transport page. 128 x 64 offers more space. CLOSE closes the display, the decks continue playing.
+Choose View → Open external display (Alt+Shift+D) to show deck A, deck B or Both decks. Choose the same command again to restore the toolbar. Ctrl+Shift+D toggles it while the window is open.
+
+Press Alt+Shift+V to open the preset manager. Choose Open display if needed, then Visualizer (projectM). Select a preset and click Take live. For a TV on your private network, choose Display → Windows · device name · DLNA → Send live on Windows. Disconnect ends the stream. Audio stays on the computer. Casting requires FFmpeg with libx264. Windows checks PATH first, then %LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe. The app does not change firewall rules.
+
+With Track, Loop, Cues, Levels, EQ or Crossfader you configure the display for your position at the console. At 128 x 32, Transport page (32px) switches to the transport page. 128 x 64 offers more space. CLOSE closes the display, the decks continue playing.
 
 For an additional MIDI pad controller, you press REFRESH in the display window and select the input port, Channel, First note and the strike curve. OPEN PADS connects 16 consecutive notes to the Hot Cues. If the count starts at 36, notes 36 to 43 trigger the eight cues on A and 44 to 51 trigger those on B. Check the strike strength in the status display. After changes, you reopen the input with OPEN PADS. STOP PADS releases the port.
