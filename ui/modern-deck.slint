@@ -78,7 +78,16 @@ export component ModernTrackHeader inherits Rectangle {
                     text: root.loaded ? root.title : @tr("No track loaded");
                     font-size: root.studio ? 23px : 21px; font-weight: 700; color: #f2f5f8; overflow: elide;
                 }
-                Text { text: root.artist; font-size: 15px; color: #b5bec8; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: root.artist; font-size: 15px; color: #b5bec8; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                    if root.section-jump.supported : SectionJumpControl {
+                        compact: true; jump: root.section-jump; deck-label: @tr("Deck ") + root.label;
+                        select-target(i) => { root.select-section(i); }
+                        arm => { root.arm-section(); }
+                        cancel-jump => { root.cancel-section(); }
+                    }
+                }
             }
             Text { text: root.musical-key; color: root.studio ? #b5bec8 : root.accent; font-size: 16px; vertical-alignment: center; }
             Text {
@@ -103,7 +112,8 @@ export component ModernTrackHeader inherits Rectangle {
             }
         }
         ModernOverviewStrip {
-            console: true; height: root.studio ? 27px : 24px; deck-index: root.deck-index; deck-label: root.label;
+            section-mark: root.section-jump.supported ? root.section-jump.mark : -1;
+            height: root.studio ? 27px : 24px; deck-index: root.deck-index; deck-label: root.label;
             peaks: root.peaks; picture: root.overview-picture; colors: root.colors; accent: root.accent;
             playhead: root.playhead; cues: root.cues; loop-start: root.loop-start; loop-end: root.loop-end;
             enabled: root.loaded && root.deck-index < 2;
@@ -121,7 +131,7 @@ export component ModernTrackHeader inherits Rectangle {
             if !root.loaded : Text { text: root.label; color: root.accent; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
         }
         VerticalLayout {
-            spacing: 3px;
+            spacing: root.fluid-compact ? 0px : 3px;
             HorizontalLayout {
                 spacing: root.fluid ? 7px : 0px;
                 if root.fluid : FluidBadge { label: root.label; accent: root.accent; }
@@ -147,7 +157,8 @@ export component ModernTrackHeader inherits Rectangle {
             }
             HorizontalLayout {
                 Text { text: root.artist == "" ? "—" : root.artist; color: ModernTheme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
-                if root.section-jump.supported && !root.fluid-compact : SectionJumpControl {
+                if root.section-jump.supported : SectionJumpControl {
+                    compact: root.fluid;
                     jump: root.section-jump; deck-label: @tr("Deck ") + root.label;
                     select-target(i) => { root.select-section(i); }
                     arm => { root.arm-section(); }

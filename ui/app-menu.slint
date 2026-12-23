@@ -101,9 +101,10 @@ export component AppMenuBar inherits HorizontalLayout {
         { group: @tr("Ansicht"), title: @tr("2 Decks"), binding: @keys(Alt + "2"), action: MenuAction.two-decks },
         { group: @tr("Ansicht"), title: @tr("4 Slots"), binding: @keys(Alt + "4"), action: MenuAction.four-slots },
         { group: @tr("Ansicht"), title: @tr("Externes Display öffnen"), binding: @keys(Alt + Shift + D), action: MenuAction.remote },
-        { group: @tr("Ansicht"), title: @tr("Externe Anzeige"), binding: @keys(Control + Shift + D), action: MenuAction.remote-controls },
         { group: @tr("Ansicht"), title: @tr("Visualizer preset manager"), binding: @keys(Alt + Shift + V), action: MenuAction.visualizer },
         { group: @tr("Ansicht"), title: @tr("Webbrowser öffnen"), binding: @keys(Alt + Shift + W), action: MenuAction.web },
+        // Shortcut overview only. The toolbar opens with the external display.
+        { group: @tr("Ansicht"), title: @tr("Anzeigeleiste umschalten"), binding: @keys(Control + Shift + D), action: MenuAction.remote-controls },
         { group: @tr("Einstellungen"), title: @tr("Alle Einstellungen…"), binding: @keys(Control + ","), action: MenuAction.settings },
         { group: @tr("Einstellungen"), title: @tr("Audioausgang…"), binding: @keys(Alt + Shift + O), action: MenuAction.audio },
         { group: @tr("Einstellungen"), title: @tr("Kopfhörer und Vorhören…"), binding: @keys(Alt + Shift + H), action: MenuAction.headphones },
@@ -156,7 +157,7 @@ export component AppMenuBar inherits HorizontalLayout {
     MenuHeading {
         title: @tr("Ansicht");
         start: 16;
-        count: 10;
+        count: 9;
         commands: root.entries;
         available(action) => { return root.available(action); }
         marked(action) => { return root.marked(action); }
