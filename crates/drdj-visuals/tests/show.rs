@@ -17,9 +17,36 @@ fn scan(p: &Profile) -> Catalog {
         }
     }
 }
+
+fn preset_directory() -> tempfile::TempDir {
+    // macOS may expose TMPDIR through /var -> /private/var. Resolve only
+    // the test fixture's parent. The scanner must still reject linked paths.
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_ancestor_blocks_preset_scan() {
+    let tmp = preset_directory();
+    let real = tmp.path().join("real");
+    let alias = tmp.path().join("alias");
+    fs::create_dir_all(real.join("presets")).unwrap();
+    fs::write(real.join("presets/test.milk"), []).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let mut profile = Profile::default();
+    profile.add(alias.join("presets")).unwrap();
+    let catalog = scan(&profile);
+    assert!(catalog.entries.is_empty());
+    assert!(
+        catalog.errors.iter().any(|e| e.contains("Link:")),
+        "{:?}",
+        catalog.errors
+    );
+}
+
 #[test]
 fn nested_offline_and_profile() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = preset_directory();
     let dir = tmp.path();
     let sub = dir.join("sub");
     fs::create_dir(&sub).unwrap();
@@ -30,7 +57,7 @@ fn nested_offline_and_profile() {
     let a = p.add(dir.into()).unwrap();
     let b = p.add(sub.clone()).unwrap();
     let c = scan(&p);
-    assert_eq!(c.entries.len(), 2);
+    assert_eq!(c.entries.len(), 2, "{:?}", c.errors);
     p.source = Source::Folder(b);
     let ids = c.pool(&p);
     assert_eq!(ids.len(), 1);
@@ -161,12 +188,13 @@ fn beat_and_blend() {
 }
 #[test]
 fn large_catalog() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = preset_directory();
     let mut p = Profile::default();
     p.add(tmp.path().into()).unwrap();
     for i in 0..10000 {
         fs::write(tmp.path().join(format!("{i}.milk")), []).unwrap()
     }
     drop(Scan::start(p.roots.clone()).unwrap());
-    assert_eq!(scan(&p).entries.len(), 10000);
+    let catalog = scan(&p);
+    assert_eq!(catalog.entries.len(), 10000, "{:?}", catalog.errors);
 }

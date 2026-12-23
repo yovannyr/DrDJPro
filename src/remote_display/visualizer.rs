@@ -281,4 +281,11 @@ impl Drop for Worker {
 }
 
 #[cfg(test)]
+pub(super) fn preset_directory() -> tempfile::TempDir {
+    // macOS may expose TMPDIR through /var -> /private/var. Resolve only
+    // the fixture parent, leaving Selection::load's link checks intact.
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+}
+
+#[cfg(test)]
 mod tests;

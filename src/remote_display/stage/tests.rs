@@ -8,7 +8,7 @@ fn setup() -> (AppWindow, Manager, Stage, tempfile::TempDir) {
     v.set_opened(true);
     let c = ui.global::<RemoteControls>();
     c.set_supported(true);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = super::super::visualizer::preset_directory();
     let mut m = Manager::default();
     for name in ["show", "private"] {
         let dir = tmp.path().join(name);
