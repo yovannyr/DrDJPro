@@ -2,6 +2,10 @@
 
 ## Cargar un tema y encontrar el punto correcto
 
+En Fluid, las ondas de resumen y detalle de A y B usan los colores de Performance. C y D muestran los picos en el color de cada deck.
+
+En A o B, pulsa Salto de compás junto al artista y elige un cue o una frase. Con la pista en reproducción y la rejilla válida, pulsa Armar salto. El deck saltará al destino marcado al inicio del siguiente compás. Para anularlo antes, vuelve a abrir Salto de compás y pulsa Cancelar salto.
+
 LOAD en el deck abre el selector de archivos. También puedes arrastrar un tema desde la biblioteca o un archivo de audio compatible al deck A o B. Pausa el deck de destino antes de reemplazarlo. EJECTAR detiene y descarga este deck. Puedes volver a cargar el tema desde su entrada en la biblioteca.
 
 La vista general muestra el tema completo. En la forma de onda detallada puedes ver los golpes individuales, los marcadores de cue y los límites de bucle alrededor de la posición actual. Haz clic en la forma de onda o utiliza el control de posición para saltar a un punto. En Classic, + amplía los detalles y − muestra un fragmento más largo. Después de hacer clic en la forma de onda detallada, también funcionan las teclas + y −. El indicador de tiempo te ayuda a distinguir entre el tiempo transcurrido, el tiempo restante y la duración total.

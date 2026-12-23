@@ -7184,3 +7184,12 @@ msgstr "Enlace de navegador"
 
 msgid "Select TV above, then Send live"
 msgstr "Seleccionar TV arriba y pulsar Enviar directo"
+
+msgid "Startansicht"
+msgstr "Vista inicial"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "No se pudo guardar la vista inicial."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Alternar controles de pantalla"

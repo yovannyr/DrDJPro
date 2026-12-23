@@ -2,6 +2,10 @@
 
 ## Einen Titel laden und die richtige Stelle finden
 
+In Fluid verwenden die Übersicht und die Detailwellenform auf A und B dieselben Farben wie in Performance. Die zusätzlichen Decks C und D zeigen die Pegel in ihrer jeweiligen Deckfarbe.
+
+Klicke neben dem Interpreten auf Deck A oder B auf Takt-Sprung (Bar jump). Wähle einen Cue oder eine Phrase als Ziel. Starte die Wiedergabe mit gültigem Beatgrid und drücke Jump armen. Das Deck springt an der nächsten Taktgrenze zum markierten Ziel. Zum Widerrufen öffnest du Takt-Sprung erneut und wählst vor der Taktgrenze Sprung abbrechen.
+
 LOAD am Deck öffnet die Dateiauswahl. Du kannst auch einen Titel aus der Bibliothek oder eine unterstützte Audiodatei auf Deck A oder B ziehen. Pausiere das Zieldeck vor dem Ersetzen. AUSWERFEN stoppt und entlädt dieses Deck. Über seinen Bibliothekseintrag kannst du den Titel erneut laden.
 
 Die kleine Übersicht zeigt den ganzen Titel. In der Detailwellenform siehst du einzelne Schläge, Cue-Marker und Loopgrenzen um die aktuelle Position. Klicke in die Wellenform oder benutze den Positionsregler, um zu einer Stelle zu springen. In Classic vergrößert + die Details und − zeigt einen längeren Ausschnitt. Nach einem Klick in die Detailwellenform funktionieren dafür auch die Tasten + und −. Die Zeitanzeige hilft dir, verstrichene Zeit, Restzeit und Gesamtdauer zu unterscheiden.

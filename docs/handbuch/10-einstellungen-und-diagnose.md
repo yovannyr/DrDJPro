@@ -7,7 +7,7 @@ Wenn beim Soundcheck etwas fehlt, ist die nächste Beobachtung wertvoller als da
 Öffne Einstellungen → Alle Einstellungen…. Über die Reiter Decks, Audio, Mixer, Bibliothek & Ansicht, Controller und KI erreichst du die einzelnen Bereiche. Mit Esc oder Zurück zu den Decks gelangst du zur Arbeitsfläche.
 
 - **Decks.** Bei verbundenem MC4000 kannst du unter Ansicht zwischen Training und Virtuelle Decks wechseln. Für das Quantisierungsraster lädst du zuerst einen Titel und aktivierst QUANTIZE rechts in der Kopfzeile. Wähle die Rasterweite für A oder B. Bei aktivem Beatgrid lässt Cues einrasten neu gesetzte Cues auf dem Raster landen. Cue am Raster starten steuert den Zeitpunkt des Cue-Sprungs. Loops einrasten richtet Auto-Loops am Raster aus.
-- **Bibliothek & Ansicht.** Wähle Classic, Modern oder Performance als Layout. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
+- **Bibliothek & Ansicht.** Dr. DJ Pro startet standardmäßig in Fluid. Mit Layout wechselst du sofort die Ansicht. Mit Startansicht wählst du Klassisch, Modern, Performance oder Fluid für den nächsten Start. Ein Wechsel über das Menü Ansicht lässt diese Wahl unverändert. Über die Kontrollkästchen blendest du die gewünschten Tabellenspalten ein. Show key and energy on covers zeigt Tonart und Energie direkt auf den Covern an, wenn die Daten vorliegen. REMOTE öffnet das separate Anzeigefenster.
 
 ![Die gemeinsamen Einstellungen trennen Decks, Audio, Mixer, Bibliothek, Controller und KI.](bilder/decks-einrichten.png)
 
@@ -39,9 +39,9 @@ Webseitenton wird außerhalb des DJ-Mixers wiedergegeben. Ein Login auf einer Mu
 
 Der eingebettete Webbrowser steht unter Windows zur Verfügung. Die Offline-Hilfe öffnet sich auf macOS und Linux als native Leseansicht mit Kapitelauswahl.
 
-![Im Menü Ansicht liegt Webbrowser öffnen direkt unter Externes Display öffnen.](bilder/ansicht.png)
+![Im Menü Ansicht findest du Webbrowser öffnen.](bilder/ansicht.png)
 
-*Im Menü Ansicht liegt Webbrowser öffnen direkt unter Externes Display öffnen.*
+*Im Menü Ansicht findest du Webbrowser öffnen.*
 
 ### Vom Fund zum spielbaren Track
 

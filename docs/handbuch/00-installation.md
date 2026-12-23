@@ -16,7 +16,7 @@ Für **Dr. DJ Pro 0.5.0** gibt es vier Installationspakete. Öffne auf der Relea
 
 Auf dem Mac zeigt ** → Über diesen Mac** den passenden Prozessortyp. Steht dort ein Apple-Chip wie **M1** oder **M2**, wähle Apple Silicon. Für einen Intel-Prozessor wähle das Intel-Paket.
 
-**Visualizer unter Windows** · Das MSI enthält projectM und den Windows-Casting-Helfer. Zum Senden ist zusätzlich FFmpeg mit libx264 im PATH nötig. Bei laufendem Visualizer unter **Anzeige** den Eintrag **Windows · Gerätename · DLNA** und **Live senden** wählen. Der Windows-Dienst muss im Netz verfügbar sein. [Anleitung und Grenzen](../specs/43-visualizer-preset-manager/TESTEN.md)
+**Visualizer unter Windows** · Das MSI enthält projectM und den Windows-Casting-Helfer. Der Visualizer benötigt zum Senden FFmpeg mit libx264. Unter Windows sucht er zuerst im PATH und danach unter %LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe. Bei einer WinGet-Installation im Benutzerkonto kannst du die Animation auch mit gekürztem PATH senden. Dr. DJ Pro ändert keine Firewallregeln. Bei laufendem Visualizer unter **Anzeige** den Eintrag **Windows · Gerätename · DLNA** und **Live senden** wählen. Der Windows-Dienst muss im Netz verfügbar sein. [Anleitung und Grenzen](../specs/43-visualizer-preset-manager/TESTEN.md)
 
 ## Download überprüfen
 

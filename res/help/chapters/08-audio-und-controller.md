@@ -48,6 +48,10 @@ Die Schaltfläche DVS AUDIO im USB-GERÄTEFINDER erscheint in Ausgaben mit DVS-U
 
 ## Zweites Display und zusätzliche MIDI-Pads
 
-Ansicht → Externes Display öffnen zeigt ein eigenes Programmfenster. Ziehe es auf deinen zweiten Bildschirm und wähle Deck A oder Deck B. Mit Track, Loop, Cues, Levels, EQ oder Crossfader stellst du die Anzeige für deinen Platz am Pult zusammen. Bei 128 x 32 schaltet Transport page (32px) auf die Transportseite um. 128 x 64 bietet mehr Platz. SCHLIESSEN schließt die Anzeige, die Decks spielen weiter.
+Öffne über Ansicht → Externes Display öffnen (Alt+Umschalt+D) ein zweites Fenster. Wähle Deck A, Deck B oder Beide Decks. Bei geöffnetem Fenster blendet Strg+Umschalt+D die Steuerleiste ein oder aus. Du kannst sie auch über denselben Menüpunkt wieder einblenden.
+
+Öffne den Visualizer-Preset-Manager mit Alt+Umschalt+V. Wähle bei Bedarf Display öffnen, dann Visualizer (projectM). Wähle ein Preset und drücke Live übernehmen. Für einen Fernseher im selben privaten Netz wählst du unter Windows Anzeige → Windows · Gerätename · DLNA → Live senden. Trennen beendet die Übertragung. Der Fernseher erhält nur das Bild. Der Ton bleibt am Audioausgang des Rechners. Der Visualizer benötigt zum Senden FFmpeg mit libx264. Unter Windows sucht er zuerst im PATH und danach unter %LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe. Bei einer WinGet-Installation im Benutzerkonto kannst du die Animation auch mit gekürztem PATH senden. Dr. DJ Pro ändert keine Firewallregeln.
+
+Mit Track, Loop, Cues, Levels, EQ oder Crossfader stellst du die Anzeige für deinen Platz am Pult zusammen. Bei 128 x 32 schaltet Transport page (32px) auf die Transportseite um. 128 x 64 bietet mehr Platz. SCHLIESSEN schließt die Anzeige, die Decks spielen weiter.
 
 Für einen zusätzlichen MIDI-Padcontroller drückst du im Displayfenster AKTUALISIEREN und wählst den Eingangsport, Channel, Erster Ton und die Anschlagkurve. PADS ÖFFNEN verbindet 16 aufeinanderfolgende Noten mit den Hot Cues. Beginnt die Zählung bei 36, lösen die Noten 36 bis 43 die acht Cues auf A aus und 44 bis 51 die auf B. Prüfe die Anschlagstärke in der Statusanzeige. Nach Änderungen öffnest du den Eingang erneut mit PADS ÖFFNEN. PADS STOPPEN gibt den Port frei.

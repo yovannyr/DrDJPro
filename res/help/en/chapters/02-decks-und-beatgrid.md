@@ -2,6 +2,10 @@
 
 ## Loading a track and finding the right spot
 
+Fluid uses the Performance colors for both the overview and the detailed waveform on decks A and B. C and D show peaks in their deck colors.
+
+On deck A or B, click Bar jump beside the artist and choose a cue or phrase. With a valid beatgrid and the track playing, click Arm jump. The deck jumps to the marked target on the next bar. To cancel before then, reopen Bar jump and click Cancel jump.
+
 LOAD on the deck opens the file selection. You can also drag a track from the library or a supported audio file onto Deck A or B. Pause the target deck before replacing. EJECT stops and unloads this deck. You can reload the track via its library entry.
 
 The small overview shows the entire track. In the detailed waveform, you can see individual beats, Cue markers, and loop boundaries around the current position. Click in the waveform or use the position slider to jump to a spot. In Classic mode, + zooms in on the details and − shows a longer section. After clicking in the detailed waveform, the + and − keys also work for this. The time display helps you distinguish between elapsed time, remaining time, and total duration.

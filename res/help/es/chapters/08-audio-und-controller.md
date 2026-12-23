@@ -48,6 +48,10 @@ El botón AUDIO DVS en BUSCADOR DE DISPOSITIVOS USB aparece en salidas con sopor
 
 ## Segunda pantalla y pads MIDI adicionales
 
-Vista → Abrir pantalla externa muestra una ventana de programa independiente. Arrástrala a tu segunda pantalla y selecciona Mesa A o Mesa B. Con Track, Loop, Cues, Levels, EQ o Crossfader, compón la visualización para tu posición en la mesa. Con 128 x 32, Transport page (32px) cambia a la página de transporte. 128 x 64 ofrece más espacio. CERRAR cierra la visualización, los decks siguen reproduciendo.
+Elige Vista → Abrir pantalla externa (Alt+Mayús+D) para mostrar A, B o ambos decks. Repite el comando para recuperar la barra de controles. Con la ventana abierta, Ctrl+Mayús+D muestra u oculta la barra.
+
+Abre el gestor de preajustes con Alt+Mayús+V. Abre la pantalla si hace falta, elige Visualizer (projectM) y activa un preajuste en directo. En Windows, selecciona el televisor de tu red privada con el prefijo Windows y la indicación DLNA. Inicia el envío y desconecta al terminar. El sonido sigue en el ordenador. El envío requiere FFmpeg con libx264. En Windows se busca primero en PATH y luego en %LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe. La aplicación conserva las reglas del cortafuegos.
+
+Con Track, Loop, Cues, Levels, EQ o Crossfader, compón la visualización para tu posición en la mesa. Con 128 x 32, Transport page (32px) cambia a la página de transporte. 128 x 64 ofrece más espacio. CERRAR cierra la visualización, los decks siguen reproduciendo.
 
 Para un controlador de pads MIDI adicional, presiona ACTUALIZAR en la ventana de la pantalla y selecciona el puerto de entrada, Channel, Primera nota y la curva de sensibilidad. OPEN PADS conecta 16 notas consecutivas con los Hot Cues. Si el conteo comienza en 36, las notas 36 a 43 activan los ocho cues de A y las 44 a 51 las de B. Verifica la sensibilidad en la pantalla de estado. Después de los cambios, abre la entrada nuevamente con OPEN PADS. DETENER PADS libera el puerto.

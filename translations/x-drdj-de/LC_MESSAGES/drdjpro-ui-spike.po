@@ -7184,3 +7184,12 @@ msgstr "Browser-Link"
 
 msgid "Select TV above, then Send live"
 msgstr "Oben TV wählen, dann Live senden"
+
+msgid "Startansicht"
+msgstr "Startansicht"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "Startansicht konnte nicht gespeichert werden."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Anzeigeleiste umschalten"

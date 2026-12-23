@@ -508,6 +508,9 @@ fn wire_inner(ui: &AppWindow, output: output::Output) -> (Timer, SessionState) {
     let next_session = Cell::new(0_u64);
     ui.on_show_remote_display(move || {
         if let Some(session) = current.borrow().as_ref().filter(|s| !s.closed.get()) {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<RemoteControls>().set_expanded(true);
+            }
             let _ = session.view.show();
             if session.view.window().is_minimized() {
                 session.view.window().set_minimized(false);
