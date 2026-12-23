@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::fs;
 #[test]
 fn exact_file_parent_and_rejection_without_fallback() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = preset_directory();
     let path = dir.path().join("A.MILK");
     let s = Selection {
         current: Some(path.clone()),
@@ -115,7 +115,7 @@ fn cancelling_a_blocked_load_discards_remaining_candidates_and_draw() {
             Ok(())
         }
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = preset_directory();
     for file in ["a.milk", "b.milk"] {
         fs::write(dir.path().join(file), ORBIT).unwrap();
     }
