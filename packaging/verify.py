@@ -46,7 +46,10 @@ def windows(msi, work, upgrade):
             subprocess.run(["msiexec", "/i", upgrade, "/qn", "/norestart", "/l*v", work / "upgrade.log"], check=True)
             installed = upgrade
         assert shortcut.is_file() and (folder / "Licenses.txt").is_file()
-        assert (folder / "vcruntime140.dll").is_file()
+        for name in ("vcruntime140.dll", "DrDJCast.exe", "projectM-4.dll", "glew32.dll",
+                     "libprojectM-4.1.8.tar.gz", "Visualizer-Licenses.txt"):
+            assert (folder / name).is_file(), name
+        assert b"--internal-projectm-renderer" in exe.read_bytes()
         target = subprocess.check_output(["powershell", "-NoProfile", "-Command",
                     "(New-Object -ComObject WScript.Shell).CreateShortcut($env:DRDJ_TEST_SHORTCUT).TargetPath"],
                     env={**os.environ, "DRDJ_TEST_SHORTCUT": str(shortcut)}, text=True).strip()
@@ -59,7 +62,7 @@ def windows(msi, work, upgrade):
         verify_exe(exe)
     finally:
         subprocess.run(["msiexec", "/x", installed, "/qn", "/norestart", "/l*v", work / "uninstall.log"], check=True)
-    assert not exe.exists() and not shortcut.exists()
+    assert not exe.exists() and not shortcut.exists() and not (folder / "DrDJCast.exe").exists()
 
 
 def mac(dmg, work):

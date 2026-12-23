@@ -1,4 +1,6 @@
 //! Audience-only destinations. A fresh encoder channel belongs to each approval.
+#[cfg(feature = "projectm")]
+use super::dlna::Route;
 use super::{manager::model, Session};
 use crate::{AppWindow, VisualManager};
 use drdj_visuals::lan::{Lan, Screen};
@@ -11,7 +13,7 @@ enum Target {
     Monitor(slint::winit_030::winit::monitor::MonitorHandle),
     Browser(Screen),
     #[cfg(feature = "projectm")]
-    Network(super::dlna::Device),
+    Network(super::dlna::Device, Route),
 }
 impl Target {
     fn label(&self) -> String {
@@ -30,7 +32,9 @@ impl Target {
             }
             Self::Browser(s) => s.label.clone(),
             #[cfg(feature = "projectm")]
-            Self::Network(d) => d.label(),
+            Self::Network(d, Route::Direct) => d.label(),
+            #[cfg(all(feature = "projectm", windows))]
+            Self::Network(d, Route::Windows) => format!("Windows · {}", d.label()),
         }
     }
 }
@@ -195,10 +199,16 @@ impl Targets {
         }
         #[cfg(feature = "projectm")]
         {
-            list.extend(self.devices.iter().cloned().map(Target::Network));
+            for device in &self.devices {
+                #[cfg(windows)]
+                if device.windows_cast_available() {
+                    list.push(Target::Network(device.clone(), Route::Windows));
+                }
+                list.push(Target::Network(device.clone(), Route::Direct));
+            }
             // A TV may no longer advertise while playing. Its HTTP connection
             // determines liveness, never a missed multicast response.
-            if let Some(t @ Target::Network(_)) = &self.sent {
+            if let Some(t @ Target::Network(..)) = &self.sent {
                 if !list.contains(t) {
                     list.push(t.clone())
                 }
@@ -249,7 +259,7 @@ impl Targets {
         self.devices.clear();
         let v = ui.global::<VisualManager>();
         v.set_device_count(-1);
-        if matches!(self.selected, Some(Target::Network(_))) {
+        if matches!(self.selected, Some(Target::Network(..))) {
             self.selected = None;
             v.set_target(-1)
         }
@@ -301,7 +311,7 @@ impl Targets {
             "send" if v.get_active() => {
                 self.refresh(ui, s);
                 let target = self.selected.clone().ok_or("Select display")?;
-                if let Target::Network(device) = &target {
+                if let Target::Network(device, _) = &target {
                     if self.search.is_some() || !self.devices.contains(device) {
                         return Err("Refresh displays".into());
                     }
@@ -339,8 +349,8 @@ impl Targets {
                         }
                         self.projection = Some(view);
                     }
-                    Target::Network(device) => {
-                        self.cast = Some(super::dlna::Cast::start(device.clone())?);
+                    Target::Network(device, route) => {
+                        self.cast = Some(super::dlna::Cast::start(device.clone(), *route)?);
                     }
                     Target::Browser(screen) => {
                         let enc = Encoder::new(screen.clone()).map_err(|e| e.to_string())?;

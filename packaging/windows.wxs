@@ -13,6 +13,11 @@
         <Component Id="Application" Guid="159F45FE-14DA-4034-861F-D761DB9B4729">
           <File Id="AppExe" Source="$(Binary)" Name="Dr. DJ Pro.exe" />
           <File Source="$(Notices)" Name="Licenses.txt" />
+          <File Source="$(Visuals)/DrDJCast.exe" />
+          <File Source="$(Visuals)/projectM-4.dll" />
+          <File Source="$(Visuals)/glew32.dll" />
+          <File Source="$(Visuals)/libprojectM-4.1.8.tar.gz" />
+          <File Source="$(Visuals)/Visualizer-Licenses.txt" />
           <?foreach Library in $(var.RuntimeFiles) ?>
             <File Source="$(RuntimeDir)/$(var.Library)" />
           <?endforeach?>

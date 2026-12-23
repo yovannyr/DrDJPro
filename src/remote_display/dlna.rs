@@ -10,7 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub(super) use stream::Cast;
+pub(super) use stream::{Cast, Route};
 use url::Url;
 const AV: &str = "urn:schemas-upnp-org:service:AVTransport:1";
 const CM: &str = "urn:schemas-upnp-org:service:ConnectionManager:1";
@@ -75,10 +75,14 @@ fn client(ip: Ipv4Addr) -> Result<Client> {
         .map_err(|e| e.to_string())
 }
 fn fetch(request: reqwest::blocking::RequestBuilder) -> Result<String> {
-    let response = request.send().map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status()));
-    }
+    let response = request.send().map_err(|e| {
+        if e.is_timeout() {
+            "Timeout".to_owned()
+        } else {
+            e.to_string()
+        }
+    })?;
+    let status = response.status();
     let mut body = String::new();
     response
         .take(MAX_XML + 1)
@@ -86,6 +90,12 @@ fn fetch(request: reqwest::blocking::RequestBuilder) -> Result<String> {
         .map_err(|e| e.to_string())?;
     if body.len() > MAX_XML as usize {
         return Err("DLNA: oversized response".into());
+    }
+    if !status.is_success() {
+        if value(&body, "errorCode").as_deref() == Some("716") {
+            return Err("716 · TV cannot reach video source".into());
+        }
+        return Err(format!("HTTP {status}"));
     }
     Ok(body)
 }
@@ -116,8 +126,15 @@ fn soap(c: &Client, url: &Url, service: &str, action: &str, args: &str) -> Resul
     let body = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:{action} xmlns:u="{service}">{args}</u:{action}></s:Body></s:Envelope>"#
     );
+    let request = c.post(url.clone());
+    // Some TVs probe the stream for five seconds before returning fault 716.
+    let request = if action == "SetAVTransportURI" {
+        request.timeout(Duration::from_secs(9))
+    } else {
+        request
+    };
     fetch(
-        c.post(url.clone())
+        request
             .header("Content-Type", "text/xml; charset=\"utf-8\"")
             .header("SOAPAction", format!("\"{service}#{action}\""))
             .body(body),

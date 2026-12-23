@@ -14,6 +14,16 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
+mod native;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    Direct,
+    #[cfg(windows)]
+    Windows,
+}
+
 type Frames = Arc<ArrayQueue<(Instant, Vec<u8>)>>;
 type Stop = Arc<AtomicBool>;
 type Segments = Arc<Mutex<VecDeque<(u64, Arc<Vec<u8>>)>>>;
@@ -28,7 +38,7 @@ pub(crate) struct Cast {
     pub events: mpsc::Receiver<Result<()>>,
 }
 impl Cast {
-    pub fn start(device: Device) -> Result<Self> {
+    pub fn start(device: Device, route: Route) -> Result<Self> {
         let frames = Arc::new(ArrayQueue::new(1));
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, events) = mpsc::channel();
@@ -43,7 +53,11 @@ impl Cast {
             .spawn(move || {
                 let _guard = SESSION.lock().unwrap_or_else(|e| e.into_inner());
                 if !stop.load(Ordering::Acquire) {
-                    let result = run(&device, frames, stop.clone(), &tx);
+                    let result = match route {
+                        Route::Direct => run(&device, frames, stop.clone(), &tx),
+                        #[cfg(windows)]
+                        Route::Windows => native::run(&device, frames, stop.clone(), &tx),
+                    };
                     stop.store(true, Ordering::Release);
                     if let Err(e) = result {
                         let _ = tx.send(Err(e));
@@ -111,61 +125,64 @@ impl Drop for Process {
         let _ = self.0.wait();
     }
 }
-fn encode(frames: Frames, segments: Segments, stop: Stop) -> Result<Process> {
+fn start_encoder(frames: Frames, stop: Stop, output: Stdio, route: Route) -> Result<Process> {
+    let mut command = program("ffmpeg")?;
+    command.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        "1280x720",
+        "-r",
+        "25",
+        "-i",
+        "pipe:0",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-threads",
+        "2",
+        "-preset",
+        "ultrafast",
+        "-tune",
+        "zerolatency",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "25",
+        "-sc_threshold",
+        "0",
+        "-b:v",
+        "4000k",
+        "-maxrate",
+        "6000k",
+        "-bufsize",
+        "4000k",
+        "-pat_period",
+        "10",
+        "-sdt_period",
+        "10",
+    ]);
+    match route {
+        Route::Direct => command.args(["-muxdelay", "0"]),
+        // Windows probes both ends of a seekable MPEG-TS source. Keep its
+        // buffer advancing even during black or very low motion passages.
+        #[cfg(windows)]
+        Route::Windows => command.args(["-muxdelay", "0.7", "-muxrate", "7500k"]),
+    };
     let mut child = Process(
-        program("ffmpeg")?
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb24",
-                "-s",
-                "1280x720",
-                "-r",
-                "25",
-                "-i",
-                "pipe:0",
-                "-an",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "2",
-                "-preset",
-                "ultrafast",
-                "-tune",
-                "zerolatency",
-                "-pix_fmt",
-                "yuv420p",
-                "-g",
-                "25",
-                "-sc_threshold",
-                "0",
-                "-b:v",
-                "4000k",
-                "-maxrate",
-                "6000k",
-                "-bufsize",
-                "4000k",
-                "-pat_period",
-                "10",
-                "-sdt_period",
-                "10",
-                "-muxdelay",
-                "0",
-                "-f",
-                "mpegts",
-                "pipe:1",
-            ])
+        command
+            .args(["-f", "mpegts", "pipe:1"])
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(output)
             .spawn()
             .map_err(|e| e.to_string())?,
     );
     let mut input = child.0.stdin.take().ok_or("ffmpeg stdin")?;
-    let output = child.0.stdout.take().ok_or("ffmpeg stdout")?;
     let done = stop.clone();
     thread::Builder::new()
         .name("cast-rgb".into())
@@ -189,6 +206,12 @@ fn encode(frames: Frames, segments: Segments, stop: Stop) -> Result<Process> {
             }
         })
         .map_err(|e| e.to_string())?;
+    Ok(child)
+}
+
+fn encode(frames: Frames, segments: Segments, stop: Stop) -> Result<Process> {
+    let mut child = start_encoder(frames, stop.clone(), Stdio::piped(), Route::Direct)?;
+    let output = child.0.stdout.take().ok_or("ffmpeg stdout")?;
     thread::Builder::new()
         .name("cast-ts".into())
         .spawn(move || {

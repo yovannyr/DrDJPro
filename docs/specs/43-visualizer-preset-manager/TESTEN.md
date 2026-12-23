@@ -13,12 +13,20 @@
 
 1. Rechner und Empfänger mit demselben vertrauenswürdigen privaten Netz verbinden. Am TV die Medienwiedergabe über das Netzwerk zulassen.
 2. Bei laufendem Visualizer im Manager **Anzeige** öffnen. Die Suche startet automatisch. Bei Bedarf **Displays suchen** anklicken und auf das Ende der Suche warten.
-3. Im Zielmenü den Gerätenamen mit **DLNA** auswählen und **Live senden** drücken. Eine Anfrage auf dem Fernseher gegebenenfalls bestätigen. **Browser-Link** ist nur für die Browseransicht nötig.
+3. Unter Windows zuerst **Windows · Gerätename · DLNA** wählen. Für die direkte Verbindung alternativ den Eintrag ohne Windows-Präfix auswählen und **Live senden** drücken. Eine Anfrage auf dem Fernseher gegebenenfalls bestätigen. **Browser-Link** ist nur für die Browseransicht nötig.
 4. Preset wechseln und das Bild prüfen. **Trennen** beendet den Stream. Der Fernseher kann gepufferte Bilder noch einige Sekunden zeigen. Vor dem Wechsel in ein anderes Netz die Verbindung trennen.
 
 Als Sender benötigt DRDJ Pro unter Windows oder Linux einen aktiven projectM-Renderer und FFmpeg mit libx264 im PATH. Auf macOS ist der projectM-Renderer derzeit deaktiviert. Gesendet wird nur das Live-Bild in 720p mit 25 Bildern/s ohne Ton. Das Netzwerkvideo ist zeitversetzt und läuft über unverschlüsseltes HTTP. DRDJ Pro öffnet keine Firewallregeln. Bei fehlendem Bild die Erreichbarkeit im privaten Netz und die Unterstützung für H.264 in MPEG-TS prüfen.
 
 Google Cast benötigt zusätzlich ein aktuelles [catt](https://github.com/skorokithakis/catt) im PATH. Direkte AirPlay-Wiedergabe setzt einen Empfänger voraus, der Video über das ältere HTTP-Verfahren akzeptiert. Diese beiden Übertragungswege sind experimentell. Bei erforderlicher Kopplung ein vom Betriebssystem bereitgestelltes erweitertes Display verwenden, etwa Miracast unter Windows.
+
+### Windows und „Wiedergabe auf Gerät“
+
+Das MSI enthält ab 0.5.0 den Helfer `DrDJCast.exe`. Der Windows-Eintrag nutzt den bereits eingerichteten Windows-Streamingdienst. DRDJ Pro verlangt keine Administratorrechte und ändert keine Firewallregeln. Das Gerät muss unter Windows erreichbar sein. Bei Problemen zuerst mit „Wiedergabe auf Gerät“ im Explorer eine Videodatei testen. Wenn die Windows-Komponenten fehlen oder durch Richtlinien gesperrt sind, kann die App die Übertragung nicht erzwingen.
+
+Die Übertragung benötigt etwa 7,5 Mbit/s. Die Zeitanzeige des Fernsehers kann bei Live-Video auf wenigen Sekunden stehen bleiben. Spulen und Pause am Fernseher sind nicht vorgesehen. Vor einer durchgehenden Show von sieben Stunden oder mehr die Ausgabe in einer Pause neu starten. **Disconnect** trennt die Verbindung.
+
+Der Eintrag ohne Windows-Präfix nutzt einen HTTP-Server in DRDJ Pro. DLNA-Fehler 716 bedeutet, dass der Fernseher die angegebene Videoquelle nicht abrufen konnte. Ob die Firewall die Ursache ist, lässt sich daraus allein nicht ableiten.
 
 ### Mac oder Linux-Rechner als Empfänger
 
