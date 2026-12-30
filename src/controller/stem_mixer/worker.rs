@@ -38,6 +38,8 @@ impl Work {
                 let mut source = std::fs::File::open(path).map_err(|e| e.to_string())?;
                 PreparedStems::cached(&mut source, cancel)
             } else {
+                #[cfg(all(test, feature = "ml-import"))]
+                crate::controller::tests::STEM_JOBS.fetch_add(1, Ordering::Relaxed);
                 PreparedStems::prepare(path, cancel, |frames| {
                     extracting = true;
                     let fraction = if *seconds > 0. {

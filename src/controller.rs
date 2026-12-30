@@ -11514,7 +11514,7 @@ mod dvs_tests {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     include!("controller/analysis_batch_qualification.rs");
 
     mod sync_qualification {
@@ -15398,6 +15398,81 @@ mod tests {
         }
         finish_search(c);
     }
+
+    #[cfg(feature = "ml-import")]
+    pub(super) static STEM_JOBS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    #[cfg(feature = "ml-import")]
+    pub(crate) fn assert_no_stem_jobs() {
+        assert_eq!(STEM_JOBS.load(Ordering::Relaxed), 0);
+        // The old analyzer called PreparedStems::configured directly, bypassing
+        // the UI worker. Even a failed cache miss creates the cache directory.
+        let cache = drdjpro_ui_spike::prepared_stems::cache_directory().unwrap();
+        assert!(
+            !cache.try_exists().unwrap(),
+            "unexpected direct preparation"
+        );
+    }
+
+    #[cfg(feature = "ml-import")]
+    pub(crate) fn check_explicit_stem_preparation() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48_000);
+        let c = AudioController::wire(
+            &ui,
+            Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48_000)),
+            Arc::new(|| None),
+            Arc::new(|| None),
+        );
+        let file = wav_file(8192, 48_000);
+        c.import_paths(vec![file.path().into()]);
+        assert!(ui.get_library_busy());
+        finish_import(&c);
+        assert!(c.library.borrow().has_analysis_targets());
+        assert_no_stem_jobs();
+
+        for reanalyze in [false, true] {
+            if reanalyze {
+                ui.invoke_reanalyze_library();
+            } else {
+                ui.invoke_analyze_library();
+            }
+            assert!(ui.get_library_busy());
+            assert_eq!(ui.get_analysis_total(), 1);
+            assert_eq!(ui.get_analysis_succeeded(), 0);
+            finish_import(&c);
+            assert_eq!(ui.get_analysis_succeeded(), 1);
+            assert!(!c.library.borrow().has_analysis_targets());
+            assert_no_stem_jobs();
+        }
+
+        ui.invoke_toggle_analysis_mark(1);
+        let dialog = ui.global::<crate::StemDialog>();
+        let wait = || {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while dialog.get_busy() {
+                assert!(Instant::now() < deadline, "stem worker stalled");
+                c.tick();
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        dialog.invoke_open_editor();
+        wait();
+        assert_eq!(dialog.get_marked(), 1);
+        assert_no_stem_jobs();
+        dialog.invoke_action(1); // Prepare marked
+        assert!(dialog.get_busy());
+        wait();
+        assert_eq!(STEM_JOBS.load(Ordering::Relaxed), 1);
+        assert!(drdjpro_ui_spike::prepared_stems::cache_directory()
+            .unwrap()
+            .is_dir());
+        assert!(dialog.get_status().starts_with("0/1 prepared"));
+        assert!(!dialog.get_ready());
+    }
+
     #[test]
     fn import_completion_barrier_accepts_results_consumed_by_an_earlier_tick() {
         use slint::Model;

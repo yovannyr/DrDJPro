@@ -241,7 +241,8 @@ fn read_files(
     cancel.check()?;
     Ok(result)
 }
-/// Preserves the optional A2 analysis on newly confirmed sources. Called on an import worker.
+/// Only A2 or beat analysis opts a readable import into a full decode.
+/// Stem preparation is a separate, explicit job.
 pub(crate) fn analyze_import_metadata(
     path: &Path,
     metadata: &mut crate::track_metadata::TrackMetadata,
@@ -250,7 +251,6 @@ pub(crate) fn analyze_import_metadata(
     #[cfg(feature = "ml-import")]
     if crate::import_inference::configured().is_some()
         || std::env::var_os("DRDJ_BEAT_MODELS").is_some()
-        || std::env::var_os("DRDJ_STEM_MODELS").is_some()
     {
         match crate::audio_analyzer::AudioAnalyzer::analyze_cancellable(path, cancel) {
             Ok(analysis) if analysis.validate() => metadata.analysis = Some(analysis),
@@ -2885,6 +2885,35 @@ mod tests {
         assert!(validate_prep_queue(&[0]).is_err());
     }
     use super::*;
+
+    #[cfg(feature = "ml-import")]
+    #[test]
+    fn stem_models_alone_do_not_trigger_import_analysis() {
+        use crate::audio_analyzer::stem_test;
+        use std::{env, sync::atomic::Ordering};
+
+        if env::var_os(stem_test::CHILD).is_none() {
+            stem_test::run_isolated(
+                "library::tests::stem_models_alone_do_not_trigger_import_analysis",
+                stem_test::Config::ModelsOnly,
+            );
+            return;
+        }
+
+        assert!(env::var_os("DRDJ_STEM_MODELS").is_some());
+        assert!(crate::import_inference::configured().is_none());
+        assert!(env::var_os("DRDJ_BEAT_MODELS").is_none());
+        let file = crate::test_support::wav_file(8192, 48_000);
+        let batch = inspect_paths(vec![file.path().into()]);
+        // Only a readable import reaches analyze_import_metadata.
+        assert!(batch.review.unavailable.is_empty());
+        assert_eq!(batch.paths, [file.path().canonicalize().unwrap()]);
+        let metadata = &batch.metadata[0].1;
+        assert!(metadata.scanned && metadata.error.is_none());
+        assert_eq!(stem_test::CANCELLABLE_CALLS.load(Ordering::Relaxed), 0);
+        assert!(metadata.analysis.is_none());
+    }
+
     #[test]
     fn smart_crate_search_combines_saved_rule_and_user_query_and_tracks_metadata_changes() {
         let paths = [
