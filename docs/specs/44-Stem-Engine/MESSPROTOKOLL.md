@@ -1,0 +1,84 @@
+# H0 · Messprotokoll 1
+
+[Geltungsbereich und Ziele](SPEC_HYBRID_STEM_ENGINE_DE.md) · [Entscheidung und Grenzwerte](ADR.md) · [Arbeitspakete](tasks.json)
+
+**Stand vor der Messung.** Es liegen hier keine Geräte-, Lizenz-, Korpus- oder Hörnachweise vor. Das Node-Werkzeug prüft und aggregiert exportierte Rohbeobachtungen für SC-H02–06 und gepaarte Scores für SC-H11. Es nimmt selbst weder Audio noch Controllerereignisse auf. Ein vollständiger Zahlenbericht ist ein Teil des Prüfprotokolls. Alle manuellen Kriterien bleiben gesondert nachzuweisen.
+
+## Reihenfolge und Ablage
+
+H0-01 dokumentiert die geprüften Pfade und Befunde im [Bestand](BESTAND.md). H0-02 hält Architektur, Plattformen und Lizenzfragen im [ADR](ADR.md) fest. H0-03 umfasst dieses Protokoll, [Harness](harness.mjs), [Regressionstests](harness.test.mjs) und die [Aufgabenliste](tasks.json). Befehle und Ergebnis stehen im Abschnitt „Reproduzieren“.
+
+`tasks.json` ist die Arbeitsreihenfolge H1 → H5. Jeder Auftrag folgt direkt auf den vorherigen Eintrag. `paths` nennt vorhandene, vom Repository-Stamm aus adressierte Dateien für den **künftigen** Auftrag. `acceptance` verknüpft Auftrag und SC, `tests` enthält Startbefehle. Je Auftrag passende neue Regressionen ergänzen und sicherstellen, dass die Filter tatsächlich Tests ausführen. Zu jeder ID Basisstand, geänderte Dateien, Befund, Kommandos, Ergebnisse und ausstehende native Schritte protokollieren. Ein fehlender Beleg bleibt offen. H2 muss den Prepare-Pfad eigenständig abnehmen können.
+
+| Gate | Aufträge | Nachweis |
+|---|---|---|
+| H1 | H1-01 bis H1-09 | Explizite Analyse, Importregression, Backend und Paket, Cache, Batch, Transfer und Qualität · SC-H01/02/09/11/12/13/14 |
+| H2 | H2-01 bis H2-07 | Intel 2014 zuerst, Wiedergabe, Mixer, Tastatur, MIDI und Last · SC-H02/03/04/07/08/09/14 |
+| H3 | H3-01 bis H3-03 | Geräteprofil, On Load und Auto, eigener Korpus- und Hörtest vor Freigabe · SC-H05/07/10/11 |
+| H4 | H4-01 bis H4-03 | Segmentbetrieb, Pad und Live-Sperre · SC-H06/07/10/11 |
+| H5 | H5-01 bis H5-04 | Upgrade, Distribution, physische Matrix, Regression und Doku · SC-H01–H14 |
+
+## Reproduzieren
+
+Node.js 22 mit Standardbibliothek genügt. Vom Repository-Stamm aus ausführen.
+
+```sh
+node --test docs/specs/44-Stem-Engine/harness.test.mjs
+node docs/specs/44-Stem-Engine/harness.mjs --fixture fixture.json
+node docs/specs/44-Stem-Engine/harness.mjs --measure lauf.json
+```
+
+Die JSON-Namen stehen für lokale Eingaben. `-` liest stattdessen stdin. Die Tests erzeugen alle Fixtures im Speicher.
+
+**H0-Korrekturlauf vom 30.12.2026** · Node 22.23.4 unter Windows. Die Sandbox blockierte den vom Standardbefehl gestarteten Kindprozess mit `spawn EPERM`. Mit `node --experimental-test-isolation=none --test docs/specs/44-Stem-Engine/harness.test.mjs` bestanden alle 24 Tests im selben Prozess, einschließlich der Prüfung der 26 Aufträge und ihrer Dateipfade. Der neue Rust-Test zum Importauslöser ist in H1-01 anzulegen. H0 prüft hier die Aufgabenliste. Keine Produktabnahme.
+
+**Synthetisches Beispiel für SC-H04** · Der erste Befehl wertet die eingebaute Fixture aus, der zweite zeigt die Eingabedaten. Kontrollwerte sind `n=30`, `p95=29`, `max=30` ms. Keine Aufnahme, kein realer Messwert.
+
+```sh
+node docs/specs/44-Stem-Engine/harness.mjs --fixture
+node --input-type=module -e "import { example } from './docs/specs/44-Stem-Engine/harness.mjs'; console.log(JSON.stringify(example(), null, 2))"
+```
+
+- `--fixture` akzeptiert ausschließlich `kind="synthetic"` mit `source="synthetic"` in **jeder** Zeile. Keine Aufnahme-Hashes. Ausgaben und Beispieldaten nie in die Abnahmeablage übernehmen.
+- `--measure` verlangt `kind="measurement"`, `captureSha256` des separat archivierten Rohprotokolls und die unten definierte Quelle je Zeile. Die Eingabe stammt aus der Messung. Das Werkzeug prüft Struktur und Herkunftskennzeichen. Die prüfende Person gleicht Hash, Rohdaten, Geräteaufbau, Rechte und tatsächlichen Cachezustand unabhängig ab. JSON allein kann die Herkunft nicht beglaubigen.
+- Bericht auf stdout mit Kontext, Typ, Kennzahlen, `violations` und immer `release=false`. Exit 0 bedeutet rechnerisch innerhalb der Grenzen, 1 mindestens eine Grenzüberschreitung und 2 ungültige Eingabe ohne Teilbericht. Keine Dateien oder Netzaufrufe durch die Auswertung außer dem Lesen der angegebenen Eingabe.
+
+## Eingabevertrag
+
+Pro Datei genau ein SC, eine unveränderte Konfiguration, eine Last und ein Modus. Die Felder heißen `kind`, `sc`, `context`, `tracks`, `series`, dazu `repetitions` für Zeit- und Driftreihen, sowie nur bei Messungen `captureSha256`. Keine Zusatzfelder. Hashes sind je 64 kleine Hexzeichen.
+
+- `context` enthält als Text `runId`, `build` (Revision und Release-Build), `os` mit Version, `arch`, `cpu`, `simd`, `gpu`, `driver`, `runtime`, `interface`, `model` mit Version, `weightsSha256` (Hash des fest geordneten Gewichtemanifests), `backend`, `profile` mit Präzision, `corpus` mit Version und `mode` (`prepare`, `on-load` oder `on-demand`). Bei Cache-Wiedergabe Modell aus Paket, bei fehlender Runtime oder GPU ausdrücklich `none`.
+- Ganze Zahlen für `cores`, `ramMiB`, `vramMiB` (ggf. 0), `sampleRate` in Hz, `bufferFrames`, `decks` (2 oder 4) und `jobs` (gleichzeitige Jobs, bei Inferenz mindestens 1). Zusätzlich im Rohprotokoll Zeit, Tester, Firmware, Modellparameter, Treiberstände, Aufnahmeweg und Kalibrierung, Ressourcenverlauf und deklarierte Hintergrundlast. Nur pseudonyme IDs verwenden, lokal halten, keine Audioinhalte oder privaten Pfade in Telemetrie.
+- `tracks` ordnet eindeutige Titel-IDs einem Tracktyp zu, z. B. `{"t01":"salsa","t02":"rock"}`. Vorab mindestens zwei unterschiedliche Typen festlegen und alle Titel in jeder Gruppe verwenden. Reihenfolge vorab mischen und protokollieren. `repetitions` ist die **vorab** festgelegte Anzahl je Gruppe, mindestens 30. `series` enthält genau die benannten Gruppen als Arrays dieser Länge. Jede Zeile hat `trial` (1 bis N lückenlos in Reihenfolge), `track` (ID), `source` und die unten genannten Werte. Fehlversuche, Timeout, Abbruch oder Aussetzer mitprotokollieren. Eine solche Reihe gilt nicht als bestanden. Keine fehlenden Werte auffüllen, Ausreißer entfernen oder die Sollzahl nachträglich senken.
+- Das CLI vergleicht jede JSON-Zahl mit der Dezimaldarstellung des eingelesenen Werts. Gleiche Werte wie `350.0` und `3.5e2` sind zulässig. Bei Präzisionsverlust wie `350.00000000000001` → `350` bricht es mit Exit 2 ohne Bericht ab.
+- Numerisch aufsteigend sortieren, p95 nach Nearest Rank mit Rang `ceil(0,95 × N)` ab 1 und Maximum je Metrik und Gruppe ausgeben. Vor Vergleich nicht runden. Cold bedeutet Modell entladen, warm bedeutet Modell geladen, jeweils ohne vorberechnete Daten oder Segmentreste. Cache-hit bedeutet vollständiges validiertes Paket ohne Modellstart. Vor jedem Versuch den Zustand erneut herstellen. Cold separat berichten. Nur Warmwerte gegen die Ziele von SC-H05/06 bewerten.
+
+| SC und Modus | Schlüssel in `series` | Quelle und Messwerte je Zeile | Numerische Grenze |
+|---|---|---|---|
+| SC-H02 je Modus | `play`, `seek`, `loop`, `tempo`, `keylock` | `impulse` · `vocals`, `drums`, `bass`, `other` als vorzeichenbehaftete ganzzahlige Sampleversätze gegen den kompensierten Referenzimpuls. Schlechtesten Impuls der jeweiligen Fahrt verwenden. | Spannweite einschließlich Referenz 0 maximal 1 Sample |
+| SC-H03 Prepare | `cache-hit/mc4000`, `cache-hit/keyboard` | `loopback` · `triggerFrame`, `audibleFrame` ab realem Pad bzw. Taste ohne Controller | p95 ≤50 ms und max ≤100 ms in beiden Gruppen |
+| SC-H04 Prepare | `cache-hit` | `monotonic` · `deckReadyMs` und `stemReadyMs` ab demselben Ladebeginn, zusätzliches Delay = max(0, Stem minus Deck) | p95 ≤250 ms, kein Warten auf Stems |
+| SC-H05 On Load | `cold`, `warm` | `monotonic` · `durationMs` = 240000, `windowMs` bis zum ersten wirklich nutzbaren Fenster und `completeMs` bis zum vollständigen Ergebnis, jeweils seit Load | warm Fenster p95 ≤2000 ms, kompletter Titel ≤60000 ms |
+| SC-H06 On Demand | `cold`, `warm` | `loopback` · `triggerFrame`, `audibleFrame`, `processingMs` inklusive Decode, Inferenz und Übergabe, `audioMs` neu abspielbare Nutzdauer ohne doppelte Überlappung | warm p95 ≤1000 ms, max ≤2000 ms und RTF = processingMs / audioMs durchgängig ≤0,8 |
+
+Bei Messungen für SC-H05/06 enthält jede Zeile zusätzlich den beobachteten Startzustand. `cacheHit` muss false sein, `modelLoaded` bei cold false und bei warm true. SC-H06 erfordert außerdem `playing=true`. Jede Messung erfordert eine konkrete Modellangabe. Bei Prepare gilt das Modell aus dem Paket auch bei `runtime="none"`. Bei On Load und On Demand müssen auch `runtime` und `backend` schon beim Kaltstart konkret benannt sein. Die Kennung `fixture` für Lauf oder Korpus bleibt Testdaten vorbehalten.
+
+Für SC-H03/06 Schaltkontakt und tatsächlichen analogen Ausgang auf derselben kalibrierten Aufnahmeuhr erfassen. `sampleRate` gilt für diese Framezählung und den getesteten Ausgang. Messweg und Auflösung protokollieren. Wiederholbar markierte aktive Passage und unveränderte Kontrollwiedergabe ausrichten. Als Beginn der Änderung die erste Abweichung über der vorab fixierten Rauschgrenze verwenden, die mindestens 1 ms anhält. Abweichung und Hörbarkeit an der Aufnahme gegenprüfen. Latenz in ms = `1000 × (audibleFrame − triggerFrame) / sampleRate`. Kein Abzug der Gerätelatenz. UI-, MIDI- und Renderzeit allein sind unzulässig. Für SC-H06 am spielenden Deck zusätzlich Original bis zur Übernahme, korrekte Position nach Sprung sowie RTF über fortlaufende Fenster unter Last prüfen.
+
+## SC-H11 · Referenzen und Hörtest
+
+1. **Korpus vor Auswahl des Profils einfrieren.** Mindestens zwölf unterschiedliche rechtmäßig verfügbare Mehrspuraufnahmen oder eigene Mixe, je mindestens zwei Merengue, Bachata, Salsa, Reggaetón, Pop und Rock. Typcodes `merengue`, `bachata`, `salsa`, `reggaeton`, `pop`, `rock`. Trockene und verhallte Stimmen, verschiedene Tempi, dichte Percussion, Bässe und ruhige Passagen abdecken. Kein Tuning auf der Abnahmemenge. Ohne Rechtebeleg kein Eintrag.
+2. **Lokales Manifest.** Je ID Nutzungsbeleg, Herkunft, Version, Genre, Tempo, Gesang/Hall, Rate, Kanäle, Frames, Ausrichtungsdelay, Hash der vier zugeordneten Referenzspuren und ihrer unverzerrten linearen Summe dokumentieren. Alle Rollen im Titel aktiv. Hörstellen mit Transienten, Pausen und tatsächlichen Segmentgrenzen vorab markieren. Offline, On Load und Live auf denselben Titeln mit eigenem Modell-, Parameter- und Buildstand auswerten. Live am laufenden Deck ohne Cache inklusive Fensterrändern erfassen.
+3. **Objektive Baseline.** Ganze Spur auf derselben Zeitachse auswerten. Nur deklarierten Systemversatz kompensieren. Kein nachträgliches Optimieren pro Stem. Je Kanal DC abziehen, L/R aneinanderhängen. Für Referenz `s` und Schätzung `x` in Float64 berechnen. `p = s × dot(x,s)/dot(s,s)`, `SI-SDR = 10 log10(dot(p,p)/dot(x-p,x-p))` in dB. Zweimal rechnen, für den getrennten Stem und für den unveränderten Summenmix gegen dieselbe Einzelspur. Stille Referenz, nicht endliche Scores oder fehlende Frames machen den Vergleich ungültig. Auswerteskript mit Version und Eingabehashes archivieren.
+4. **Übergabe.** Für SC-H11 entfällt `repetitions`. `series.reference` ist ein Objekt mit genau einer Zeile pro ID aus `tracks`. Je Zeile `source="reference"` bei Messung sowie `vocals`, `drums`, `bass`, `other`, jeweils ein Objekt mit `estimateDb` und `mixDb`. Gewinn je Titel = Schätzung minus Mix. Ungewichteter Median je Stem, bei gerader Zahl Mittel der beiden mittleren Werte. Die [verbindlichen Grenzen](ADR.md#sc-h11--verbindliche-qualitätsgrenze) gelten getrennt für jede Rolle. Der Code wertet die Scores aus, eine eigenständige Prüfung der Referenzen bleibt erforderlich.
+5. **Hörtest.** Drei unabhängige Personen vergleichen anonymisiert Referenz und Kandidat im Solo sowie im Mix mit stummgeschalteter Zielspur. Reihenfolge pro Person und Titel randomisieren, Seed und Auflösung getrennt ablegen. Identische Ausschnitte, gleiche Kette, per konstantem Gain auf höchstens 0,2 LU Differenz nach BS.1770 angleichen, keine Dynamikbearbeitung oder Übersteuerung. Bleed, Transienten, Bass, Groove, Vocal-Klarheit und Chunk-Grenzen einzeln von 1 (unbrauchbar) über 3 (einsetzbar) bis 5 (transparent) bewerten. Titel, Stelle, Rolle, Profil, Pegel, Bewertung und Artefakt je Person festhalten. Je Titel und Merkmal ist der Median der drei Bewertungen mindestens 3 erforderlich. Eine 1 löst eine dokumentierte Gegenprobe aus. Bestätigte Unbrauchbarkeit oder offener Widerspruch sperrt das Profil. Kein automatischer Hörentscheid.
+
+## Weitere Pflichtnachweise
+
+| SC | Gesondertes Rohprotokoll |
+|---|---|
+| SC-H01 / SC-H12 | ≥20 lokale Titel, Fortschritt, Cancel und Reopen ohne Inferenz. Originalhash vor/nach, Pins, LRU, Budget, Dubletten, Umzug, geänderte/fehlende Dateien, kaputter Export, Speicher voll und Prozess-/Stromabbruch. Null Originalverlust oder falsches Ready. |
+| SC-H07 | Je Modus und unterstützter 2-/4-Deck-Kombination mindestens 60 min echte Wiedergabe, Auftrittsprofil zusätzlich 4 h. Track-, Pad-, Loop- und Seek-Wechsel mit Hintergrundjobs. CPU/RAM/VRAM, Callback-Zeiten (p95/max), Frist `1000 × bufferFrames / sampleRate` ms und Fristverletzungen erfassen. Null Underruns, Dropouts, Clipping oder falsche Decks. |
+| SC-H08 / SC-H09 | Windows → Intel 2014 zuerst, Windows ↔ Linux/macOS, mindestens ein unterstützter Apple-Silicon-Test. Offline ohne KI-Backend importieren und spielen. Reale MC4000-Pads 1–4 beidseitig, Solo/Mute, Shift, Rückkehr, LED, Hotplug, PFL, PA und Kopfhörer. Zweites MIDI-Profil gesondert. |
+| SC-H10 | Probe negativ, fehlendes Modell, OOM, Jobabbruch, Suspend, Gerätewechsel, Ressourcenabfall, wechselnde Modi und Override versuchen. Original hörbar ohne Sprung, korrekter Grund, kein nachträglicher Befehl. |
+| SC-H13 / SC-H14 | Rechte je Komponente, reproduzierbares Paket und Offline-Installation, keine unerwartete Übertragung. CI und native Smoke-Tests einschließlich Library, Prepare, Auto Play, Grid, Hot Cues, Crossfader, Mixer, Controller und normaler Wiedergabe. Bestehende Specs separat bilanzieren. |

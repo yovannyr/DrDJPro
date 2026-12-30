@@ -1,0 +1,305 @@
+// H0: one configuration and one criterion per capture. See MESSPROTOKOLL.md.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const stems = ['vocals', 'drums', 'bass', 'other'];
+const modes = ['prepare', 'on-load', 'on-demand'];
+const phases = ['cold', 'warm'];
+
+function check(ok, field) {
+  if (!ok) throw new Error(`Fehlende oder ungültige Messdaten (${field})`);
+}
+
+function fields(data, keys, label) {
+  check(data && typeof data === 'object' && !Array.isArray(data)
+    && Object.keys(data).length === keys.length && keys.every(k => Object.hasOwn(data, k)), label);
+}
+
+const text = v => typeof v === 'string' && v.trim() !== '' && v === v.trim();
+const hash = v => text(v) && /^[0-9a-f]{64}$/.test(v);
+const count = v => Number.isSafeInteger(v) && v >= 0;
+const positive = v => Number.isFinite(v) && v > 0;
+
+// Use the decimal spelling of each finite input, without an epsilon or
+// rounding before comparison. 1e-324 covers Number.MIN_VALUE (5e-324).
+// One extra decimal place keeps the mean of two middle scores exact.
+const decimalPlaces = 325;
+function units(value) {
+  const [mantissa, exponent = 0] = String(value).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return BigInt(whole + fraction) * 10n ** BigInt(decimalPlaces + Number(exponent) - fraction.length);
+}
+
+const one = units(1);
+const fromUnits = value => Number(`${value}e-${decimalPlaces}`);
+
+function validateContext(c, measured) {
+  const labels = ['runId', 'build', 'os', 'arch', 'cpu', 'simd', 'gpu', 'driver', 'runtime',
+    'interface', 'model', 'backend', 'profile', 'corpus', 'mode'];
+  const numbers = ['cores', 'ramMiB', 'sampleRate', 'bufferFrames', 'decks', 'jobs', 'vramMiB'];
+  fields(c, [...labels, ...numbers, 'weightsSha256'], 'context');
+  for (const key of labels) check(text(c[key]), key);
+  for (const key of numbers) check(count(c[key]), key);
+  check(c.cores && c.ramMiB && c.sampleRate && c.bufferFrames, 'hardware');
+  check([2, 4].includes(c.decks) && modes.includes(c.mode), 'decks/mode');
+  if (measured) check(c.model.toLowerCase() !== 'none', 'model');
+  if (c.mode !== 'prepare') {
+    check(c.jobs > 0 && c.backend.toLowerCase() !== 'none', 'jobs/backend');
+    if (measured) check(c.runtime.toLowerCase() !== 'none', 'runtime');
+  }
+  check(hash(c.weightsSha256), 'weightsSha256');
+}
+
+function audibleMs(row, context) {
+  check(count(row.triggerFrame) && count(row.audibleFrame)
+    && row.audibleFrame > row.triggerFrame, 'loopback frames');
+  return (row.audibleFrame - row.triggerFrame) * 1000 / context.sampleRate;
+}
+
+// Limits apply to the unrounded nearest rank or maximum, never to a pooled average.
+const plans = {
+  'SC-H02': {
+    groups: ['play', 'seek', 'loop', 'tempo', 'keylock'], source: 'impulse',
+    keys: stems, limits: { driftSamples: { max: 1 } },
+    values(row) {
+      const offsets = stems.map(k => row[k]);
+      check(offsets.every(Number.isSafeInteger), 'offsets');
+      return { driftSamples: Math.max(0, ...offsets) - Math.min(0, ...offsets) };
+    },
+  },
+  'SC-H03': {
+    mode: 'prepare', groups: ['cache-hit/mc4000', 'cache-hit/keyboard'], source: 'loopback',
+    keys: ['triggerFrame', 'audibleFrame'], limits: { latencyMs: { p95: 50, max: 100 } },
+    values: (row, c) => ({ latencyMs: audibleMs(row, c) }),
+  },
+  'SC-H04': {
+    mode: 'prepare', groups: ['cache-hit'], source: 'monotonic',
+    keys: ['deckReadyMs', 'stemReadyMs'], limits: { extraMs: { p95: 250 } },
+    values({ deckReadyMs, stemReadyMs }) {
+      check(positive(deckReadyMs) && positive(stemReadyMs), 'ready');
+      const delay = stemReadyMs > deckReadyMs ? units(stemReadyMs) - units(deckReadyMs) : 0n;
+      return { extraMs: { numerator: delay, denominator: one } };
+    },
+  },
+  'SC-H05': {
+    mode: 'on-load', groups: phases, source: 'monotonic',
+    keys: ['durationMs', 'windowMs', 'completeMs'],
+    limits: { windowMs: { p95: 2000 }, completeMs: { max: 60000 } },
+    values({ durationMs, windowMs, completeMs }) {
+      check(durationMs === 240000 && positive(windowMs) && positive(completeMs)
+        && windowMs <= completeMs, 'on-load');
+      return { windowMs, completeMs };
+    },
+  },
+  'SC-H06': {
+    mode: 'on-demand', groups: phases, source: 'loopback',
+    keys: ['triggerFrame', 'audibleFrame', 'processingMs', 'audioMs'],
+    limits: { latencyMs: { p95: 1000, max: 2000 }, rtf: { max: 0.8 } },
+    values(row, c) {
+      check(positive(row.processingMs) && positive(row.audioMs), 'RTF');
+      const rtf = { numerator: units(row.processingMs), denominator: units(row.audioMs) };
+      return { latencyMs: audibleMs(row, c), rtf };
+    },
+  },
+};
+
+const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+// Each series contains either numbers or exact fractions. Only divide for display.
+function compare(a, b) {
+  if (typeof a === 'number') return a - b;
+  const right = typeof b === 'number' ? { numerator: units(b), denominator: one } : b;
+  return order(a.numerator * right.denominator, right.numerator * a.denominator);
+}
+
+function reported(value) {
+  if (typeof value === 'number') return value;
+  return fromUnits(value.numerator * one / value.denominator);
+}
+
+function summarize(rows, limits, group, violations) {
+  const metrics = {};
+  for (const name of Object.keys(rows[0])) {
+    const values = rows.map(r => r[name]).sort(compare);
+    const n = values.length;
+    const result = { p95: values[Math.ceil(95 * n / 100) - 1], max: values.at(-1) };
+    metrics[name] = { n, p95: reported(result.p95), max: reported(result.max) };
+    check(Number.isFinite(metrics[name].p95) && Number.isFinite(metrics[name].max), name);
+    for (const [stat, limit] of Object.entries(limits[name] ?? {})) {
+      if (compare(result[stat], limit) > 0) violations.push(`${group}/${name}/${stat} > ${limit}`);
+    }
+  }
+  return metrics;
+}
+
+function median(values) {
+  values.sort(order);
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2n;
+}
+
+// One paired SI-SDR comparison per track, not repeated latency trials.
+function quality(data, source, violations) {
+  const { tracks, series } = data;
+  fields(series, ['reference'], 'series');
+  const genres = ['merengue', 'bachata', 'salsa', 'reggaeton', 'pop', 'rock'];
+  const types = Object.values(tracks);
+  check(genres.every(g => types.filter(t => t === g).length >= 2), 'corpus');
+  fields(series.reference, Object.keys(tracks), 'track coverage');
+  const scores = Object.values(series.reference);
+  for (const row of scores) {
+    fields(row, ['source', ...stems], 'quality');
+    check(row.source === source, 'source');
+  }
+  const metrics = {};
+  for (const stem of stems) {
+    const db = [], gain = [];
+    for (const row of scores) {
+      const pair = row[stem];
+      fields(pair, ['estimateDb', 'mixDb'], stem);
+      check(Number.isFinite(pair.estimateDb) && Number.isFinite(pair.mixDb)
+        && Number.isFinite(pair.estimateDb - pair.mixDb), stem);
+      const estimate = units(pair.estimateDb);
+      db.push(estimate);
+      gain.push(estimate - units(pair.mixDb));
+    }
+    const medianDb = median(db), medianGainDb = median(gain);
+    const improved = gain.filter(d => d > 0n).length;
+    metrics[stem] = {
+      n: db.length, medianDb: fromUnits(medianDb), medianGainDb: fromUnits(medianGainDb), improved,
+    };
+    if (medianDb < 0n || medianGainDb < units(3) || improved * 4 < db.length * 3) violations.push(stem);
+  }
+  return metrics;
+}
+
+/** Validate a complete series. The caller must select the input channel explicitly. */
+export function evaluate(data, kind) {
+  check(['synthetic', 'measurement'].includes(kind) && data?.kind === kind, 'kind');
+  const measured = kind === 'measurement';
+  const keys = ['kind', 'sc', 'context', 'tracks', 'series'];
+  if (measured) keys.push('captureSha256');
+  if (data.sc !== 'SC-H11') keys.push('repetitions');
+  fields(data, keys, 'document');
+  if (measured) check(hash(data.captureSha256), 'captureSha256');
+  const { sc, context, tracks, repetitions, series } = data;
+  validateContext(context, measured);
+  if (measured) check(context.runId !== 'fixture' && context.corpus !== 'fixture', 'fixture');
+  check(tracks && typeof tracks === 'object' && !Array.isArray(tracks)
+    && Object.keys(tracks).every(text) && Object.values(tracks).every(text)
+    && new Set(Object.values(tracks).map(t => t.toLowerCase())).size >= 2, 'tracks');
+  const violations = [];
+  const report = { kind, sc, context, tracks, release: false, violations };
+  if (measured) report.captureSha256 = data.captureSha256;
+  if (sc === 'SC-H11') {
+    report.metrics = quality(data, measured ? 'reference' : 'synthetic', violations);
+    return report;
+  }
+  check(text(sc) && Object.hasOwn(plans, sc), 'sc');
+  const plan = plans[sc];
+  check(!plan.mode || context.mode === plan.mode, 'mode');
+  check(count(repetitions) && repetitions >= 30, 'repetitions');
+  fields(series, plan.groups, 'series');
+  report.metrics = {};
+  for (const group of plan.groups) {
+    const samples = series[group];
+    check(Array.isArray(samples) && samples.length === repetitions, group);
+    const keys = ['trial', 'track', 'source', ...plan.keys];
+    // Keep the observed state from the capture independent of the requested group.
+    const inference = measured && phases.includes(group);
+    if (inference) keys.push('cacheHit', 'modelLoaded');
+    if (inference && sc === 'SC-H06') keys.push('playing');
+    const seen = new Set();
+    const rows = Array.from(samples, (row, i) => {
+      fields(row, keys, `${group}/${i + 1}`);
+      check(row.trial === i + 1 && text(row.track) && Object.hasOwn(tracks, row.track), 'trial/track');
+      check(row.source === (measured ? plan.source : 'synthetic'), 'source');
+      if (inference) {
+        check(row.cacheHit === false && row.modelLoaded === (group === 'warm'), group);
+        if (sc === 'SC-H06') check(row.playing === true, 'playing');
+      }
+      seen.add(row.track);
+      return plan.values(row, context);
+    });
+    check(seen.size === Object.keys(tracks).length, `${group}/track coverage`);
+    report.metrics[group] = summarize(rows, group === 'cold' ? {} : plan.limits, group, violations);
+  }
+  return report;
+}
+
+/** Provide a reproducible synthetic input for the demo and tests. */
+export function example() {
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    source: 'synthetic', trial: i + 1, track: i % 2 ? 'b' : 'a',
+    deckReadyMs: 100, stemReadyMs: 101 + i,
+  }));
+  return {
+    kind: 'synthetic', sc: 'SC-H04', repetitions: 30,
+    tracks: { a: 'pop', b: 'rock' }, series: { 'cache-hit': rows },
+    context: {
+      runId: 'fixture', build: 'test', os: 'test', arch: 'test', cpu: 'test', simd: 'none',
+      cores: 1, ramMiB: 512, gpu: 'none', vramMiB: 0, driver: 'test', runtime: 'none',
+      interface: 'test', sampleRate: 48000, bufferFrames: 256, decks: 2, jobs: 0,
+      model: 'test', weightsSha256: 'a'.repeat(64), backend: 'none', profile: 'test',
+      corpus: 'fixture', mode: 'prepare',
+    },
+  };
+}
+
+// Compare decimal values, allowing insignificant zeros and exponent notation.
+// Never raise 10 to an exponent supplied by an unchecked JSON token.
+function decimalKey(literal) {
+  const [mantissa, exponent = 0] = literal.split(/[eE]/);
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = (whole + fraction).replace(/^(-?)0+/, '$1');
+  if (!digits || digits === '-') return '0';
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  return `${digits.slice(0, end)}e${Number(exponent) - fraction.length + (digits.length - end)}`;
+}
+
+function parseCapture(json) {
+  // Every colon outside a JSON string names one property. After JSON.parse
+  // a duplicate (even with Unicode escapes) has removed at least one of them.
+  let properties = 0;
+  const data = JSON.parse(json, (key, value, context) => {
+    if (typeof value === 'number') {
+      const source = context?.source;
+      const parsed = String(value);
+      check(typeof source === 'string' && Number.isFinite(value)
+        && (source === parsed || decimalKey(source) === decimalKey(parsed)), `Präzision von ${key}`);
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      properties += Object.keys(value).length;
+    }
+    return value;
+  });
+  for (const [token] of json.matchAll(/"(?:\\.|[^"\\])*"|:/g)) {
+    if (token === ':') properties--;
+  }
+  check(properties === 0, 'doppelte JSON-Schlüssel');
+  return data;
+}
+
+/** Keep CLI validation and exit codes testable without spawning a process. */
+export function run(args, read = readFileSync) {
+  try {
+    const [flag, file, ...extra] = args;
+    if (!['--fixture', '--measure'].includes(flag) || (flag === '--measure' && !file) || extra.length) {
+      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json');
+    }
+    const data = file ? parseCapture(read(file === '-' ? 0 : file, 'utf8')) : example();
+    const report = evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
+    return { status: report.violations.length ? 1 : 0, stdout: JSON.stringify(report, null, 2) };
+  } catch (error) {
+    return { status: 2, stderr: error.message };
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const result = run(process.argv.slice(2));
+  if (result.status === 2) console.error(result.stderr);
+  else console.log(result.stdout);
+  process.exitCode = result.status;
+}
