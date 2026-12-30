@@ -39,6 +39,38 @@ Die [Build-Matrix](../../../.github/workflows/rust-ui.yml) und der [Installer-Wo
 
 Vor produktiver Integration ein lokales Verzeichnis der Komponenten mit Version, Herkunft, SHA-256, Größe, Lizenztext, zulässigen Nutzungen, Prüfer und Datum führen. Fehlt ein Recht, bleibt die betroffene Verwendung gesperrt. Installation und Entfernung explizit, Integrität vor Laden prüfen. Ein späterer Download erfordert eine ausdrückliche Auswahl. Offline-Betrieb nach Installation und ohne unerwarteten Netzverkehr testen. H0 beschafft nichts.
 
+## H1-02 · Lokale Prüfung vor Prepare (SC-H13)
+
+Der [Worker](../../../src/prepared_stems.rs) sucht zuerst im Cache, auch für `--stem-mix`. Ein gültiger `DRDJST02`-Treffer benötigt weder Modellkonfiguration noch Runtime, FFmpeg oder Rechtebeleg für die Inferenz. Bei einem Fehltreffer prüft [Separator::probe](../../../crates/drdj-ml/src/stem_tracking.rs) die Installation vor dem ersten ORT-Aufruf und vor dem Decoderstart. Eine Ablehnung beendet den Auftrag ohne neues Cache-Ergebnis.
+
+Die vier Dateinamen, Größen und SHA-256-Werte folgen `g02_d4_stems` im [Audit](../G01_AUDIT_STATUS.json). Einziger Runtime-Kandidat ist die Windows-x64-CPU-DLL aus `g01_spec03_bpm_teilmessung.sc004.eingaben`. Das ist ein Identitätsbeleg aus einem Beat-Test. Die Prüfsumme des A0-Downloadarchivs gilt ausschließlich für das Archiv.
+
+Unter dem absoluten `DRDJ_STEM_MODELS` liegen die vier Graphen, `spleeter-4stems.review` und `spleeter-4stems.manifest`. `DRDJ_ORT_LIBRARY` verweist absolut auf `onnxruntime.dll`. Das Manifest umfasst genau diese sieben UTF-8-Zeilen mit einfachen Leerzeichen (maximal 4096 Byte). Die Platzhalter stehen für SHA-256 in kleinen Hexzeichen.
+
+```text
+drdj-spleeter-4stems-fp16-v1 486643021f18a4d057d282fff1d11b89a30e9887
+vocals.fp16.onnx 19714141 <vocals> local-prepare
+drums.fp16.onnx 19714140 <drums> local-prepare
+bass.fp16.onnx 19714139 <bass> local-prepare
+other.fp16.onnx 19714140 <other> local-prepare
+onnxruntime.dll windows-x86_64 cpu-api31 1.31.0.20261008.6.402979a <dll> local-prepare
+review-sha256 <review>
+```
+
+Der Prüfbeleg `spleeter-4stems.review` (1 Byte bis 1 MiB) dokumentiert je Komponente die obigen Nachweise einschließlich Konvertierung, Lizenztext bzw. dessen Fundstelle, erlaubtem Nutzungsumfang, Prüfer und Datum. Erst nach fachlicher Prüfung darf der kontrollierte Build von `drdj-ml` den SHA-256 der exakten Manifestbytes einschließlich Zeilenenden als `DRDJ_STEM_MANIFEST_SHA256` übernehmen. Der Worker prüft die Bindung an diesen Wert und den Hash des Belegs. Die rechtliche Bewertung bleibt Aufgabe der Prüfer. Eine Laufzeitvariable oder lokal geänderte Datei kann keine Erlaubnis erteilen. **Im Repository fehlt diese Freigabe. Neue Inferenz bleibt standardmäßig gesperrt.**
+
+Außerhalb von Windows x64 bricht die Probe vor dem ersten Zugriff auf die Installation ab. Auf Windows x64 akzeptiert sie nur absolute Pfade auf lokalen Fest- und Wechseldatenträgern mit eigenem Volume. Vor dem ersten Dateizugriff prüft sie Laufwerkstyp und Einhängepunkt. Ab der Wurzel öffnet sie jedes Elternverzeichnis und die Datei selbst über den Volume-GUID-Pfad mit `FILE_FLAG_OPEN_REPARSE_POINT`. Netzlaufwerke, UNC-Pfade und Weiterleitungen wie Junctions bleiben gesperrt. Die offenen Handles verhindern Schreiben und Umbenennen während der Prüfung, bei der DLL bis zum Laden. Der Worker übergibt die geprüften Graphbytes (insgesamt 78.856.560 Byte) direkt an ORT.
+
+Der [ORT-Adapter](../../../crates/drdj-ml/src/ort_backend.rs) ermittelt am gesperrten DLL-Handle den SHA-256, die Volume-Seriennummer und die 128-Bit-Datei-ID (`FileIdInfo`). Der Import kann einen 8.3-Verzeichnisnamen zum Langnamen erweitern. Probe und Sitzungsaufbau akzeptieren beide Schreibweisen auf demselben Volume nur bei gleicher Datei-ID und gleichem Hash. Eine bytegleiche Kopie am alten Pfad hat eine andere Datei-ID.
+
+Da `LoadLibraryExW` den Volume-GUID-Pfad im Factory-Test ablehnte, erhält ORT den Gerätepfad unter `\\.\GLOBALROOT\Device\`. Er stammt aus `GetFinalPathNameByHandleW` mit `VOLUME_NAME_NT | FILE_NAME_OPENED` am selben Handle. Bei der Erstladung muss `GetModuleFileNameW` diesen Pfad bestätigen. Der Adapter öffnet ihn unter der bestehenden Sperre erneut und prüft die Datei-ID. Er löst keinen Laufwerksbuchstaben erneut auf.
+
+Auch bei einem ersten Start durch Beat oder A2 versucht der Worker, die Dateiidentität einmalig zu erfassen. Die bisherigen Analysepfade benötigen keine Stem-Freigabe. Bei unbekannter Identität, bereits fremd geladener DLL oder abweichendem Hash verweigert er die Stem-Nutzung. Probe und Sitzungsaufbau vergleichen die Identität jeweils unter dem Initialisierungs-Mutex. Ein Austausch am selben Pfad kann den ersten Nachweis nicht ersetzen. Installation und Entfernung erfolgen bei beendeter Anwendung. Der Audiocallback bleibt unverändert. Kein Download, keine Freigabe für Weitergabe, On Load oder Live.
+
+### Offline-Test in Factory (Windows x64)
+
+Für die [beiden Cargo-Tests von H1-02](tasks.json) stellt die Factory den synthetischen A0-Graphen über `DRDJ_ML_FIXTURE` und die CPU-DLL über `DRDJ_ORT_LIBRARY` bereit. Ein Testprozess lädt eine lokale Kopie über den Importpfad. Er prüft die ursprüngliche Pfadschreibweise und ersetzt die DLL am selben Ort erst durch eine bytegleiche, dann durch eine veränderte Datei. Probe und Sitzungsaufbau müssen beide Ersatzdateien ablehnen. Ein zweiter Prozess simuliert den Zuordnungswechsel mit zwei lokalen Verzeichnissen und prüft den Gerätepfad, den tatsächlichen Modulpfad und die A2-Inferenz. Ein Hardlink erzwingt zwei Namen für dieselbe Datei auch ohne 8.3-Unterstützung. Der Test baut über den gemeinsamen Beat-Sitzungspfad zwei Sitzungen mit dem synthetischen Graphen auf. Ein dritter Prozess lädt die richtige DLL zwischen Probe und Sitzungsaufbau außerhalb des Adapters und prüft die Sperre. Die Beat-Modelle selbst sind nicht Teil dieses Tests. Der Verzeichnistest legt eine lokale Junction an. Für Netzlaufwerke wird die Rückgabe von `GetDriveTypeW` vorgegeben, ohne eine Freigabe zu kontaktieren. Der Plattformtest prüft die Fehlerreihenfolge bei fehlendem und bei ungültigem Manifest. Der Cachetest entfernt beide Variablen sowie `DRDJ_STEM_MODELS` im Kindprozess. Diese Tests ersetzen weder die Prüfung der tatsächlichen Spleeter-Installation und ihrer Rechte noch Hardware- und Hörtests.
+
 ## SC-H11 · verbindliche Qualitätsgrenze
 
 Für **jede** Kombination aus Modell, Profil und Modus separat gegen dieselbe eingefrorene Mix-Baseline messen. Alle vier Stems müssen einzeln die folgenden Grenzen erreichen.

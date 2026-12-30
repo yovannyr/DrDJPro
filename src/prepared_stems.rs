@@ -150,12 +150,6 @@ impl PreparedStems {
         }
         #[cfg(feature = "ml-import")]
         {
-            if let Ok(hit) = Self::cached(&mut File::open(source)?, &cancel) {
-                return Ok(hit);
-            }
-            if cancel() {
-                return Err("cancelled".into());
-            }
             let setting = |k| {
                 std::env::var_os(k)
                     .map(std::path::PathBuf::from)
@@ -165,8 +159,7 @@ impl PreparedStems {
             StemCache::prepare_file_progress(
                 source,
                 &cache_directory()?,
-                &setting("DRDJ_STEM_MODELS")?,
-                &setting("DRDJ_ORT_LIBRARY")?,
+                || Ok((setting("DRDJ_STEM_MODELS")?, setting("DRDJ_ORT_LIBRARY")?)),
                 cancel,
                 &mut progress,
             )
@@ -267,22 +260,10 @@ impl PreparedStems {
         }
         Ok(())
     }
-    /// Use the explicit offline import settings, also used by the stem mix command.
+    /// The CLI also accepts an offline cache hit without inference settings.
     #[cfg(feature = "ml-import")]
     pub fn configured(source: &Path, cancel: impl Fn() -> bool) -> Result<Self> {
-        let setting = |name| {
-            std::env::var_os(name)
-                .map(std::path::PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .ok_or_else(|| format!("missing absolute {name}"))
-        };
-        StemCache::prepare_file(
-            source,
-            &cache_directory()?,
-            &setting("DRDJ_STEM_MODELS")?,
-            &setting("DRDJ_ORT_LIBRARY")?,
-            cancel,
-        )
+        Self::prepare(source, cancel, |_| {})
     }
 
     fn open(path: &Path, key: &[u8; 32], cancel: &impl Fn() -> bool) -> Result<Self> {
@@ -331,13 +312,12 @@ impl StemCache {
         runtime: &Path,
         cancel: impl Fn() -> bool,
     ) -> Result<PreparedStems> {
-        Self::prepare_file_progress(source, cache, models, runtime, cancel, |_| {})
+        Self::prepare_file_progress(source, cache, || Ok((models, runtime)), cancel, |_| {})
     }
-    fn prepare_file_progress(
+    fn prepare_file_progress<P: AsRef<Path>>(
         source: &Path,
         cache: &Path,
-        models: &Path,
-        runtime: &Path,
+        installation: impl FnOnce() -> Result<(P, P)>,
         cancel: impl Fn() -> bool,
         mut progress: impl FnMut(u64),
     ) -> Result<PreparedStems> {
@@ -345,14 +325,16 @@ impl StemCache {
             return Err("stem cache must be an absolute directory".into());
         }
         let key = identity(source, &cancel)?;
-        std::fs::create_dir_all(cache)?;
-        let slot = catalog::entry_path(cache, &key);
         if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
             return Ok(hit);
         }
         if cancel() {
             return Err("cancelled".into());
         }
+        // A hit needs neither inference settings nor a writable cache.
+        let (models, runtime) = installation()?;
+        std::fs::create_dir_all(cache)?;
+        let slot = catalog::entry_path(cache, &key);
         let (_reservation, mut temp) = reserve_writer(cache)?;
         if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
             return Ok(hit);
@@ -360,9 +342,14 @@ impl StemCache {
         if cancel() {
             return Err("cancelled".into());
         }
+        // Only the writer probes. All components must pass before ORT or FFmpeg.
+        let verified = Separator::probe(models.as_ref(), runtime.as_ref(), &cancel)?;
         let budget = catalog::budget()?;
         let mut stage = stage::Stage::new(temp.as_file_mut(), cache, budget)?;
-        let mut separator = Separator::load(models, runtime)?;
+        let mut separator = Separator::from_verified(verified, &cancel)?;
+        if cancel() {
+            return Err("cancelled".into());
+        }
         stage.write_all(MAGIC)?;
         stage.write_all(&key)?;
         stage.write_all(&[0; 40])?;
@@ -538,6 +525,14 @@ mod tests {
 
     #[test]
     fn cached_stems_mix_by_category_without_loading_models() {
+        use drdj_ml::stem_tracking::ProbeError;
+        const CHILD: &str = "DRDJ_H1_02_CACHE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let song = cache_directory().unwrap().join("source");
+            let hit = PreparedStems::configured(&song, || false).unwrap();
+            assert_eq!(hit.frame_count(), 1);
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let song = dir.path().join("source");
         std::fs::write(&song, b"source identity").unwrap();
@@ -567,6 +562,53 @@ mod tests {
         let value = f32::from_le_bytes(output[..4].try_into().unwrap());
         assert_eq!(value, (-4096. + 1024. + 512.) / 32768.);
         assert_eq!(output.len(), 8);
+
+        // Cover the CLI's actual settings lookup in a fresh process, without
+        // changing the environment shared by the rest of the test suite.
+        let current = catalog::entry_path(dir.path(), &key);
+        std::fs::rename(&slot, &current).unwrap();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "prepared_stems::tests::cached_stems_mix_by_category_without_loading_models",
+            ])
+            .env(CHILD, "1")
+            .env("DRDJ_STEM_CACHE", dir.path())
+            .env_remove("DRDJ_ML_FIXTURE")
+            .env_remove("DRDJ_STEM_MODELS")
+            .env_remove("DRDJ_ORT_LIBRARY")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(
+            result.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+
+        assert!(!dir.path().join("spleeter-preparation.lock").exists());
+        let blocked = || {
+            StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || false)
+                .err()
+                .unwrap()
+                .downcast::<ProbeError>()
+                .unwrap()
+        };
+        // Only Windows x64 may inspect the installation on a cache miss.
+        let expected = |manifest_error| {
+            if cfg!(all(windows, target_arch = "x86_64")) {
+                manifest_error
+            } else {
+                ProbeError::Runtime
+            }
+        };
+        std::fs::write(&song, b"changed").unwrap();
+        assert_eq!(*blocked(), expected(ProbeError::Manifest));
+        assert!(!catalog::entry_path(dir.path(), &identity(&song, &|| false).unwrap()).exists());
+        assert!(!dir.path().join(STAGING).exists());
+
+        std::fs::write(&song, b"source identity").unwrap();
+        std::fs::rename(&current, &slot).unwrap();
         let mut damaged = std::fs::OpenOptions::new().write(true).open(&slot).unwrap();
         damaged.seek(SeekFrom::Start(PAYLOAD_OFFSET)).unwrap();
         damaged.write_all(&[0xff]).unwrap();
@@ -575,9 +617,13 @@ mod tests {
         assert!(
             StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || true).is_err()
         );
-        std::fs::write(&song, b"changed").unwrap();
-        assert!(
-            StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || false).is_err()
-        );
+        std::fs::write(
+            dir.path().join("spleeter-4stems.manifest"),
+            b"unknown-version",
+        )
+        .unwrap();
+        assert_eq!(*blocked(), expected(ProbeError::Version));
+        assert!(!current.exists());
+        assert!(!dir.path().join(STAGING).exists());
     }
 }
