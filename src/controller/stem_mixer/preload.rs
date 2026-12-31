@@ -116,7 +116,7 @@ impl Preload {
                     Ok(Ok(reply)) => {
                         self.seen[index].bound = reply.bound;
                         if let Some(audio) = reply.audio {
-                            installed |= control.audio.set(audio).is_ok();
+                            installed |= control.install(audio);
                         }
                     }
                     Ok(Err(message)) => self.seen[index].error = message.into(),

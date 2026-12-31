@@ -332,6 +332,7 @@ impl RenderControl {
     }
     /// Publish only a source-position change, retaining the rate and its sync expiry.
     pub(crate) fn pad_seek(&self, seek: SeekFrame) {
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.pad_end.store(0, Ordering::SeqCst);
@@ -371,6 +372,7 @@ impl RenderControl {
         if region.is_none() && self.pad_token.load(Ordering::SeqCst) != token {
             return;
         }
+        self.stems.invalidate_preview();
         if region.is_some() {
             self.invalidate_beat_start();
             if self.boundary.frame_pending() && self.trigger_pending() {
@@ -399,6 +401,7 @@ impl RenderControl {
     }
     /// Single control-plane writer; signed source-time motion, no audio-thread allocation.
     pub fn scratch_touch(&self, held: bool) {
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         let target = if !held && self.scratching() && !self.external.load(Ordering::SeqCst) {
             self.scratch_target.load(Ordering::SeqCst)
@@ -446,6 +449,7 @@ impl RenderControl {
     /// Called by the sole control-plane writer after validating DVS ownership.
     #[cfg(any(feature = "dvs-xwax", test))]
     pub fn external_position(&self, seconds: f64, speed: f64) {
+        self.stems.invalidate_preview();
         let end = self.format.frames as u64 * u64::from(self.format.output_rate);
         let target =
             seconds * f64::from(self.format.source_rate) * f64::from(self.format.output_rate);
@@ -521,6 +525,7 @@ impl RenderControl {
         if self.censoring() == held {
             return;
         }
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.censor.store(held, Ordering::SeqCst);
@@ -594,6 +599,12 @@ impl RenderControl {
         expiry: Option<(u32, u64)>,
     ) {
         self.invalidate_beat_start();
+        if seek.is_some()
+            || self.start.load(Ordering::SeqCst) != region.map_or(0, |r| r.start)
+            || self.end.load(Ordering::SeqCst) != region.map_or(0, |r| r.end)
+        {
+            self.stems.invalidate_preview();
+        }
         let target = seek
             .map(|s| {
                 (
@@ -1186,6 +1197,12 @@ impl DeckRenderer {
                 self.pad_fade = 0;
                 self.pad_seek_fading = false;
             }
+            if settings.boundary.frame == 0
+                || settings.boundary.jump
+                || settings.boundary.region != self.settings.region
+            {
+                self.control.stems.invalidate_preview();
+            }
             if settings.boundary.frame == 0 || settings.boundary.jump {
                 self.section_fade = settings.section_jump.then_some(SectionFade {
                     phase: self.phase,
@@ -1299,7 +1316,7 @@ impl Iterator for DeckRenderer {
                 );
                 self.keylock_frame = master.read(self.samples.channels(), read);
             }
-            if self.control.stems.audio.get().is_some() {
+            if self.control.stems.has_samples() {
                 let center = audible_phase as f64 * f64::from(crate::stem_control::RATE)
                     / (f64::from(self.output_rate) * f64::from(self.samples.sample_rate()));
                 let heads = match locked {

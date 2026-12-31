@@ -1,10 +1,12 @@
 //! Prepared stereo stems use the deck's existing source position and one atomic
 //! control word per deck. Samples are installed on the control plane, never decoded on render.
+#[cfg(test)]
+mod progressive_tests;
 mod window;
 use drdjpro_ui_spike::prepared_stems::{IndexedDeck, PreparedStems, StemMeter, StemSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    atomic::{AtomicU64, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
     Arc, OnceLock,
 };
 /// Immutable source revision captured during worker-side deck decoding.
@@ -120,20 +122,62 @@ impl Audio {
     pub(crate) fn failed(&self) -> bool {
         matches!(&self.pcm,Samples::Window(window) if window.failed())
     }
+}
+
+// The render view borrows either a committed package or this generation's
+// growing samples. A preview has no cache identity or transferable metadata.
+struct View<'a> {
+    pcm: &'a Samples,
+    frames: usize,
+    preview: bool,
+}
+
+impl View<'_> {
+    fn failed(&self) -> bool {
+        matches!(self.pcm,Samples::Window(window) if window.failed())
+    }
+
+    // Leave room for the 5 ms return ramp at up to 2x transport speed.
+    fn has_headroom(&self, frame: usize) -> bool {
+        if !self.preview {
+            return true;
+        }
+        let Samples::Window(window) = self.pcm else {
+            return false;
+        };
+        let ahead = frame.saturating_add(512).min(self.frames - 1);
+        window.read(ahead, 0).is_some()
+    }
+    fn supports(&self, heads: ReadHeads) -> bool {
+        if !self.preview {
+            return true;
+        }
+        if !heads.linked {
+            return self.has_headroom(heads.center as usize);
+        }
+        // Cover the next overlapping 20 ms grains and Sync correction
+        // before they acquire weight. Also check each actual leading tap.
+        let guard = (heads.center as usize).saturating_add(3072);
+        self.has_headroom(guard)
+            && heads
+                .taps
+                .iter()
+                .all(|&(p, weight)| weight == 0. || self.has_headroom(p as usize))
+    }
 
     fn request(&self, pos: f64, region: Option<(usize, usize)>) {
-        if let Samples::Window(window) = &self.pcm {
+        if let Samples::Window(window) = self.pcm {
             window.request((pos as usize).min(self.frames - 1), region);
         }
     }
 
     fn sample(&self, pos: f64, stem: usize, region: Option<(usize, usize)>) -> Option<[f32; 2]> {
-        if pos < 0. || pos >= self.frames() as f64 {
+        if pos < 0. || pos >= self.frames as f64 {
             return Some([0.; 2]);
         }
         let i = pos as usize;
         let frac = (pos - i as f64) as f32;
-        let pair = |index: usize| match &self.pcm {
+        let pair = |index: usize| match self.pcm {
             Samples::Legacy(pcm) => Some(std::array::from_fn(|ch| {
                 f32::from(pcm[index][2 * stem + ch]) / 32768.
             })),
@@ -144,8 +188,8 @@ impl Audio {
             return Some(a);
         }
         let next = match region {
-            Some((start, end)) if i + 1 >= end && start < self.frames() => start,
-            _ => (i + 1).min(self.frames() - 1),
+            Some((start, end)) if i + 1 >= end && start < self.frames => start,
+            _ => (i + 1).min(self.frames - 1),
         };
         let b = pair(next)?;
         Some(std::array::from_fn(|ch| a[ch] + (b[ch] - a[ch]) * frac))
@@ -229,6 +273,14 @@ impl Mix {
                 .iter()
                 .all(|s| s.gain <= 100 && s.effect <= 2 && s.wet <= 15)
     }
+    pub(crate) fn releases_only(self, mut current: Self) -> bool {
+        if current.cue == 0 || self.cue != 0 {
+            return false;
+        }
+        current.cue = 0;
+        self.packed() == current.packed()
+    }
+
     fn packed(self) -> u64 {
         let mut bits = (u64::from(self.enabled) << 63) | (u64::from(self.cue) << 60);
         for (i, s) in self.strips.iter().enumerate() {
@@ -258,7 +310,25 @@ impl Mix {
         }
     }
 }
+struct Preview {
+    generation: u64,
+    frames: usize,
+    pcm: Samples,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Preview {
+    fn stop(&self) {
+        self.cancel.store(true, Ordering::Release);
+        if let Samples::Window(window) = &self.pcm {
+            window.stop();
+        }
+    }
+}
+
 pub struct Control {
+    generation: AtomicU64,
+    preview: OnceLock<Preview>,
     pub audio: OnceLock<Arc<Audio>>,
     bits: AtomicU64,
     cue: AtomicU64,
@@ -268,6 +338,8 @@ impl Default for Control {
     fn default() -> Self {
         Self {
             audio: OnceLock::new(),
+            preview: OnceLock::new(),
+            generation: 0.into(),
             bits: Mix::default().packed().into(),
             cue: 0.into(),
             cue_lane: 0.into(),
@@ -275,6 +347,130 @@ impl Default for Control {
     }
 }
 impl Control {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// May run at a scheduled audio boundary. No wakeups, ownership
+    /// transfers or filesystem work. The reader thread observes the stop.
+    pub(crate) fn invalidate_preview(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Some(preview) = self.preview.get() {
+            preview.stop();
+        }
+    }
+
+    /// Install at most one speculative source per loaded recording. The
+    /// caller runs on a worker; publication races are vetoed again by view().
+    #[cfg(any(test, feature = "ml-import"))]
+    fn attach_pages(
+        &self,
+        generation: u64,
+        frames: usize,
+        pages: impl window::Pages,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<(), String> {
+        if self.generation() != generation || self.has_samples() || cancel.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        let pcm = Samples::Window(window::Window::growing(pages, frames, cancel.clone())?);
+        self.preview
+            .set(Preview {
+                generation,
+                frames,
+                pcm,
+                cancel,
+            })
+            .map_err(|_| "Stem preview already installed")?;
+        if self.generation() != generation || self.audio.get().is_some() || self.failed() {
+            if let Some(p) = self.preview.get() {
+                p.stop();
+            }
+            return Err("Cancelled".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "ml-import")]
+    pub(crate) fn attach_preview(
+        &self,
+        generation: u64,
+        frames: usize,
+        pages: drdjpro_ui_spike::prepared_stems::ProgressivePages,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<(), String> {
+        self.attach_pages(generation, frames, pages, cancel)
+    }
+
+    /// Control plane only. Do not steal a playing preview's window:
+    /// a newly opened cache reader might still be at the start of the
+    /// song. A stale active mix must release its routing reservation first.
+    pub(crate) fn install(&self, audio: Arc<Audio>) -> bool {
+        if self.audio.get().is_some() {
+            return false;
+        }
+        if let Some(preview) = self.preview.get() {
+            if self.active() {
+                return false;
+            }
+            let stale = self.failed();
+            preview.stop();
+            if stale {
+                self.set(Mix::default());
+            }
+        }
+        self.audio.set(audio).is_ok()
+    }
+
+    pub(crate) fn has_samples(&self) -> bool {
+        self.audio.get().is_some() || self.preview.get().is_some()
+    }
+
+    fn view(&self) -> Option<View<'_>> {
+        if let Some(audio) = self.audio.get() {
+            return Some(View {
+                pcm: &audio.pcm,
+                frames: audio.frames,
+                preview: false,
+            });
+        }
+        let preview = self.preview.get()?;
+        if preview.generation != self.generation() || preview.cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        Some(View {
+            pcm: &preview.pcm,
+            frames: preview.frames,
+            preview: true,
+        })
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        if let Some(a) = self.audio.get() {
+            return a.failed();
+        }
+        self.preview.get().is_some() && self.view().is_none_or(|v| v.failed())
+    }
+
+    /// Producer progress alone cannot make the controls available. Require
+    /// the current frame and the next interpolation point in resident memory.
+    pub(crate) fn preview_position(&self, pos: f64, linked: bool) -> Option<(usize, bool)> {
+        let v = self.view()?;
+        if !v.preview || v.failed() || !pos.is_finite() || pos < 0. || pos >= v.frames as f64 {
+            return None;
+        }
+        let Samples::Window(window) = v.pcm else {
+            return None;
+        };
+        let frame = pos as usize;
+        let ready = v.supports(ReadHeads {
+            linked,
+            ..ReadHeads::from(pos)
+        }) && window.read(frame, 0).is_some()
+            && window.read((frame + 1).min(v.frames - 1), 0).is_some();
+        Some((window.available_frames().min(v.frames), ready))
+    }
+
     pub fn active(&self) -> bool {
         self.bits.load(Ordering::Acquire) >> 63 != 0
     }
@@ -333,7 +529,7 @@ impl Control {
         if lane == 0 {
             return None;
         }
-        if lane == u8::MAX || self.audio.get().is_some_and(|a| a.failed()) {
+        if lane == u8::MAX || self.failed() {
             return Some((0, [0.; 2]));
         }
         Some((lane, self.cue_frame()))
@@ -342,7 +538,7 @@ impl Control {
     pub fn cue_frame(&self) -> [f32; 2] {
         // Preserve the routing reservation until the controller releases it,
         // but never repeat a cached headphone frame on a failed reader.
-        if self.audio.get().is_some_and(|a| a.failed()) {
+        if self.failed() {
             return [0.; 2];
         }
         let a = self.cue.load(Ordering::Relaxed);
@@ -388,7 +584,7 @@ impl EffectRamp {
 
     fn signal(
         &self,
-        audio: &Audio,
+        audio: &View<'_>,
         i: usize,
         p: f64,
         region: Option<(usize, usize)>,
@@ -416,6 +612,7 @@ impl EffectRamp {
 #[derive(Clone, Copy)]
 pub(crate) struct ReadHeads {
     taps: [(f64, f32); 4],
+    linked: bool,
     center: f64,
     region: Option<(usize, usize)>,
 }
@@ -424,6 +621,7 @@ impl From<f64> for ReadHeads {
         Self {
             center,
             region: None,
+            linked: false,
             taps: [(center, 1.), (0., 0.), (0., 0.), (0., 0.)],
         }
     }
@@ -483,6 +681,7 @@ impl ReadHeads {
         }
         Self {
             taps,
+            linked: true,
             center,
             region: None,
         }
@@ -503,6 +702,7 @@ fn limited(pair: [f32; 2]) -> [f32; 2] {
 type StemFrame = ([f32; 2], Option<[f32; 2]>);
 
 pub struct Reader {
+    preview: bool,
     last: u64,
     mix: Mix,
     target: [f32; 4],
@@ -519,6 +719,7 @@ impl Reader {
     pub fn new(rate: u32) -> Self {
         let ramp_frames = (rate as f32 * 0.005).max(1.);
         Self {
+            preview: false,
             last: 0,
             mix: Mix::default(),
             target: [1.; 4],
@@ -532,7 +733,7 @@ impl Reader {
             outgoing_frame: None,
         }
     }
-    fn sum(&self, audio: &Audio, heads: ReadHeads) -> Option<StemFrame> {
+    fn sum(&self, audio: &View<'_>, heads: ReadHeads) -> Option<StemFrame> {
         if heads.taps[0].1 == 1. {
             return self.at(audio, heads.taps[0].0, heads.region);
         }
@@ -553,8 +754,9 @@ impl Reader {
         Some((frame, pfl))
     }
 
-    fn at(&self, audio: &Audio, p: f64, region: Option<(usize, usize)>) -> Option<StemFrame> {
-        if audio.failed() {
+    fn at(&self, audio: &View<'_>, p: f64, region: Option<(usize, usize)>) -> Option<StemFrame> {
+        // Even all-muted mixes must fall back to dry at a missing page.
+        if audio.failed() || (audio.preview && audio.sample(p, 0, region).is_none()) {
             return None;
         }
         let mut out = [0.; 2];
@@ -586,6 +788,7 @@ impl Reader {
     /// reintroduce muted stems during the transport handoff.
     pub(crate) fn for_control(rate: u32, control: &Control) -> Self {
         let mut reader = Self::new(rate);
+        reader.preview = control.view().is_some_and(|v| v.preview);
         let bits = control.bits.load(Ordering::Acquire);
         if bits >> 63 != 0 {
             reader.update(bits);
@@ -620,7 +823,46 @@ impl Reader {
     pub fn begin(&mut self, c: &Control, heads: impl Into<ReadHeads>, audible: bool) {
         let heads = heads.into();
         let pos = heads.center;
-        let Some(audio) = c.audio.get() else { return };
+        let source = c.view();
+        let was_preview = self.preview;
+        self.preview = source.as_ref().is_some_and(|v| v.preview);
+        // Cancellation, release and a new prepared reader can all arrive
+        // between two pulls. Flush preview state for one frame even when
+        // the transient missing source was never observed here.
+        let retired = was_preview && !self.preview;
+        let Some(audio) = source.filter(|_| !retired) else {
+            if retired {
+                self.last = 0;
+                self.mix = Mix::default();
+                self.edited = false;
+                self.target = [1.; 4];
+                self.gain = self.target;
+                self.effects = [EffectRamp::default(); 4];
+                self.outgoing_frame = None;
+            }
+            self.blend = 0.;
+            self.frame = [0.; 2];
+            let bits = c.bits.load(Ordering::Acquire);
+            let lane = if bits >> 63 != 0 {
+                ((bits >> 60) & 7) as u8
+            } else {
+                0
+            };
+            let previous = c.cue_lane.load(Ordering::Relaxed);
+            if lane != 0 || previous != 0 {
+                // A concurrent UI release must still flush the prior PFL
+                // frame before handing headphones back to ordinary deck cue.
+                c.publish_monitor(
+                    if previous == u8::MAX {
+                        lane
+                    } else {
+                        lane.max(previous)
+                    },
+                    None,
+                );
+            }
+            return;
+        };
         let bits = c.bits.load(Ordering::Acquire);
         self.update(bits);
         if !self.edited && self.blend == 0. && (!self.mix.enabled || self.mix.cue == 0) {
@@ -632,14 +874,15 @@ impl Reader {
             self.settle();
             return;
         }
-        self.blend = (self.blend + if self.edited { self.step } else { -self.step }).clamp(0., 1.);
+        let wet = self.edited && audio.supports(heads);
+        self.blend = (self.blend + if wet { self.step } else { -self.step }).clamp(0., 1.);
         for i in 0..4 {
             self.effects[i].advance();
             self.gain[i] += (self.target[i] - self.gain[i]).clamp(-self.step, self.step);
         }
         // Snapshot the incoming frame before a seek can evict the previous page.
         let rendered = if audible {
-            self.sum(audio, heads)
+            self.sum(&audio, heads)
         } else {
             Some(([0.; 2], None))
         };
@@ -672,11 +915,11 @@ impl Reader {
         if !self.fading() || ch > 1 {
             return dry;
         }
-        let Some(audio) = c.audio.get() else {
+        let Some(audio) = c.view() else {
             return dry;
         };
         if ch == 0 {
-            let frame = self.sum(audio, p.into());
+            let frame = self.sum(&audio, p.into());
             self.outgoing_frame = frame.map(|pair| pair.0);
             if let Some((lane, new)) = c.monitor_frame().filter(|(lane, _)| *lane != 0) {
                 let mixed = frame.and_then(|pair| pair.1).map(|old| {
@@ -707,7 +950,7 @@ mod tests {
     use drdjpro_ui_spike::prepared_stems::StemProfile;
     use std::time::Duration;
 
-    fn fixture() -> (tempfile::TempDir, Arc<Audio>) {
+    pub(super) fn fixture() -> (tempfile::TempDir, Arc<Audio>) {
         let dir = tempfile::tempdir().unwrap();
         let recording = crate::test_support::wav_file(8100, 4800);
         crate::portable_set::fixture_frames(dir.path(), recording.path(), 4410);

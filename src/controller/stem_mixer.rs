@@ -728,7 +728,7 @@ impl AudioController {
                 }
                 if let Some(c) = control {
                     if let Some(audio) = r.audio {
-                        let _ = c.audio.set(audio);
+                        c.install(audio);
                     }
                     if let Some(strips) = r.strips {
                         let change = Mix { strips, ..c.mix() };

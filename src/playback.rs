@@ -1064,6 +1064,7 @@ impl DualDeckEngine {
                 return false;
             }
             if let Some(render) = &deck.render {
+                render.stems.invalidate_preview();
                 render.cancel_trigger();
                 render.stopped.store(true, Ordering::Release);
             }
@@ -1155,6 +1156,9 @@ impl DualDeckEngine {
                 }
             }
             if let Some(render) = &deck.render {
+                if previous.is_none() {
+                    render.stems.invalidate_preview();
+                }
                 render.cancel_trigger();
                 render.stopped.store(true, Ordering::Release);
             }
@@ -2940,7 +2944,7 @@ impl DualDeckEngine {
             let Some(control) = self.stem_control(id) else {
                 continue;
             };
-            if control.active() && control.audio.get().is_some_and(|a| a.failed()) {
+            if control.active() && control.failed() {
                 let mut mix = control.mix();
                 mix.enabled = false;
                 mix.cue = 0;
@@ -2963,10 +2967,20 @@ impl DualDeckEngine {
         if mix.enabled && !self.stem_channels_supported(id) {
             return Err("Stem mixing supports mono and stereo source tracks.".into());
         }
-        if mix.enabled && control.audio.get().is_some_and(|a| a.failed()) {
+        let releasing = mix.releases_only(control.mix());
+        if mix.enabled && !releasing && control.failed() {
             return Err("Stem read failed. Check the cache and reload the deck.".into());
         }
-        if mix.enabled && control.audio.get().is_none() {
+        if mix.enabled
+            && !releasing
+            && control.audio.get().is_none()
+            && !control
+                .preview_position(
+                    self.snapshot(id).position.as_secs_f64() * f64::from(crate::stem_control::RATE),
+                    self.keylock_factor(id).is_some(),
+                )
+                .is_some_and(|(_, ready)| ready)
+        {
             return Err("Load prepared stems for this deck.".into());
         }
         if !mix.enabled {

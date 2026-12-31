@@ -7,6 +7,34 @@ use std::sync::{
     Arc,
 };
 
+// Disk access and prefix polling are confined to the read-ahead thread.
+// A missing suffix is normal for On Load. Only actual read errors retire it.
+pub(super) trait Pages: Send + 'static {
+    fn available(&self) -> Result<usize, String>;
+    fn load(&mut self, page: usize) -> Result<&[[f32; 8]], String>;
+}
+
+impl Pages for DeckPages {
+    fn available(&self) -> Result<usize, String> {
+        Ok(self.count())
+    }
+    fn load(&mut self, page: usize) -> Result<&[[f32; 8]], String> {
+        DeckPages::load(self, page).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(feature = "ml-import")]
+impl Pages for drdjpro_ui_spike::prepared_stems::ProgressivePages {
+    fn available(&self) -> Result<usize, String> {
+        self.available().map_err(|e| e.to_string())
+    }
+    fn load(&mut self, page: usize) -> Result<&[[f32; 8]], String> {
+        self.load(page)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Stem preview unavailable".into())
+    }
+}
+
 const SLOTS: usize = 48; // 6 MiB of sample data at most per deck
                          // On tracks larger than the window, reserve eight pages at each
                          // loop edge. Six preceding pages also cover the longest effect tap.
@@ -90,12 +118,13 @@ struct Buffer {
     edges: AtomicU64,
     stop: AtomicBool,
     failed: AtomicBool,
+    available: AtomicUsize,
 }
 
 impl Buffer {
     fn new(count: usize) -> Result<Self, String> {
-        if count == 0 {
-            return Err("Empty stem track".into());
+        if count == 0 || count > PAGE_MASK as usize {
+            return Err("Invalid stem page count".into());
         }
         let slots = (0..count.min(SLOTS))
             .map(|_| Slot::new())
@@ -107,6 +136,7 @@ impl Buffer {
             edges: 0.into(),
             stop: false.into(),
             failed: false.into(),
+            available: 0.into(),
         })
     }
 
@@ -114,40 +144,56 @@ impl Buffer {
         &self.slots[page % self.moving]
     }
 
-    fn fill(&self, pages: &mut DeckPages, page: usize) -> Result<(), String> {
+    fn fill(&self, pages: &mut impl Pages, page: usize) -> Result<(), String> {
         Self::place(self.slot(page), pages, page)
     }
 
-    fn place(slot: &Slot, pages: &mut DeckPages, page: usize) -> Result<(), String> {
+    fn place(slot: &Slot, pages: &mut impl Pages, page: usize) -> Result<(), String> {
         if slot.tag.load(Ordering::Relaxed) & PAGE_MASK != page as u64 + 1 {
-            let samples = pages.load(page).map_err(|e| e.to_string())?;
+            let samples = pages.load(page)?;
             slot.store(page, samples)?;
         }
         Ok(())
     }
 
-    fn run(&self, mut pages: DeckPages) {
+    fn run(&self, mut pages: impl Pages, count: usize, cancel: Option<Arc<AtomicBool>>) {
         use std::{thread, time::Duration};
         let mut last = EMPTY;
         let mut pinned = 0;
 
-        while !self.stop.load(Ordering::Acquire) {
-            let current = self.wanted.load(Ordering::Acquire).min(pages.count() - 1);
+        let stopped = || {
+            self.stop.load(Ordering::Acquire)
+                || cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Acquire))
+        };
+        while !stopped() {
+            let available = match pages.available() {
+                Ok(n) if n <= count => n,
+                _ => {
+                    self.failed.store(true, Ordering::Release);
+                    return;
+                }
+            };
+            if available != self.available.load(Ordering::Relaxed) {
+                self.available.store(available, Ordering::Release);
+                last = EMPTY;
+                pinned = 0;
+            }
+            let current = self.wanted.load(Ordering::Acquire).min(count - 1);
             let edges = self.edges.load(Ordering::Acquire);
             if current == last && edges == pinned {
                 thread::sleep(Duration::from_millis(4));
                 continue;
             }
             last = current;
-            let start = current
-                .saturating_sub(HISTORY)
-                .min(pages.count() - self.moving);
+            let start = current.saturating_sub(HISTORY).min(count - self.moving);
             let end = start + self.moving;
             // The adjacent pair is needed for interpolation. Give FX history
             // priority over the rest of the forward read-ahead after a jump.
             let next = (current + 2).min(end);
             let mut fill = || -> Result<(), String> {
-                for page in current..next {
+                for page in current..next.min(available) {
                     self.fill(&mut pages, page)?;
                 }
                 if edges != pinned {
@@ -156,16 +202,19 @@ impl Buffer {
                     pinned = 0;
                     if edges != 0 {
                         for i in 0..2 {
-                            let edge = (((edges >> (32 * i)) & 0xffff_ffff) as usize - 1)
-                                .min(pages.count() - 1);
-                            let first = edge.saturating_sub(6).min(pages.count() - EDGE);
+                            let edge =
+                                (((edges >> (32 * i)) & 0xffff_ffff) as usize - 1).min(count - 1);
+                            let first = edge.saturating_sub(6).min(count - EDGE);
                             for page in (edge..first + EDGE).chain((first..edge).rev()) {
-                                if self.stop.load(Ordering::Acquire)
+                                if stopped()
                                     || self.edges.load(Ordering::Acquire) != edges
                                     || self.wanted.load(Ordering::Acquire) != current
                                 {
                                     last = EMPTY;
                                     return Ok(());
+                                }
+                                if page >= available {
+                                    continue;
                                 }
                                 let slot = &self.slots[MOVING + i * EDGE + page % EDGE];
                                 Self::place(slot, &mut pages, page)?;
@@ -174,8 +223,11 @@ impl Buffer {
                     }
                     pinned = edges;
                 }
-                for page in (start..current).rev().chain(next..end) {
-                    if self.stop.load(Ordering::Acquire)
+                for page in (start..current.min(available))
+                    .rev()
+                    .chain(next..end.min(available))
+                {
+                    if stopped()
                         || self.wanted.load(Ordering::Acquire) != current
                         || self.edges.load(Ordering::Acquire) != edges
                     {
@@ -220,10 +272,34 @@ impl Window {
             let worker = Arc::clone(&buffer);
             std::thread::Builder::new()
                 .name("stem-read-ahead".into())
-                .spawn(move || worker.run(pages))
+                .spawn(move || worker.run(pages, count, None))
                 .map_err(|e| e.to_string())?;
         }
         Ok(Self(buffer))
+    }
+
+    #[cfg(any(test, feature = "ml-import"))]
+    pub(super) fn growing(
+        pages: impl Pages,
+        frames: usize,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Self, String> {
+        let count = frames.div_ceil(PAGE_FRAMES);
+        let buffer = Arc::new(Buffer::new(count)?);
+        let worker = Arc::clone(&buffer);
+        std::thread::Builder::new()
+            .name("stem-progressive-read".into())
+            .spawn(move || worker.run(pages, count, Some(cancel)))
+            .map_err(|e| e.to_string())?;
+        Ok(Self(buffer))
+    }
+
+    pub(super) fn stop(&self) {
+        self.0.stop.store(true, Ordering::Release);
+    }
+
+    pub(super) fn available_frames(&self) -> usize {
+        self.0.available.load(Ordering::Acquire) * PAGE_FRAMES
     }
 
     pub(super) fn request(&self, frame: usize, region: Option<(usize, usize)>) {
@@ -243,7 +319,7 @@ impl Window {
     }
 
     pub(super) fn failed(&self) -> bool {
-        self.0.failed.load(Ordering::Acquire)
+        self.0.failed.load(Ordering::Acquire) || self.0.stop.load(Ordering::Acquire)
     }
 
     pub(super) fn read(&self, frame: usize, lane: usize) -> Option<[f32; 2]> {
