@@ -7319,3 +7319,6 @@ msgstr "Falló la prueba de dispositivo"
 
 msgid "Audio setup changed · Retest"
 msgstr "Configuración de audio cambiada · Repetir prueba"
+
+msgid "On load verified · Live locked"
+msgstr "Al cargar verificado · En vivo bloqueado"

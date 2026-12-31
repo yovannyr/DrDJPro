@@ -257,6 +257,7 @@ pub(crate) enum Status {
     Incomplete,
     Slow,
     EvidenceRequired,
+    OnLoad,
 }
 
 pub(crate) struct Report {
@@ -314,29 +315,104 @@ fn backend(_: &AtomicBool) -> Result<(), Status> {
     Err(Status::Missing)
 }
 
+// A driver default is not evidence of a particular frame count.
+// The stream must still open and the reviewed profile must match.
+pub(crate) fn requested_frames(value: Option<&str>) -> Option<u32> {
+    let value = value?;
+    let frames = value.parse::<u32>().ok()?;
+    ((64..=4096).contains(&frames) && value == frames.to_string()).then_some(frames)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Approval {
+    version: u8,
+    scope: String,
+    device_key: String,
+    dossier_sha256: String,
+    review_sha256: String,
+    release: bool,
+}
+
+fn fingerprint(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && value.bytes().any(|b| b != b'0')
+}
+
+// A reviewed build carries the independent decision. The runtime cannot
+// supply a replacement through preferences, the environment or an import.
+fn approved(key: Option<&str>, embedded: Option<&str>) -> bool {
+    let Some(key) = key.filter(|k| fingerprint(k)) else {
+        return false;
+    };
+    let Some(grant) = embedded.and_then(|s| serde_json::from_str::<Approval>(s).ok()) else {
+        return false;
+    };
+    grant.version == 1
+        && grant.scope == "local-on-load"
+        && grant.release
+        && grant.device_key == key
+        && fingerprint(&grant.dossier_sha256)
+        && fingerprint(&grant.review_sha256)
+        && grant.dossier_sha256 != grant.review_sha256
+        && grant.review_sha256 != key
+        && grant.dossier_sha256 != key
+}
+
+fn classify(
+    profile: &Profile<'_>,
+    installation: Result<(), Status>,
+    elapsed: Duration,
+    embedded: Option<&str>,
+) -> (Status, Option<String>) {
+    let key = profile.key(installation);
+    let setup = profile.setup;
+    let status = if let Err(reason) = installation {
+        if reason == Status::Missing {
+            Status::Missing
+        } else {
+            Status::Unverified
+        }
+    } else if setup.format.is_none()
+        || setup.frames.is_none_or(|f| !(64..=4096).contains(&f))
+        || setup
+            .device
+            .as_ref()
+            .is_none_or(|d| d.validate().is_err() || d.endpoint_id.is_none())
+        || setup.errors != 0
+    {
+        Status::UnknownAudio
+    } else if !profile.hardware.complete()
+        || profile.build == "unknown"
+        || !profile.manifest.is_some_and(fingerprint)
+        || !profile.ml_import
+        || setup.jobs != 1
+    {
+        Status::Incomplete
+    } else if elapsed >= Duration::from_secs(1) {
+        Status::Slow
+    } else if profile.build_profile == "release" && approved(key.as_deref(), embedded) {
+        Status::OnLoad
+    } else {
+        Status::EvidenceRequired
+    };
+    (status, key)
+}
+
 pub(crate) fn measure(setup: Setup, stop: &AtomicBool) -> Option<Report> {
     let hw = Hardware::detect();
     let profile = Profile::new(&setup, &hw);
     let elapsed = stress(&setup, stop)?;
     let installation = backend(stop);
-    let status = if let Err(reason) = installation {
-        reason
-    } else if setup.format.is_none()
-        || setup.frames.is_none_or(|f| f == 0)
-        || setup
-            .device
-            .as_ref()
-            .is_none_or(|d| d.validate().is_err() || d.endpoint_id.is_none())
-    {
-        Status::UnknownAudio
-    } else if !hw.complete() || profile.build == "unknown" || profile.manifest.is_none() {
-        Status::Incomplete
-    } else if elapsed >= Duration::from_secs(1) {
-        Status::Slow
-    } else {
-        Status::EvidenceRequired
-    };
-    let key = profile.key(installation);
+    let (status, key) = classify(
+        &profile,
+        installation,
+        elapsed,
+        option_env!("DRDJ_ON_LOAD_APPROVAL"),
+    );
     let frames = setup
         .frames
         .map_or_else(|| "?".to_string(), |v| v.to_string());
@@ -393,6 +469,77 @@ mod tests {
             ],
             graphics: vec![("test".into(), Some(512))],
         }
+    }
+
+    #[test]
+    fn stem_probe_buffer_requests_are_explicit_and_bounded() {
+        assert_eq!(requested_frames(None), None);
+        for bad in [
+            "", "0", "32", " 256", "+512", "0256", "4097", "65536", "auto",
+        ] {
+            assert_eq!(requested_frames(Some(bad)), None);
+        }
+        for n in [64, 128, 256, 480, 512, 1024, 4096] {
+            assert_eq!(requested_frames(Some(&n.to_string())), Some(n));
+        }
+    }
+
+    #[test]
+    fn stem_probe_approval_is_specific_to_the_verified_release_and_live_remains_locked() {
+        let baseline = setup();
+        let hw = hardware();
+        fn config<'a>(s: &'a Setup, hw: &'a Hardware) -> Profile<'a> {
+            let mut p = Profile::new(s, hw);
+            p.ml_import = true;
+            p.build_profile = "release";
+            p.build = "1234567890123456789012345678901234567890";
+            p.manifest = Some("acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234");
+            p
+        }
+        let p = config(&baseline, &hw);
+        let key = p.key(Ok(())).unwrap();
+        let record = serde_json::json!({"version":1,"scope":"local-on-load","deviceKey":key,
+            "dossierSha256":"d".repeat(64),"reviewSha256":"c".repeat(64),"release":true});
+        let grant = record.to_string();
+        let fast = Duration::from_millis(100);
+        let check = |p: &Profile<'_>| classify(p, Ok(()), fast, Some(&grant)).0;
+        assert_eq!(check(&p), Status::OnLoad);
+        assert_eq!(classify(&p, Ok(()), fast, None).0, Status::EvidenceRequired);
+        assert_eq!(
+            classify(&p, Ok(()), Duration::from_secs(1), Some(&grant)).0,
+            Status::Slow
+        );
+        for status in [Status::Missing, Status::Unverified] {
+            assert_eq!(classify(&p, Err(status), fast, Some(&grant)).0, status);
+        }
+        for (field, v) in [
+            ("version", serde_json::json!(2)),
+            ("release", false.into()),
+            ("unknown", true.into()),
+            ("deviceKey", "b".repeat(64).into()),
+            ("reviewSha256", "d".repeat(64).into()),
+            ("reviewSha256", "0".repeat(64).into()),
+            ("dossierSha256", "none".into()),
+            ("scope", "local-prepare".into()),
+            ("scope", "local-on-demand".into()),
+        ] {
+            let mut bad = record.clone();
+            bad[field] = v;
+            assert_eq!(
+                classify(&p, Ok(()), fast, Some(&bad.to_string())).0,
+                Status::EvidenceRequired
+            );
+        }
+        let mut changed = baseline.clone();
+        changed.frames = Some(512);
+        assert_eq!(check(&config(&changed, &hw)), Status::EvidenceRequired);
+        changed.frames = None;
+        assert_eq!(check(&config(&changed, &hw)), Status::UnknownAudio);
+        let mut debug = config(&baseline, &hw);
+        debug.build_profile = "debug";
+        assert_eq!(check(&debug), Status::EvidenceRequired);
+        debug.manifest = None;
+        assert_eq!(check(&debug), Status::Incomplete);
     }
 
     #[test]

@@ -616,8 +616,7 @@ impl AudioController {
         self.engine.borrow().release_failed_stems();
         {
             let mut s = self.stems.borrow_mut();
-            let eligible = matches!(s.policy.mode, StemMode::Auto | StemMode::OnLoad)
-                && s.probe.allows_on_load(&self.engine.borrow());
+            let eligible = s.probe.allows_on_load(&self.engine.borrow(), s.policy.mode);
             let loaded =
                 s.job.is_none() && s.policy.mode != StemMode::Off && s.preload.poll(self, eligible);
             let dispatch = s.job.is_none() && !s.probe.busy();

@@ -17,6 +17,7 @@ pub(crate) mod master_dynamics;
 pub(crate) mod master_meter;
 mod master_output;
 mod master_stages;
+mod measured_output;
 pub(crate) mod mixer_routing;
 pub(crate) mod tempo_preview;
 #[cfg(any(feature = "projectm", test))]
@@ -31,7 +32,7 @@ pub(crate) use sample_preview::SamplePreviewCache;
 pub(crate) use visualizer::VisualizerCapture;
 /// Maximum resident decoded PCM capacity in the local sample browser cache.
 pub(crate) const MAX_SAMPLE_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
-use rodio::{mixer::Mixer, Decoder, OutputStream, OutputStreamBuilder, Source};
+use rodio::{mixer::Mixer, Decoder, Source};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -595,7 +596,7 @@ pub struct DualDeckEngine {
     clock_observer: RefCell<crate::render_bus::ClockObserver>,
     control_clock: Box<dyn Fn() -> std::time::Instant>,
     // Drop explicitly stops the owned device before releasing track-buffer owners.
-    _stream: Option<OutputStream>,
+    _stream: Option<measured_output::Stream>,
 }
 impl Drop for DualDeckEngine {
     fn drop(&mut self) {
@@ -684,28 +685,22 @@ impl DualDeckEngine {
             })
             .unwrap_or(0);
         // Format fallback stays on this device: a different device cannot inherit its route.
-        let output_failed = Arc::new(AtomicBool::new(false));
-        let failure = output_failed.clone();
-        let output_errors = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let reports = output_errors.clone();
-        let stream = OutputStreamBuilder::from_device(device)?
-            .with_error_callback(move |_| {
-                reports.fetch_add(1, Ordering::Relaxed);
-                failure.store(true, Ordering::Release);
-            })
-            .open_stream_or_fallback()?;
-        if stream.config().channel_count() > crate::mixer_dsp::MAX_CHANNELS {
+        let requested = crate::audio_devices::stem_probe::requested_frames(
+            std::env::var("DRDJ_AUDIO_BUFFER_FRAMES").ok().as_deref(),
+        );
+        let stream = measured_output::Stream::open(device, requested)?;
+        if stream.channels > crate::mixer_dsp::MAX_CHANNELS {
             return Err("Mixer DSP supports output devices with at most 32 channels".into());
         }
         let mut engine = Self::try_from_mixer_with_clock(
-            stream.mixer().clone(),
-            stream.config().channel_count(),
-            stream.config().sample_rate(),
+            stream.mixer.clone(),
+            stream.channels,
+            stream.rate,
             Box::new(std::time::Instant::now),
         )?;
+        engine.output_failed = stream.failed.clone();
+        engine.output_errors = stream.errors.clone();
         engine._stream = Some(stream);
-        engine.output_failed = output_failed;
-        engine.output_errors = output_errors;
         engine.output_device_label = name
             .clone()
             .unwrap_or_else(|| "Unnamed output device".into());
@@ -2041,21 +2036,16 @@ impl DualDeckEngine {
         Arc::clone(&self.sampler)
     }
     pub(crate) fn stem_sample_format(&self) -> Option<rodio::cpal::SampleFormat> {
-        self._stream
-            .as_ref()
-            .map(|stream| stream.config().sample_format())
+        self._stream.as_ref().map(measured_output::Stream::format)
     }
 
-    /// Use the actual opened stream, including format fallbacks. A driver
-    /// default carries no verified frame count.
+    /// The observed callback size can become unknown during playback.
+    /// Never qualify a device from a requested buffer size alone.
     pub(crate) fn stem_stream_config(&self) -> (Option<u32>, u8) {
         let frames = self
             ._stream
             .as_ref()
-            .and_then(|stream| match stream.config().buffer_size() {
-                rodio::cpal::BufferSize::Fixed(frames) => Some(*frames),
-                rodio::cpal::BufferSize::Default => None,
-            });
+            .and_then(measured_output::Stream::frames);
         (frames, if self.extra.mode.get() { 4 } else { 2 })
     }
 

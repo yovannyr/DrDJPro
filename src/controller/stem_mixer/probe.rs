@@ -23,19 +23,14 @@ impl Drop for ProbeTask {
 }
 
 impl DeviceTest {
-    pub(super) fn allows_on_load(&self, engine: &Rc<DualDeckEngine>) -> bool {
-        // Only independently qualified profile keys belong here. The local
-        // synthetic test never grants permission to run model inference.
-        const QUALIFIED: &[&str] = &[];
+    pub(super) fn allows_on_load(&self, engine: &Rc<DualDeckEngine>, mode: StemMode) -> bool {
         cfg!(feature = "ml-import")
+            && matches!(mode, StemMode::Auto | StemMode::OnLoad)
             && self.current(engine)
-            && self.result.as_ref().is_some_and(|report| {
-                report.status == Status::EvidenceRequired
-                    && report
-                        .key
-                        .as_deref()
-                        .is_some_and(|key| QUALIFIED.contains(&key))
-            })
+            && self
+                .result
+                .as_ref()
+                .is_some_and(|report| report.status == Status::OnLoad)
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -162,10 +157,63 @@ impl AudioController {
             Status::Incomplete => 5,
             Status::Slow => 6,
             Status::EvidenceRequired => 7,
+            Status::OnLoad => 10,
         };
         d.set_probe_status(code);
         d.set_probe_details(result.details.as_str().into());
         d.set_probe_key(result.key.as_deref().unwrap_or("").into());
         probe.result = Some(result);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stem_probe_admission_expires_on_engine_or_setup_change_and_never_grants_live() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let make = || {
+            let (mixer, _) = rodio::mixer::mixer(4, 48000);
+            Rc::new(DualDeckEngine::from_mixer(mixer, 4, 48000))
+        };
+        let engine = make();
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let d = ui.global::<StemDialog>();
+        // Inject a worker response only at the UI boundary. Hardware,
+        // driver and approval validation have separate negative tests.
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut s = c.stems.borrow_mut();
+            s.probe.engine = Rc::downgrade(&engine);
+            s.probe.setup = Some(Setup::capture(&engine));
+            s.probe.running = Some(ProbeTask {
+                cancel: Arc::new(AtomicBool::new(false)),
+                rx,
+            });
+        }
+        tx.send(Some(Report {
+            status: Status::OnLoad,
+            key: Some("a".repeat(64)),
+            details: "test".into(),
+        }))
+        .unwrap();
+        c.poll_stem_probe();
+        assert_eq!(d.get_probe_status(), 10);
+        let allowed = |e, mode| c.stems.borrow().probe.allows_on_load(e, mode);
+        for mode in [StemMode::Off, StemMode::Prepared, StemMode::OnDemand] {
+            assert!(!allowed(&engine, mode));
+        }
+        let other = make();
+        for mode in [StemMode::Auto, StemMode::OnLoad] {
+            assert_eq!(allowed(&engine, mode), cfg!(feature = "ml-import"));
+            assert!(!allowed(&other, mode));
+        }
+        engine.set_extra_mode(true);
+        assert!(!allowed(&engine, StemMode::Auto));
+        c.poll_stem_probe();
+        assert_eq!(d.get_probe_status(), 9);
+        engine.set_extra_mode(false);
+        assert!(!allowed(&engine, StemMode::OnLoad));
     }
 }
