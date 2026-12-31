@@ -1,6 +1,7 @@
 //! Prepared stereo stems use the deck's existing source position and one atomic
 //! control word per deck. Samples are installed on the control plane, never decoded on render.
 mod quality;
+mod window;
 use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -21,11 +22,19 @@ pub(crate) fn disk_stamp(path: &std::path::Path) -> Option<(u64, std::time::Syst
 }
 pub const RATE: u32 = 44_100;
 pub const NAMES: [&str; 4] = ["Vocals", "Drums", "Bass", "Other"];
-const MAX_LIVE_BYTES: u64 = 256 << 20;
+// Packed PCM16 is sequentially compressed. It retains the old memory limit.
+// The normal four-file path uses a bounded f32 window, including on long tracks.
+const MAX_LEGACY_BYTES: u64 = 256 << 20;
+enum Samples {
+    Legacy(Vec<[i16; 8]>),
+    Window(window::Window),
+}
+
 pub struct Audio {
     _lease: drdjpro_ui_spike::prepared_stems::CacheLease,
     pub(crate) snapshot: StemSnapshot,
-    pcm: Vec<[i16; 8]>,
+    pcm: Samples,
+    frames: usize,
     pub peaks: [[f32; 192]; 4],
     pub db: [f32; 4],
     pub clipped: [f32; 4],
@@ -36,41 +45,65 @@ impl Audio {
         let lease = file.deck_lease();
         let snapshot = file.snapshot();
         let n = file.frame_count();
-        if n > MAX_LIVE_BYTES / 16 {
-            return Err("Prepared set exceeds the 256 MiB live memory limit. Individual WAV export is available.".into());
-        }
-        let mut pcm = Vec::new();
-        pcm.try_reserve_exact(n as usize)
-            .map_err(|e| e.to_string())?;
         let mut peaks = [[0_f32; 192]; 4];
         let mut sum = [0_f64; 4];
         let mut clipped = [0u64; 4];
         let mut similarity = quality::Similarity::default();
-        file.visit_all(cancel, |block| {
-            for bytes in block {
-                let frame: [i16; 8] =
-                    std::array::from_fn(|i| i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
-                if pcm.len() % 16 == 0 {
-                    similarity.observe(&frame);
-                }
-                let bin = pcm.len() * 192 / n as usize;
-                for i in 0..4 {
-                    for &v in &frame[i * 2..i * 2 + 2] {
-                        let f = f32::from(v) / 32768.;
-                        peaks[i][bin] = peaks[i][bin].max(f.abs());
-                        sum[i] += f64::from(f * f);
-                        clipped[i] += u64::from(v == i16::MAX || v == i16::MIN);
-                    }
-                }
-                pcm.push(frame);
+        let mut position = 0usize;
+        let mut observe = |frame: &[f32; 8]| {
+            if position % 16 == 0 {
+                similarity.observe(&frame.map(|x| (x * 32768.).round() as i16));
             }
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
+            let bin = (position as u64 * 192 / n) as usize;
+            for i in 0..4 {
+                for &f in &frame[i * 2..i * 2 + 2] {
+                    peaks[i][bin] = peaks[i][bin].max(f.abs());
+                    sum[i] += f64::from(f) * f64::from(f);
+                    clipped[i] += u64::from(f >= 32767. / 32768. || f <= -1.);
+                }
+            }
+            position += 1;
+        };
+        let pcm = if file.paged() {
+            let pages = file
+                .deck_pages(&cancel, |block| {
+                    for frame in block {
+                        observe(frame);
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            Samples::Window(window::Window::start(pages, &cancel)?)
+        } else {
+            if n > MAX_LEGACY_BYTES / 16 {
+                return Err(
+                    "Legacy stems exceed 256 MiB. Prepare a lossless set to stream this track."
+                        .into(),
+                );
+            }
+            let mut pcm = Vec::new();
+            pcm.try_reserve_exact(n as usize)
+                .map_err(|e| e.to_string())?;
+            file.visit_all(&cancel, |block| {
+                for bytes in block {
+                    let frame: [i16; 8] = std::array::from_fn(|i| {
+                        i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]])
+                    });
+                    observe(&frame.map(|v| f32::from(v) / 32768.));
+                    pcm.push(frame);
+                }
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+            Samples::Legacy(pcm)
+        };
+        if position as u64 != n || cancel() {
+            return Err("Incomplete prepared track".into());
+        }
         Ok(Self {
             _lease: lease,
             snapshot,
             pcm,
+            frames: position,
             peaks,
             db: sum.map(|s| (10. * (s / (2. * n as f64)).max(1e-12).log10()) as f32),
             clipped: clipped.map(|c| 100. * c as f32 / (2. * n as f32)),
@@ -78,21 +111,37 @@ impl Audio {
         })
     }
     pub fn frames(&self) -> usize {
-        self.pcm.len()
+        self.frames
     }
-    fn sample(&self, pos: f64, stem: usize) -> [f32; 2] {
+
+    pub(crate) fn failed(&self) -> bool {
+        matches!(&self.pcm,Samples::Window(window) if window.failed())
+    }
+
+    fn request(&self, pos: f64) {
+        if let Samples::Window(window) = &self.pcm {
+            window.request((pos as usize).min(self.frames - 1));
+        }
+    }
+
+    fn sample(&self, pos: f64, stem: usize) -> Option<[f32; 2]> {
         if pos < 0. || pos >= self.frames() as f64 {
-            return [0.; 2];
+            return Some([0.; 2]);
         }
         let i = pos as usize;
         let frac = (pos - i as f64) as f32;
-        let a = &self.pcm[i];
-        let b = &self.pcm[(i + 1).min(self.frames() - 1)];
-        std::array::from_fn(|ch| {
-            let a = f32::from(a[2 * stem + ch]);
-            let b = f32::from(b[2 * stem + ch]);
-            (a + (b - a) * frac) / 32768.
-        })
+        let pair = |index: usize| match &self.pcm {
+            Samples::Legacy(pcm) => Some(std::array::from_fn(|ch| {
+                f32::from(pcm[index][2 * stem + ch]) / 32768.
+            })),
+            Samples::Window(window) => window.read(index, stem),
+        };
+        let a = pair(i)?;
+        if frac == 0. || i + 1 == self.frames() {
+            return Some(a);
+        }
+        let b = pair(i + 1)?;
+        Some(std::array::from_fn(|ch| a[ch] + (b[ch] - a[ch]) * frac))
     }
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -206,6 +255,11 @@ impl Control {
         v >> 63 != 0 && (v >> 60) & 7 != 0
     }
     pub fn cue_frame(&self) -> [f32; 2] {
+        // Preserve the routing reservation until the controller releases it,
+        // but never repeat a cached headphone frame on a failed reader.
+        if self.audio.get().is_some_and(|a| a.failed()) {
+            return [0.; 2];
+        }
         let a = self.cue.load(Ordering::Relaxed);
         [f32::from_bits(a as u32), f32::from_bits((a >> 32) as u32)]
     }
@@ -247,22 +301,22 @@ impl EffectRamp {
         }
     }
 
-    fn signal(&self, audio: &Audio, i: usize, p: f64) -> [f32; 2] {
+    fn signal(&self, audio: &Audio, i: usize, p: f64) -> Option<[f32; 2]> {
         const DELAY: &[(f64, f32)] = &[(0.20, 0.5), (0.40, 0.2)];
         const REVERB: &[(f64, f32)] = &[(0.019, 0.27), (0.037, 0.18), (0.063, 0.14), (0.113, 0.08)];
-        let mut sample = audio.sample(p, i);
+        let mut sample = audio.sample(p, i)?;
         for (wet, taps) in self.wet.into_iter().zip([DELAY, REVERB]) {
             if wet == 0. {
                 continue;
             }
             for &(delay, gain) in taps {
-                let echo = audio.sample(p - delay * f64::from(RATE), i);
+                let echo = audio.sample(p - delay * f64::from(RATE), i)?;
                 for ch in 0..2 {
                     sample[ch] += echo[ch] * wet * gain;
                 }
             }
         }
-        sample
+        Some(sample)
     }
 }
 
@@ -276,6 +330,7 @@ pub struct Reader {
     step: f32,
     pub blend: f32,
     pub frame: [f32; 2],
+    outgoing_frame: Option<[f32; 2]>,
 }
 impl Reader {
     pub fn new(rate: u32) -> Self {
@@ -290,9 +345,13 @@ impl Reader {
             step: 1. / ramp_frames,
             blend: 0.,
             frame: [0.; 2],
+            outgoing_frame: None,
         }
     }
-    fn sum(&self, audio: &Audio, p: f64) -> ([f32; 2], [f32; 2]) {
+    fn sum(&self, audio: &Audio, p: f64) -> Option<([f32; 2], [f32; 2])> {
+        if audio.failed() {
+            return None;
+        }
         let mut out = [0.; 2];
         let mut pfl = [0.; 2];
         for i in 0..4 {
@@ -300,19 +359,21 @@ impl Reader {
             if self.gain[i] == 0. && !cue {
                 continue;
             }
-            let stem = self.effects[i].signal(audio, i, p);
+            let stem = self.effects[i].signal(audio, i, p)?;
             if cue {
-                pfl = stem;
+                pfl = stem.map(|x| x.clamp(-1., 1.));
             }
             for ch in 0..2 {
                 out[ch] += stem[ch] * self.gain[i];
             }
         }
-        (out, pfl)
+        Some((out, pfl))
     }
     pub fn begin(&mut self, c: &Control, pos: f64, audible: bool) {
+        let Some(audio) = c.audio.get() else { return };
         let bits = c.bits.load(Ordering::Acquire);
         if bits >> 63 == 0 && self.blend == 0. {
+            audio.request(pos);
             return;
         }
         if self.last != bits {
@@ -330,7 +391,6 @@ impl Reader {
                 }
             });
         }
-        let Some(audio) = c.audio.get() else { return };
         self.blend = (self.blend
             + if self.mix.enabled {
                 self.step
@@ -342,10 +402,20 @@ impl Reader {
             self.effects[i].advance();
             self.gain[i] += (self.target[i] - self.gain[i]).clamp(-self.step, self.step);
         }
-        let (frame, pfl) = if audible {
+        // Snapshot the incoming frame before a seek can evict the previous page.
+        let rendered = if audible {
             self.sum(audio, pos)
         } else {
-            ([0.; 2], [0.; 2])
+            Some(([0.; 2], [0.; 2]))
+        };
+        audio.request(pos);
+        let Some((frame, pfl)) = rendered else {
+            // All lanes or none. Preserve the dry deck on a seek miss,
+            // clear headphone audio and ramp up only at the new position.
+            self.blend = 0.;
+            self.frame = [0.; 2];
+            c.cue.store(0, Ordering::Relaxed);
+            return;
         };
         self.frame = frame;
         if self.mix.cue != 0 {
@@ -355,14 +425,22 @@ impl Reader {
             );
         }
     }
-    pub fn outgoing(&self, c: &Control, p: f64, ch: usize, dry: f32) -> f32 {
+    pub fn outgoing(&mut self, c: &Control, p: f64, ch: usize, dry: f32) -> f32 {
         if self.blend == 0. || ch > 1 {
             return dry;
         }
         let Some(audio) = c.audio.get() else {
             return dry;
         };
-        let sample = self.sum(audio, p).0[ch];
+        // The worker can replace a page between stereo channel pulls.
+        // Resolve both channels from the same observation.
+        if ch == 0 {
+            self.outgoing_frame = self.sum(audio, p).map(|pair| pair.0);
+        }
+        let Some(frame) = self.outgoing_frame else {
+            return dry;
+        };
+        let sample = frame[ch];
         dry + (sample - dry) * self.blend
     }
 }

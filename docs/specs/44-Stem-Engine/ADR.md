@@ -104,3 +104,13 @@ Der Windows-Test mit getrennten Katalogen und synthetischen Signalen ersetzt kei
 Für jedes Offline-Profil ist der [Nachweisindex](MESSPROTOKOLL.md#h1-09--nachweise-für-ein-prepare-profil-prüfen) zusammen mit den Originalbelegen erforderlich. Ein einzelner SI-SDR-Bericht reicht für die Abnahme nicht aus. Das Werkzeug prüft die gepaarten Werte, die Vollständigkeit des Rechteverzeichnisses und das dokumentierte blinde A/B-Verfahren. Es kann weder echte Nutzungsrechte noch die Unabhängigkeit der Personen feststellen. Die fachliche Prüfung der Originale und die Bindung eines genehmigten Manifests an den Build bleiben separat erforderlich.
 
 Für `prepare-cpu-f32le-v4` fehlen derzeit die geprüften Rechte, das Messkorpus und der Hörentscheid. Der Status bleibt `unassessed`. Weitergabe, On Load und Live sind damit nicht freigegeben. Bereits vorbereitete kompatible Pakete können weiterhin offline ohne Modell geprüft und gelesen werden.
+
+## H2-01 A · Begrenzter Lesepuffer
+
+Der Deck-Worker berechnet für v4 die Prüfsumme jeder Gruppe von 4.096 gemeinsamen Stereo-Frames über alle vier Spuren. Dieselben Bytes gehen in die vollständige Prüfung der vier Dateien ein. Der Leser behält die offenen Dateien und die Cache-Sperre. Vor dem Austausch eines Pufferplatzes prüft er die gesamte Gruppe erneut. Die Paketdateien und ihre f32-Präzision bleiben unverändert. Im Deck begrenzt der Worker Werte vor Interpolation und Effekten auf den bisherigen Bereich von −1 bis +1. Der Kopfhörersend begrenzt zusätzlich nach den Effekten.
+
+Ein Deck hält bis zu 48 Seiten mit insgesamt 6 MiB reinen Abtastwerten. Bei einer Stunde Paketlaufzeit kommen rund 1,18 MiB für die Prüfsummen und 160 KiB für die Lese- und Dekodierblöcke hinzu. Der Speicher des Originaldecks bleibt separat begrenzt. Ältere komprimierte PCM16-Pakete behalten die sequenzielle Dekodierung mit 256 MiB Obergrenze.
+
+Die Ausgabe liest pro Stereopaar atomar und vergleicht Seiten-ID und Schreibgeneration vor und nach dem Lesen. Bei einem Konflikt wartet sie nicht. Fehlt bei einem Sprung eine benötigte Seite, bleibt das Original hörbar und Stem-PFL stumm. Nach der Prüfung blendet das Deck den aktuellen Abschnitt wieder ein. Bei einem Lesefehler wechselt es zum Original. Die Steuerung gibt den Kopfhörerausgang wieder frei, sofern keine weitere Abhöranforderung vorliegt. Ein erneuter Versuch erfordert das Neuladen des Decks.
+
+Auf exFAT kann Windows die 128-Bit-Dateikennung mit Fehler 87 ablehnen. Nur für ein über den offenen Handle erkanntes exFAT-Volume kann der Worker stattdessen Volume-Seriennummer und 64-Bit-Dateiindex vergleichen. Die Handles bleiben für den Vergleich geöffnet. Keiner dieser Werte ersetzt die Inhaltsprüfung. NTFS und ReFS behalten die native Kennung.

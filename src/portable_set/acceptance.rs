@@ -276,6 +276,9 @@ fn d08_cancel_during_real_media_copy_removes_the_partial_staging_directory() {
 
 // Construct an independent v4 fixture without invoking an inference runtime.
 fn fixture(cache: &Path, recording: &Path) -> PathBuf {
+    fixture_frames(cache, recording, 44100)
+}
+fn fixture_frames(cache: &Path, recording: &Path, frames: u64) -> PathBuf {
     use drdjpro_ui_spike::prepared_stems::StemProfile;
     let profile = StemProfile::LOSSLESS;
     let media: [u8; 32] = Sha256::digest(fs::read(recording).unwrap()).into();
@@ -283,11 +286,16 @@ fn fixture(cache: &Path, recording: &Path) -> PathBuf {
     let name = key.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let folder = cache.join(format!("stems-v4-{name}"));
     fs::create_dir_all(&folder).unwrap();
-    let frames = 44_100u64;
     let mut payloads = Vec::new();
     for (i, role) in ["vocals", "drums", "bass", "other"].iter().enumerate() {
         let mut bytes = vec![0; frames as usize * 8];
         bytes[800..804].copy_from_slice(&((i + 1) as f32 / 8.).to_le_bytes());
+        if frames > 44100 {
+            bytes[808..812].copy_from_slice(&f32::MAX.to_le_bytes());
+            bytes[816..820].copy_from_slice(&(-f32::MAX).to_le_bytes());
+        }
+        let end = bytes.len();
+        bytes[end - 4..].copy_from_slice(&((i + 1) as f32 * 0.0000001).to_le_bytes());
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
         let name = format!("{role}.f32le");
         fs::write(folder.join(&name), &bytes).unwrap();
@@ -299,7 +307,7 @@ fn fixture(cache: &Path, recording: &Path) -> PathBuf {
         "weights_sha256":profile.weights_sha256,"decoder":profile.decoder,
         "parameters":profile.parameters,"profile":profile.quality,"quality_status":"unassessed",
         "created_unix_ms":1_780_000_000_000i64,"format":"stereo-f32le","sample_rate":44100,
-        "channels_per_stem":2,"frames":frames,"duration_us":1_000_000,"offset_frames":0,
+        "channels_per_stem":2,"frames":frames,"duration_us":frames * 1_000_000 / 44_100,"offset_frames":0,
         "payloads":payloads
     });
     fs::write(
@@ -665,4 +673,180 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
         );
     }
     worker.close(None).unwrap();
+}
+
+#[test]
+fn prepared_window_seek_prefetch_keeps_original_until_exact_frame_is_ready() {
+    use crate::stem_control::{Audio, Control, Mix, Reader};
+    use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile, PAGE_FRAMES};
+    let temp = tempfile::tempdir().unwrap();
+    // Final page 96 aliases slot zero. Once heard, it has necessarily
+    // displaced the start regardless of worker scheduling.
+    let n = PAGE_FRAMES * 96 + 101;
+    let track = wav_samples(&vec![4; n], 44100, 1);
+    let slot = fixture_frames(temp.path(), track.path(), n as u64);
+    let file = PreparedStems::cached_for(
+        &mut File::open(track.path()).unwrap(),
+        temp.path(),
+        &StemProfile::LOSSLESS,
+        || false,
+    )
+    .unwrap();
+    let ctl = Control::default();
+    let audio = Audio::load(file, || false).unwrap();
+    assert_eq!(audio.frames(), n);
+    assert!(ctl.audio.set(std::sync::Arc::new(audio)).is_ok());
+    let mut reader = Reader::new(44100);
+    let mut mix = Mix {
+        enabled: true,
+        cue: 1,
+        ..Default::default()
+    };
+    mix.strips[0].solo = true;
+    ctl.set(mix);
+    use crate::playback::{DeckId, DualDeckEngine};
+    let route = || {
+        let (mixer, output) = rodio::mixer::mixer(4, 44100);
+        let engine = DualDeckEngine::from_mixer(mixer, 4, 44100);
+        engine.load_a(track.path()).unwrap();
+        assert!(engine
+            .stem_control(DeckId::A)
+            .unwrap()
+            .audio
+            .set(ctl.audio.get().unwrap().clone())
+            .is_ok());
+        engine.set_stem_mix(DeckId::A, mix).unwrap();
+        assert!(engine.set_output_pair(1).is_err());
+        (engine, output)
+    };
+    let (a, _a) = route();
+    let (b, _b) = route();
+    let (eject, _eject) = route();
+    b.set_headphone_cue(DeckId::B, true).unwrap();
+    let allocations = crate::looping::counted_allocations(|| {
+        for _ in 0..512 {
+            reader.begin(&ctl, 100., true);
+        }
+        assert_eq!(reader.frame, [0.125, 0.]);
+        assert_eq!(ctl.cue_frame(), [0.125, 0.]);
+        for (pos, value) in [(101., 1.), (101.5, 0.), (102., -1.)] {
+            reader.begin(&ctl, pos, true);
+            assert_eq!(reader.frame, [value, 0.]);
+            assert_eq!(ctl.cue_frame(), [value, 0.]);
+        }
+        reader.begin(&ctl, (n - 1) as f64, true);
+        assert_eq!(reader.blend, 0.);
+        assert_eq!(ctl.cue_frame(), [0.; 2]);
+        assert_eq!(reader.outgoing(&ctl, (n - 1) as f64, 0, 0.75), 0.75);
+    });
+    assert_eq!(allocations, 0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while reader.blend == 0. {
+        assert!(std::time::Instant::now() < deadline, "no refill");
+        std::thread::sleep(Duration::from_millis(2));
+        reader.begin(&ctl, (n - 1) as f64, true);
+    }
+    assert_eq!(reader.frame, [0., 0.0000001]);
+    // The start is outside this window. A late mutation must fail closed
+    // when it is fetched again rather than playing a stale or partial lane.
+    let mut file = OpenOptions::new()
+        .write(true)
+        .open(slot.join("bass.f32le"))
+        .unwrap();
+    file.write_all(&[1]).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    reader.begin(&ctl, 100., true);
+    while !ctl.audio.get().unwrap().failed() {
+        assert!(std::time::Instant::now() < deadline, "mutation undetected");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    reader.begin(&ctl, 100., true);
+    assert_eq!(reader.blend, 0.);
+    assert_eq!(ctl.cue_frame(), [0.; 2]);
+
+    assert!(eject.eject(DeckId::A));
+    eject.set_output_pair(1).unwrap();
+    a.release_failed_stems();
+    a.set_output_pair(1).unwrap();
+    assert!(!a.stem_control(DeckId::A).unwrap().active());
+    b.release_failed_stems();
+    assert!(b.headphone_cue(DeckId::B));
+    assert!(b.set_output_pair(1).is_err());
+    b.set_headphone_cue(DeckId::B, false).unwrap();
+    b.set_output_pair(1).unwrap();
+}
+
+#[test]
+#[ignore = "writes a 512 MiB synthetic four-stem fixture; run explicitly"]
+fn long_prepared_track_exceeds_old_full_pcm_limit() {
+    use crate::stem_control::{Audio, Control, Mix, Reader};
+    use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+    use std::time::Instant;
+    let temp = std::env::var_os("DRDJ_STEM_LONG_TEST_DIR")
+        .map_or_else(tempfile::tempdir, tempfile::tempdir_in)
+        .unwrap();
+    let n = 16_777_217;
+    let track = wav_samples(&vec![4; n], 44100, 1);
+    fixture_frames(temp.path(), track.path(), n as u64);
+    let start = Instant::now();
+    let hit = PreparedStems::cached_for(
+        &mut File::open(track.path()).unwrap(),
+        temp.path(),
+        &StemProfile::LOSSLESS,
+        || false,
+    )
+    .unwrap();
+    let validated = start.elapsed();
+    let control = Control::default();
+    let audio = Audio::load(hit, || false).unwrap();
+    assert_eq!(audio.frames(), n);
+    assert!(control.audio.set(std::sync::Arc::new(audio)).is_ok());
+    let ready = start.elapsed();
+    let mut mix = Mix {
+        enabled: true,
+        ..Default::default()
+    };
+    mix.strips[0].solo = true;
+    control.set(mix);
+    let mut reader = Reader::new(44100);
+    let render = Instant::now();
+    let allocations = crate::looping::counted_allocations(|| {
+        for i in 0..100_000 {
+            reader.begin(&control, (i % 8000) as f64, true);
+        }
+    });
+    let render_time = render.elapsed();
+    assert_eq!(allocations, 0);
+    let seek = Instant::now();
+    loop {
+        reader.begin(&control, (n - 1) as f64, true);
+        if reader.blend > 0. {
+            break;
+        }
+        assert!(seek.elapsed() < Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(reader.frame, [0., 0.0000001]);
+    eprintln!("synthetic frames={n}, full verification={validated:?}, buffer ready including verification={ready:?}, 100k pulls={render_time:?}, seek to end={:?}, render allocations={allocations}",seek.elapsed());
+}
+
+#[cfg(windows)]
+#[test]
+fn prepared_window_volume_file_identity_survives_reopen_but_rejects_replacement() {
+    use drdjpro_ui_spike::prepared_stems::DecodeSource;
+    let temp = std::env::var_os("DRDJ_STEM_LONG_TEST_DIR")
+        .map_or_else(tempfile::tempdir, tempfile::tempdir_in)
+        .unwrap();
+    let original = temp.path().join("source");
+    let other = temp.path().join("other");
+    fs::write(&original, b"identical").unwrap();
+    fs::write(&other, b"identical").unwrap();
+    let source = || DecodeSource::capture(&original, &|| false).unwrap();
+    source().finish(&original).unwrap();
+    assert!(source().finish(&other).is_err());
+    let captured = source();
+    fs::rename(&original, temp.path().join("moved")).unwrap();
+    fs::rename(&other, &original).unwrap();
+    assert!(captured.finish(&original).is_err());
 }

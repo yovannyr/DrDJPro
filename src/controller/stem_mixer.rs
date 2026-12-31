@@ -10,6 +10,9 @@ mod preload;
 mod queue;
 mod worker;
 
+const READ_ERROR: &str =
+    "Stem read failed. Using the original. Check the cache and reload the deck.";
+
 struct Source {
     path: PathBuf,
     seconds: f64,
@@ -288,8 +291,14 @@ impl AudioController {
         }
         let mix = control.as_ref().map(|c| c.mix()).unwrap_or_default();
         d.set_deck(state.deck);
-        d.set_ready(audio.is_some());
-        d.set_mixing(mix.enabled);
+        let failed = audio.is_some_and(|a| a.failed());
+        d.set_ready(audio.is_some() && !failed);
+        if failed {
+            d.set_status(READ_ERROR.into());
+        } else if d.get_status().as_str() == READ_ERROR {
+            d.set_status("".into());
+        }
+        d.set_mixing(mix.enabled && !failed);
         d.set_busy(state.job.is_some());
         d.set_marked(self.analysis_marks.borrow().len().min(i32::MAX as usize) as i32);
         d.set_track(if snap.loaded {
@@ -319,7 +328,7 @@ impl AudioController {
                 gain: s.gain.into(),
                 mute: s.mute,
                 solo: s.solo,
-                pfl: mix.cue == i as u8 + 1,
+                pfl: !failed && mix.cue == i as u8 + 1,
                 effect: s.effect.into(),
                 wet: s.wet.into(),
             };
@@ -398,6 +407,14 @@ impl AudioController {
         }
         let generation = self.library_generation.get();
         let owner = control.as_ref().map(Arc::downgrade).unwrap_or_default();
+        if matches!(op, 0 | 9)
+            && control
+                .as_ref()
+                .and_then(|c| c.audio.get())
+                .is_some_and(|a| a.failed())
+        {
+            return Err(READ_ERROR.into());
+        }
         let loaded = control
             .as_ref()
             .and_then(|c| c.audio.get())
@@ -499,6 +516,7 @@ impl AudioController {
         Ok(())
     }
     pub(super) fn poll_stems(&self) {
+        self.engine.borrow().release_failed_stems();
         {
             let mut s = self.stems.borrow_mut();
             if s.job.is_none() {
@@ -518,6 +536,19 @@ impl AudioController {
         let mut s = self.stems.borrow_mut();
         let id = deck(s.deck);
         let control = self.engine.borrow().stem_control(id);
+        if s.open
+            && d.get_ready()
+            && control
+                .as_ref()
+                .and_then(|c| c.audio.get())
+                .is_some_and(|a| a.failed())
+        {
+            // Refresh once even if a playlist is still preparing. Continue
+            // collecting that job on the next poll.
+            drop(s);
+            self.refresh_stems();
+            return;
+        }
         let Some(j) = s.job.as_ref() else {
             let changed = s.open
                 && !s

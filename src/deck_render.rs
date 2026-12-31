@@ -1274,7 +1274,8 @@ impl Iterator for DeckRenderer {
             self.settings.paused
         };
         let finished = (scratch || self.settings.region.is_none()) && self.phase >= end;
-        if self.channel == 0 && (self.stem_reader.blend > 0. || self.control.stems.active()) {
+        // Keep the verified window near the playhead before the first pad press.
+        if self.channel == 0 && self.control.stems.audio.get().is_some() {
             let stem_position = audible_phase as f64 * f64::from(crate::stem_control::RATE)
                 / (f64::from(self.output_rate) * f64::from(self.samples.sample_rate()));
             self.stem_reader.begin(

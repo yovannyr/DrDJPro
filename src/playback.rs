@@ -2909,6 +2909,22 @@ impl DualDeckEngine {
             .into_iter()
             .any(|id| self.stem_control(id).is_some_and(|s| s.cued()))
     }
+    /// Recompute all shared headphone reservations on the control plane.
+    /// Until then the normal eject/replace path still sees the requested PFL.
+    pub(crate) fn release_failed_stems(&self) {
+        for id in [DeckId::A, DeckId::B] {
+            let Some(control) = self.stem_control(id) else {
+                continue;
+            };
+            if control.active() && control.audio.get().is_some_and(|a| a.failed()) {
+                let mut mix = control.mix();
+                mix.enabled = false;
+                mix.cue = 0;
+                // Keep the reservation for another poll if routing cannot change.
+                let _ = self.set_stem_mix(id, mix);
+            }
+        }
+    }
     pub(crate) fn set_stem_mix(
         &self,
         id: DeckId,
@@ -2928,6 +2944,9 @@ impl DualDeckEngine {
                 .is_some_and(|t| t.samples.channels() > 2)
         {
             return Err("Stem mixing supports mono and stereo source tracks.".into());
+        }
+        if mix.enabled && control.audio.get().is_some_and(|a| a.failed()) {
+            return Err("Stem read failed. Check the cache and reload the deck.".into());
         }
         if mix.enabled && (control.audio.get().is_none() || self.keylock_factor(id).is_some()) {
             return Err("Load prepared stems and turn off Keylock for this deck.".into());

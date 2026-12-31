@@ -1,6 +1,7 @@
 //! Worker-only content-addressed four-stem cache. Up to 100 completed sets
 //! share a byte budget. One staged set is bounded separately on the same drive.
 mod bundle;
+pub use bundle::{DeckPages, PAGE_FRAMES};
 mod catalog;
 mod maintenance;
 pub use maintenance::{pin_playlist, pinned_playlists, CacheLease};
@@ -87,27 +88,70 @@ fn source_id(file: &File) -> Result<(u64, u64)> {
 }
 
 #[cfg(windows)]
-fn source_id(file: &File) -> Result<(u64, [u8; 16])> {
+#[derive(PartialEq, Eq)]
+enum WindowsFileId {
+    Native(u64, [u8; 16]),
+    ExFat(u32, u64),
+}
+
+#[cfg(windows)]
+fn source_id(file: &File) -> Result<WindowsFileId> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::{
         Foundation::HANDLE,
-        Storage::FileSystem::{FileIdInfo, GetFileInformationByHandleEx, FILE_ID_INFO},
+        Storage::FileSystem::{
+            FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+            GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO,
+        },
     };
+    let handle = HANDLE(file.as_raw_handle() as isize);
     let mut info = FILE_ID_INFO::default();
     // SAFETY: file owns the live handle and info is writable for the supplied size.
-    unsafe {
+    let native = unsafe {
         GetFileInformationByHandleEx(
-            HANDLE(file.as_raw_handle() as isize),
+            handle,
             FileIdInfo,
             std::ptr::from_mut(&mut info).cast(),
             std::mem::size_of::<FILE_ID_INFO>() as u32,
         )
     }
-    .map_err(std::io::Error::other)?;
-    if info.FileId.Identifier == [0; 16] {
-        return Err("Missing stem source file ID".into());
+    .map_err(std::io::Error::other);
+    match native {
+        Ok(()) if info.FileId.Identifier != [0; 16] => {
+            return Ok(WindowsFileId::Native(
+                info.VolumeSerialNumber,
+                info.FileId.Identifier,
+            ))
+        }
+        Ok(()) => return Err("Missing stem source file ID".into()),
+        Err(err) => {
+            // exFAT rejects FileIdInfo with ERROR_INVALID_PARAMETER. Do not
+            // truncate native ReFS/NTFS IDs or mask failures on other volumes.
+            let mut name = [0u16; 32];
+            // SAFETY: the live file handle and writable slice outlive the call.
+            unsafe {
+                GetVolumeInformationByHandleW(handle, None, None, None, None, Some(&mut name))
+            }?;
+            if !name
+                .iter()
+                .copied()
+                .take_while(|c| *c != 0)
+                .eq("exFAT".encode_utf16())
+            {
+                return Err(err.into());
+            }
+        }
     }
-    Ok((info.VolumeSerialNumber, info.FileId.Identifier))
+    let mut basic = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: handle is still owned by file and basic is writable for this call.
+    unsafe { GetFileInformationByHandle(handle, &mut basic) }?;
+    let index = u64::from(basic.nFileIndexHigh) << 32 | u64::from(basic.nFileIndexLow);
+    if index == 0 || index == u64::MAX {
+        return Err("Missing exFAT file index".into());
+    }
+    // Compare only while both handles are open. Never persist this index or
+    // substitute it for the original SHA-256 or per-page checks.
+    Ok(WindowsFileId::ExFat(basic.dwVolumeSerialNumber, index))
 }
 
 /// Fingerprint a regular file on the decoder worker. Keep the handle alive
@@ -618,7 +662,7 @@ impl PreparedStems {
         }
     }
 
-    /// Compatibility adapter for the existing PCM16 WAV exporter and deck buffer.
+    /// Compatibility adapter for the existing PCM16 WAV exporter and legacy deck buffer.
     pub fn visit_all(
         self,
         cancel: impl Fn() -> bool,

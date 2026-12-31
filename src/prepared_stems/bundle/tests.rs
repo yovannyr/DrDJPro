@@ -227,3 +227,36 @@ fn lossless_recovers_even_if_cleanup_itself_is_interrupted() -> Result<()> {
     assert!(!published.exists());
     Ok(())
 }
+
+#[test]
+fn deck_pages_keep_exact_signal_and_reject_late_damage_at_random_offsets() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let frames: Vec<[f32; 8]> = (0..BLOCK * 6 + 19)
+        .map(|i| std::array::from_fn(|ch| (i * 8 + ch) as f32 * 0.0000071 - 0.7))
+        .collect();
+    let hit = publish(dir.path(), &frames)?;
+    let root = hit.path.clone();
+    let mut analyzed = 0;
+    let mut pages = hit.deck_pages(&|| false, |block| analyzed += block.len())?;
+    assert_eq!(analyzed, frames.len());
+    assert_eq!(pages.count(), 7);
+    for page in [6, 0, 1, 5, 4, 0] {
+        let start = BLOCK * page;
+        assert_eq!(
+            pages.load(page)?,
+            &frames[start..frames.len().min(start + BLOCK)]
+        );
+    }
+    assert!(pages.load(7).is_err());
+    assert!(pages.load(usize::MAX).is_err());
+    assert!(reopen(dir.path())?
+        .deck_pages(&|| true, |_| panic!("cancelled"))
+        .is_err());
+    let file = root.join(filename(3));
+    let mut bytes = fs::read(&file)?;
+    bytes[BLOCK * 8 * 3 + 2] ^= 1;
+    fs::write(&file, bytes)?;
+    assert!(pages.load(3).is_err());
+    assert_eq!(pages.load(0)?, &frames[..BLOCK]);
+    Ok(())
+}

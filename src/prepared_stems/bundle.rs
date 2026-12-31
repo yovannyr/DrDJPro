@@ -1,8 +1,10 @@
 //! Lossless, aligned offline packages. All parsing, hashing and disk access is worker-only.
+mod pages;
 use super::{
     open_input, source_id, PackageKey, PreparedStems, Result, StemIdentity, StemProfile,
     StemSnapshot, MAX_FRAMES,
 };
+pub use pages::{DeckPages, PAGE_FRAMES};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -182,6 +184,19 @@ fn manifest_bytes(root: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn decode(i: usize, bytes: &[u8], frames: &mut [[f32; 8]]) -> Result<()> {
+    for (frame, lr) in frames.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        for (ch, sample) in lr.as_chunks::<4>().0.iter().enumerate() {
+            let x = f32::from_le_bytes(*sample);
+            if !x.is_finite() {
+                return Err("Non-finite stem sample".into());
+            }
+            frame[i * 2 + ch] = x;
+        }
+    }
+    Ok(())
+}
+
 pub(super) struct Bundle {
     files: [File; 4],
     manifest: Manifest,
@@ -248,7 +263,16 @@ impl Bundle {
     pub(super) fn read(
         &mut self,
         cancel: &dyn Fn() -> bool,
+        consume: impl FnMut(&[[f32; 8]]) -> Result<()>,
+    ) -> Result<()> {
+        self.scan(cancel, consume, None)
+    }
+
+    fn scan(
+        &mut self,
+        cancel: &dyn Fn() -> bool,
         mut consume: impl FnMut(&[[f32; 8]]) -> Result<()>,
+        mut pages: Option<&mut Vec<[u8; 32]>>,
     ) -> Result<()> {
         for file in &mut self.files {
             if file.metadata()?.len() != self.manifest.frames * 8 {
@@ -265,19 +289,18 @@ impl Bundle {
                 return Err("cancelled".into());
             }
             let n = left.min(BLOCK as u64) as usize;
+            let mut digest = Sha256::new();
             for (i, file) in self.files.iter_mut().enumerate() {
                 let bytes = &mut buf[..n * 8];
                 file.read_exact(bytes)?;
                 hashes[i].update(&*bytes);
-                for (frame, lr) in frames.iter_mut().zip(bytes.as_chunks::<8>().0) {
-                    for (ch, sample) in lr.as_chunks::<4>().0.iter().enumerate() {
-                        let x = f32::from_le_bytes(*sample);
-                        if !x.is_finite() {
-                            return Err("Non-finite stem sample".into());
-                        }
-                        frame[i * 2 + ch] = x;
-                    }
+                if pages.is_some() {
+                    digest.update(&*bytes);
                 }
+                decode(i, bytes, &mut frames[..n])?;
+            }
+            if let Some(index) = &mut pages {
+                index.push(digest.finalize().into());
             }
             consume(&frames[..n])?;
             left -= n as u64;
