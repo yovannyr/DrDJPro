@@ -60,7 +60,7 @@ mod tests {
             let (bytes, n) = context(&pcm, at, &|| false).unwrap();
             assert_eq!(n, BLOCK.min(frames - at));
             assert_eq!(bytes.len(), WINDOW.min(LEFT + frames - at) * 8);
-            for (i, pair) in bytes.chunks_exact(8).enumerate() {
+            for (i, pair) in bytes.as_chunks::<8>().0.iter().enumerate() {
                 let left = f32::from_le_bytes(pair[..4].try_into().unwrap());
                 let right = f32::from_le_bytes(pair[4..].try_into().unwrap());
                 let expected = (at + i)

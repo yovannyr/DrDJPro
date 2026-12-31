@@ -512,6 +512,64 @@ mod tests {
     }
 
     #[test]
+    fn offline_model_update_rechecks_the_review_and_allows_separate_removal() {
+        installation(|original, runtime, old, manifest| {
+            let root = original.parent().unwrap();
+            let next = root.join("candidate");
+            fs::create_dir(&next).unwrap();
+            let dll = next.join("onnxruntime.dll");
+            let check = |pins: &Pins<'_>| pins.probe(&next, &dll, &|| false).err();
+            let previous = || old.probe(original, runtime, &|| false).err();
+            assert_eq!(previous(), None);
+            assert_eq!(check(&old), Some(ProbeError::Manifest));
+
+            // A new local review for the same model requires its own trusted build.
+            let evidence = b"second synthetic review";
+            let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+            let updated = manifest.replace(&hash(b"test review"), &hash(evidence));
+            let reviewed = hash(updated.as_bytes());
+            let new = Pins {
+                reviewed_manifest: Some(&reviewed),
+                ..old
+            };
+            fs::write(next.join(MANIFEST), updated).unwrap();
+            fs::copy(original.join(REVIEW), next.join(REVIEW)).unwrap();
+            assert_eq!(check(&new), Some(ProbeError::Rights));
+            fs::write(next.join(REVIEW), evidence).unwrap();
+            assert_eq!(check(&new), Some(ProbeError::Runtime));
+            fs::copy(runtime, &dll).unwrap();
+            for (name, ..) in new.graphs {
+                assert_eq!(check(&new), Some(ProbeError::Graph(name)));
+                fs::copy(original.join(name), next.join(name)).unwrap();
+            }
+            assert_eq!(check(&new), None);
+            assert_eq!(check(&old), Some(ProbeError::Rights));
+            assert_eq!(
+                new.probe(original, runtime, &|| false).err(),
+                Some(ProbeError::Rights)
+            );
+
+            // An update must not overwrite the previous installation. Simulate
+            // closing the app and removing only the candidate's known files.
+            let (name, size, _) = new.graphs[1];
+            fs::write(next.join(name), vec![0; size]).unwrap();
+            assert_eq!(check(&new), Some(ProbeError::Graph(name)));
+            assert_eq!(previous(), None);
+            let unrelated = next.join("notes.txt");
+            fs::write(&unrelated, b"keep").unwrap();
+            for leaf in [MANIFEST, REVIEW, "onnxruntime.dll"]
+                .into_iter()
+                .chain(new.graphs.map(|g| g.0))
+            {
+                fs::remove_file(next.join(leaf)).unwrap();
+            }
+            assert_eq!(check(&new), Some(ProbeError::Manifest));
+            assert_eq!(fs::read(unrelated).unwrap(), b"keep");
+            assert_eq!(previous(), None);
+        });
+    }
+
+    #[test]
     fn probe_checks_all_four_graphs_and_keeps_only_verified_bytes() {
         installation(|dir, runtime, pins, _| {
             let verified = pins.probe(dir, runtime, &|| false).unwrap();
