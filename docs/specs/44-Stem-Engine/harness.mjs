@@ -175,13 +175,89 @@ function quality(data, source, violations) {
   return metrics;
 }
 
+// SC-H07: count each fixed-size callback once, including the final buffer
+// crossing a minute boundary. Never take the p95 of minute percentiles.
+function callbackTimes(histogram, c, frames) {
+  check(Array.isArray(histogram) && histogram.length, 'callbackNs');
+  const rate = BigInt(c.sampleRate), buffer = BigInt(c.bufferFrames);
+  const expected = (BigInt(frames) + buffer - 1n) / buffer;
+  const deadline = buffer * 1000000000n;
+  let n = 0, p95 = 0, max = 0, misses = 0;
+  for (const pair of histogram) {
+    check(Array.isArray(pair) && pair.length === 2, 'callbackNs');
+    const [ns, frequency] = pair;
+    check(count(ns) && ns > max && count(frequency) && frequency > 0, 'callbackNs');
+    max = ns;
+    n += frequency;
+    check(count(n), 'callbacks');
+    if (!p95 && BigInt(n) * 100n >= expected * 95n) p95 = ns;
+    if (BigInt(ns) * rate > deadline) misses += frequency;
+  }
+  check(BigInt(n) === expected, 'callback coverage');
+  return { n, p95, max, deadlineNs: Number(deadline) / c.sampleRate, misses };
+}
+
+function endurance(data, measured, violations) {
+  const { context: c, series, tracks } = data;
+  fields(series, ['run', 'minutes', 'callbackNs'], 'series');
+  const { run, minutes } = series;
+  check(['baseline', 'performance'].includes(run), 'run');
+  check(Array.isArray(minutes) && minutes.length >= (run === 'baseline' ? 60 : 240), 'minutes');
+  if (measured) check(proof(data.captureSha256) && proof(c.weightsSha256), 'evidence');
+  const frames = minutes.length * 60 * c.sampleRate;
+  check(count(frames), 'duration');
+  const callbackNs = callbackTimes(series.callbackNs, c, frames);
+  if (callbackNs.misses) violations.push('deadline');
+  const actions = ['pads', 'loops', 'seeks', 'backgroundJobs'];
+  const faults = ['underruns', 'dropouts', 'clipping', 'wrongDeck'];
+  const activeMinutes = Object.fromEntries([...actions, 'changes'].map(k => [k, 0]));
+  const seen = new Set();
+  let playingFrames = 0, lastActive;
+  const resources = Array.from(minutes, (row, i) => {
+    const key = 'minute/' + (i + 1);
+    fields(row, ['source', 'firstFrame', 'playingFrames', 'decks', 'cpuPercent', 'ramMiB',
+      'vramMiB', ...actions, ...faults], key);
+    check(row.source === (measured ? 'playback' : 'synthetic'), 'source');
+    check(row.firstFrame === i * 60 * c.sampleRate
+      && count(row.playingFrames) && row.playingFrames <= 60 * c.sampleRate, key);
+    playingFrames += row.playingFrames;
+    check(Array.isArray(row.decks) && row.decks.length === c.decks, key);
+    for (const id of row.decks) {
+      check(text(id) && Object.hasOwn(tracks, id), 'track');
+      if (row.playingFrames) seen.add(id);
+    }
+    if (row.playingFrames) {
+      if (lastActive && row.decks.some((id, j) => id !== lastActive[j])) activeMinutes.changes++;
+      lastActive = row.decks;
+    }
+    for (const name of [...actions, ...faults]) {
+      check(count(row[name]), name);
+      if (!row[name]) continue;
+      if (faults.includes(name)) violations.push(key + '/' + name);
+      else if (row.playingFrames) activeMinutes[name]++;
+    }
+    const { cpuPercent, ramMiB, vramMiB } = row;
+    check(Number.isFinite(cpuPercent) && cpuPercent >= 0 && cpuPercent <= 100
+      && positive(ramMiB) && Number.isFinite(vramMiB) && vramMiB >= 0
+      && vramMiB <= c.vramMiB && (vramMiB === 0 || c.gpu.toLowerCase() !== 'none'), 'resources');
+    return { cpuPercent, ramMiB, vramMiB };
+  });
+  check(playingFrames >= (run === 'baseline' ? 60 : 240) * 60 * c.sampleRate, 'playing time');
+  check(seen.size === Object.keys(tracks).length, 'track coverage');
+  for (const [name, value] of Object.entries(activeMinutes)) {
+    if (value < 2) violations.push('activity/' + name);
+  }
+  return { run, minutes: minutes.length, frames, playingFrames, callbackNs, activeMinutes,
+    resources: summarize(resources, {}, run, violations) };
+}
+
 /** Validate a complete series. The caller must select the input channel explicitly. */
 export function evaluate(data, kind) {
   check(['synthetic', 'measurement'].includes(kind) && data?.kind === kind, 'kind');
   const measured = kind === 'measurement';
   const keys = ['kind', 'sc', 'context', 'tracks', 'series'];
   if (measured) keys.push('captureSha256');
-  if (data.sc !== 'SC-H11') keys.push('repetitions');
+  if (!['SC-H07', 'SC-H11'].includes(data.sc)) keys.push('repetitions');
   fields(data, keys, 'document');
   if (measured) check(hash(data.captureSha256), 'captureSha256');
   const { sc, context, tracks, repetitions, series } = data;
@@ -193,6 +269,10 @@ export function evaluate(data, kind) {
   const violations = [];
   const report = { kind, sc, context, tracks, release: false, violations };
   if (measured) report.captureSha256 = data.captureSha256;
+  if (sc === 'SC-H07') {
+    report.metrics = endurance(data, measured, violations);
+    return report;
+  }
   if (sc === 'SC-H11') {
     report.metrics = quality(data, measured ? 'reference' : 'synthetic', violations);
     return report;

@@ -554,3 +554,134 @@ test('Prepare: reject repeated four-track recordings regardless of role order', 
   pop2.references.other = pop1.references.drums;
   assert.match(checkDossier(data).stderr, /duplicate reference recording/);
 });
+
+function soak(performance = false) {
+  const { tracks, context } = example();
+  const n = performance ? 240 : 60;
+  const callbacks = n * 60 * context.sampleRate / context.bufferFrames;
+  const minutes = Array.from({ length: n }, (_, i) => ({
+    source: 'synthetic', firstFrame: i * 2880000, playingFrames: 2880000,
+    decks: i % 2 ? ['b', 'a'] : ['a', 'b'],
+    cpuPercent: 43.5, ramMiB: 200, vramMiB: 0,
+    pads: 4, seeks: 2, loops: 1, backgroundJobs: 1,
+    underruns: 0, dropouts: 0, clipping: 0, wrongDeck: 0,
+  }));
+  return { kind: 'synthetic', sc: 'SC-H07', context, tracks,
+    series: { run: performance ? 'performance' : 'baseline', minutes,
+      callbackNs: [[1000000, callbacks * 0.95], [5333333, callbacks * 0.05]] } };
+}
+
+test('SC-H07: separate 2/4 deck duration, weighted rank and exact deadline', () => {
+  for (const performance of [false, true]) {
+    const data = soak(performance);
+    if (performance) {
+      data.context.decks = 4;
+      for (const row of data.series.minutes) row.decks.push('a', 'b');
+    }
+    const { metrics, violations, release } = synthetic(data);
+    assert.deepEqual(violations, []);
+    assert.equal(release, false);
+    assert.equal(metrics.minutes, performance ? 240 : 60);
+    assert.equal(metrics.callbackNs.p95, 1000000);
+    assert.equal(metrics.callbackNs.max, 5333333);
+    const [fast, slow] = data.series.callbackNs;
+    fast[1]--;
+    slow[1]++;
+    slow[0]++;
+    const report = synthetic(data);
+    assert.equal(report.metrics.callbackNs.p95, 5333334);
+    assert.equal(report.metrics.callbackNs.misses, slow[1]);
+    assert.deepEqual(report.violations, ['deadline']);
+  }
+});
+
+test('SC-H07: no missing minute, deck, frame, callback, trace or job evidence', () => {
+  for (const damage of [
+    d => { d.series.run = 'performance'; },
+    d => { d.series.minutes.pop(); },
+    d => { d.context.decks = 4; },
+    d => { d.series.minutes[20].firstFrame--; },
+    d => { d.series.minutes[4].playingFrames--; },
+    d => { d.series.minutes[4].decks[0] = 'x'; },
+    d => { d.series.minutes[3].source = 'playback'; },
+    d => { d.series.minutes[2].ramMiB = 0; },
+    d => { d.series.minutes[2].vramMiB = 1; },
+    d => { delete d.series.minutes[1].backgroundJobs; },
+    d => { d.series.callbackNs[0][1]--; },
+    d => { d.series.callbackNs.reverse(); },
+    d => { d.series.callbackNs[0][0] = 2.5; },
+    d => { d.series.callbackNs[0][0] = 5333333; },
+  ]) {
+    const data = soak();
+    damage(data);
+    assert.throws(() => synthetic(data));
+  }
+});
+
+test('SC-H07: CLI separates sources and flags single faults and missing repeated activity', () => {
+  const d = soak();
+  const measure = () => run(['--measure', '-'], () => JSON.stringify(d));
+  assert.equal(measure().status, 2);
+  Object.assign(d, { kind: 'measurement', captureSha256: '0'.repeat(64) });
+  Object.assign(d.context, { runId: 'test-run', corpus: 'test-corpus' });
+  for (const row of d.series.minutes) row.source = 'playback';
+  assert.equal(measure().status, 2);
+  d.captureSha256 = 'f'.repeat(64);
+  assert.equal(measure().status, 0);
+  assert.equal(JSON.parse(measure().stdout).release, false);
+  for (const row of d.series.minutes.slice(1)) {
+    Object.assign(row, { pads: 0, loops: 0, seeks: 0, backgroundJobs: 0, decks: ['a', 'b'] });
+  }
+  Object.assign(d.series.minutes[59], { underruns: 1, dropouts: 1, clipping: 1, wrongDeck: 1 });
+  const result = measure();
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).violations.length, 9);
+});
+
+test('SC-H07: include paused deck changes in elapsed coverage but exclude them from playing time', () => {
+  const d = soak();
+  const { minutes, callbackNs } = d.series;
+  minutes[8].playingFrames -= 1440000;
+  minutes[21].playingFrames -= 1440000;
+  assert.throws(() => synthetic(d), /playing time/);
+  minutes.push({ ...minutes[0], firstFrame: 60 * 2880000 });
+  assert.throws(() => synthetic(d), /callback coverage/);
+  callbackNs[0][1] += 11250;
+  assert.equal(synthetic(d).metrics.playingFrames, 60 * 2880000);
+  minutes[8].playingFrames--;
+  assert.throws(() => synthetic(d), /playing time/);
+  minutes[8].playingFrames++;
+  minutes[8].dropouts++;
+  assert.deepEqual(synthetic(d).violations, ['minute/9/dropouts']);
+});
+
+test('SC-H07: count last partial callback at 44100 Hz without rounding the deadline up', () => {
+  const d = soak();
+  Object.assign(d.context, { sampleRate: 44100, bufferFrames: 512 });
+  d.series.minutes.forEach((row, i) => {
+    row.firstFrame = 2646000 * i;
+    row.playingFrames = 2646000;
+  });
+  d.series.callbackNs = [[11609977, 310079]];
+  assert.deepEqual(synthetic(d).violations, []);
+  d.series.callbackNs[0][0]++;
+  assert.equal(synthetic(d).metrics.callbackNs.misses, 310079);
+});
+
+test('SC-H07: idle-only activity cannot qualify or hide audio errors', () => {
+  const d = soak();
+  const { minutes, callbackNs } = d.series;
+  for (const row of minutes) {
+    Object.assign(row, { pads: 0, loops: 0, seeks: 0, backgroundJobs: 0, decks: ['a', 'b'] });
+  }
+  const idle = soak().series.minutes.slice(0, 3);
+  idle[1].wrongDeck++;
+  minutes.unshift(...idle);
+  for (const [i, row] of minutes.entries()) {
+    row.firstFrame = i * 2880000;
+    if (i < 3) row.playingFrames = 0;
+  }
+  callbackNs[0][1] += 3 * 11250;
+  assert.deepEqual(synthetic(d).violations, ['minute/2/wrongDeck', 'activity/pads',
+    'activity/loops', 'activity/seeks', 'activity/backgroundJobs', 'activity/changes']);
+});
