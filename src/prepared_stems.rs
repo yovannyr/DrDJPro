@@ -1,5 +1,6 @@
 //! Worker-only content-addressed four-stem cache. Up to 100 completed sets
 //! share a byte budget. One staged set is bounded separately on the same drive.
+mod bundle;
 mod catalog;
 #[cfg(feature = "ml-import")]
 mod stage;
@@ -12,9 +13,9 @@ pub use catalog::{
 };
 #[cfg(feature = "ml-import")]
 use drdj_ml::stem_tracking::Separator;
-use flate2::{read::ZlibDecoder, Decompress, FlushDecompress, Status};
-#[cfg(feature = "ml-import")]
+#[cfg(all(test, feature = "ml-import"))]
 use flate2::{write::ZlibEncoder, Compression};
+use flate2::{Decompress, FlushDecompress, Status};
 use sha2::{Digest, Sha256};
 #[cfg(feature = "ml-import")]
 use std::process::{Command, Stdio};
@@ -314,6 +315,7 @@ pub struct StemSnapshot {
 /// Immutable proof sent to the catalog worker. Recheck the selected slot
 /// after queue admission, without decompressing the same PCM a second time.
 pub struct PackageProof {
+    planar: bool,
     path: std::path::PathBuf,
     snapshot: StemSnapshot,
     frames: u64,
@@ -329,6 +331,13 @@ impl PackageProof {
     pub fn verify(&self, cancel: &dyn Fn() -> bool) -> Result<()> {
         if cancel() {
             return Err("cancelled".into());
+        }
+        if self.planar {
+            let current = bundle::Bundle::open(&self.path, self.identity(), cancel)?;
+            if current.snapshot() != self.snapshot {
+                return Err("Stem payload changed after validation".into());
+            }
+            return Ok(());
         }
         let mut file = open_input(&self.path)?;
         let key = self.identity().key;
@@ -350,10 +359,15 @@ impl PackageProof {
     }
 }
 
+enum Data {
+    Packed(File),
+    Planar(Box<bundle::Bundle>),
+}
+
 /// Open snapshot of an atomically published cache entry.
 pub struct PreparedStems {
     path: std::path::PathBuf,
-    file: File,
+    data: Data,
     frames: u64,
     snapshot: StemSnapshot,
 }
@@ -366,6 +380,7 @@ impl PreparedStems {
     /// Capture the exact validated package for delayed catalog publication.
     pub fn proof(&self) -> PackageProof {
         PackageProof {
+            planar: matches!(self.data, Data::Planar(_)),
             path: self.path.clone(),
             snapshot: self.snapshot,
             frames: self.frames,
@@ -379,7 +394,7 @@ impl PreparedStems {
 
     /// Read the existing versioned snapshot. This never prepares a replacement or loads inference models.
     pub fn cached(source: &mut File, cancel: impl Fn() -> bool) -> Result<Self> {
-        Self::cached_for(source, &cache_directory()?, &StemProfile::CURRENT, cancel)
+        Self::cached_profile(source, &cache_directory()?, None, &cancel)
     }
 
     /// Cache-only deck preload. Reopen the path after validating the package to
@@ -397,12 +412,24 @@ impl PreparedStems {
         profile: &StemProfile<'_>,
         cancel: impl Fn() -> bool,
     ) -> Result<Self> {
+        Self::cached_profile(source, cache, Some(profile), &cancel)
+    }
+
+    fn cached_profile(
+        source: &mut File,
+        cache: &Path,
+        profile: Option<&StemProfile<'_>>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Self> {
         if !cache.is_absolute() {
             return Err("stem cache must be an absolute directory".into());
         }
         let hashes = SourceHashes::read(source, &cancel)?;
-        let hit = Self::lookup(cache, &hashes, profile, &cancel)?
-            .ok_or("No compatible prepared stems")?;
+        let hit = match profile {
+            Some(profile) => Self::lookup(cache, &hashes, profile, cancel)?,
+            None => Self::preferred(cache, &hashes, cancel)?,
+        }
+        .ok_or("No compatible prepared stems")?;
         source.rewind()?;
         hit.identity().verify_source(source, &cancel)?;
         Ok(hit)
@@ -414,11 +441,24 @@ impl PreparedStems {
         hashes: &SourceHashes,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Option<Self>> {
-        let hit = Self::lookup(cache, hashes, &StemProfile::CURRENT, cancel)?;
+        let hit = Self::preferred(cache, hashes, cancel)?;
         if let Some(hit) = &hit {
             hit.identity().verify_path(source, cancel)?;
         }
         Ok(hit)
+    }
+
+    // Implicit offline lookup prefers lossless. An explicit lossless request
+    // must never silently select the old PCM16 profile.
+    fn preferred(
+        cache: &Path,
+        hashes: &SourceHashes,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Option<Self>> {
+        match Self::lookup(cache, hashes, &StemProfile::LOSSLESS, cancel)? {
+            Some(hit) => Ok(Some(hit)),
+            None => Self::lookup(cache, hashes, &catalog::PCM16_V1, cancel),
+        }
     }
 
     fn lookup(
@@ -432,6 +472,21 @@ impl PreparedStems {
             || profile.offset_frames != 0
         {
             return Err("Unsupported stem channel layout or timebase".into());
+        }
+        if profile == &StemProfile::LOSSLESS {
+            let path = bundle::path(cache, &hashes.media);
+            if !path.try_exists()? {
+                return Ok(None);
+            }
+            let stop = std::cell::Cell::new(false);
+            let hit = bundle::Bundle::open(&path, hashes.versioned(profile), &|| {
+                stop.set(stop.get() || cancel());
+                stop.get()
+            });
+            if stop.get() || cancel() {
+                return Err("cancelled".into());
+            }
+            return Ok(hit.ok());
         }
         let current = hashes.versioned(profile);
         let legacy = StemIdentity {
@@ -479,26 +534,60 @@ impl PreparedStems {
     pub fn frame_count(&self) -> u64 {
         self.frames
     }
-    /// Visit each packed four-stem PCM16 frame once, including the final partial millisecond.
-    /// Stage the result until success. A writer may have changed the open file
-    /// since lookup, so the consumed stream must match the original checksum.
-    pub fn visit_all(
-        mut self,
+    /// Read all stems on a common sample clock. Stage any output until validation succeeds.
+    pub fn visit_f32(
+        self,
         cancel: impl Fn() -> bool,
-        consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
+        mut consume: impl FnMut(&[[f32; 8]]) -> Result<()>,
     ) -> Result<()> {
-        let checksum = read_payload(
-            &mut self.file,
-            self.snapshot.identity.key,
-            self.frames,
-            &cancel,
-            consume,
-        )?;
-        if checksum != self.snapshot.checksum {
-            return Err("Stem payload changed after validation".into());
+        match self.data {
+            Data::Planar(mut b) => b.read(&cancel, consume),
+            Data::Packed(mut file) => {
+                let mut decoded = Vec::with_capacity(4096);
+                let checksum = read_payload(
+                    &mut file,
+                    self.snapshot.identity.key,
+                    self.frames,
+                    &cancel,
+                    |block| {
+                        decoded.clear();
+                        decoded.extend(block.iter().map(|frame| {
+                            std::array::from_fn(|i| {
+                                f32::from(i16::from_le_bytes([frame[2 * i], frame[2 * i + 1]]))
+                                    / 32768.
+                            })
+                        }));
+                        consume(&decoded)
+                    },
+                )?;
+                if checksum != self.snapshot.checksum {
+                    return Err("Stem payload changed after validation".into());
+                }
+                Ok(())
+            }
         }
-        Ok(())
     }
+
+    /// Compatibility adapter for the existing PCM16 WAV exporter and deck buffer.
+    pub fn visit_all(
+        self,
+        cancel: impl Fn() -> bool,
+        mut consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
+    ) -> Result<()> {
+        let mut pcm = Vec::with_capacity(4096);
+        self.visit_f32(cancel, |block| {
+            pcm.clear();
+            for frame in block {
+                let mut bytes = [0; 16];
+                for (pair, x) in bytes.chunks_exact_mut(2).zip(frame) {
+                    pair.copy_from_slice(&((x * 32768.).round() as i16).to_le_bytes());
+                }
+                pcm.push(bytes);
+            }
+            consume(&pcm)
+        })
+    }
+
     /// Use the offline cache even in builds without model inference.
     pub fn prepare(
         source: &Path,
@@ -565,18 +654,16 @@ impl PreparedStems {
     ) -> Result<()> {
         let offset = match category {
             VoiceCategory::Vocals => 0,
-            VoiceCategory::Drums => 4,
-            VoiceCategory::Bass => 8,
-            VoiceCategory::Melody => 12,
+            VoiceCategory::Drums => 2,
+            VoiceCategory::Bass => 4,
+            VoiceCategory::Melody => 6,
             _ => return Err("Unsupported prepared stem category".into()),
         };
         let mut pcm = Vec::with_capacity(4096 * 2);
         self.visit_frames(start_ms, length_ms, cancel, |data| {
             pcm.clear();
-            for frame in data.as_chunks::<16>().0 {
-                for ch in [offset, offset + 2] {
-                    pcm.push(f32::from(i16::from_le_bytes([frame[ch], frame[ch + 1]])) / 32768.);
-                }
+            for frame in data {
+                pcm.extend_from_slice(&frame[offset..offset + 2]);
             }
             consume(&pcm)
         })
@@ -592,10 +679,9 @@ impl PreparedStems {
         let mut bins = Vec::new();
         let (mut vocal, mut other, mut n) = (0., 0., 0u32);
         self.visit_frames(start_ms, length_ms, cancel, |bytes| {
-            for frame in bytes.as_chunks::<16>().0 {
-                for (i, sample) in frame.as_chunks::<2>().0.iter().enumerate() {
-                    let power =
-                        (f64::from(i16::from_le_bytes([sample[0], sample[1]])) / 32768.).powi(2);
+            for frame in bytes {
+                for (i, sample) in frame.iter().enumerate() {
+                    let power = f64::from(*sample).powi(2);
                     if i < 2 {
                         vocal += power;
                     } else {
@@ -622,7 +708,7 @@ impl PreparedStems {
         start_ms: u64,
         length_ms: u64,
         cancel: impl Fn() -> bool,
-        mut consume: impl FnMut(&[u8]) -> Result<()>,
+        mut consume: impl FnMut(&[[f32; 8]]) -> Result<()>,
     ) -> Result<()> {
         let start = start_ms.checked_mul(44100).ok_or("Invalid stem start")? / 1000;
         let end = start
@@ -631,23 +717,17 @@ impl PreparedStems {
         if end <= start || end > self.frames {
             return Err("Stem does not span the requested passage".into());
         }
-        let mut reader = ZlibDecoder::new(self.file);
-        let mut buf = vec![0u8; 4096 * 16];
         let mut pos = 0u64;
-        while pos < end {
-            if cancel() {
-                return Err("Cancelled".into());
+        self.visit_f32(cancel, |block| {
+            let next = pos + block.len() as u64;
+            let from = start.max(pos);
+            let to = end.min(next);
+            if from < to {
+                consume(&block[(from - pos) as usize..(to - pos) as usize])?;
             }
-            let count = (end - pos).min(4096) as usize;
-            let bytes = &mut buf[..count * 16];
-            reader.read_exact(bytes)?;
-            let skip = start.saturating_sub(pos).min(count as u64) as usize;
-            if skip < count {
-                consume(&bytes[skip * 16..])?;
-            }
-            pos += count as u64;
-        }
-        Ok(())
+            pos = next;
+            Ok(())
+        })
     }
     /// The CLI also accepts an offline cache hit without inference settings.
     #[cfg(feature = "ml-import")]
@@ -676,7 +756,7 @@ impl PreparedStems {
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         Ok(Self {
             path: path.to_owned(),
-            file,
+            data: Data::Packed(file),
             frames,
             snapshot: StemSnapshot { identity, checksum },
         })
@@ -737,9 +817,8 @@ impl StemCache {
         cancel: &dyn Fn() -> bool,
         progress: &mut dyn FnMut(u64),
     ) -> Result<PreparedStems> {
-        let profile = &StemProfile::CURRENT;
         std::fs::create_dir_all(cache)?;
-        let (_reservation, mut temp) = reserve_writer(cache)?;
+        let (_reservation, _legacy_stage) = reserve_writer(cache)?;
         if let Some(hit) = PreparedStems::lookup_path(source, cache, hashes, cancel)? {
             return Ok(hit);
         }
@@ -749,13 +828,11 @@ impl StemCache {
         // Only the writer probes. All components must pass before ORT or FFmpeg.
         let verified = Separator::probe(models, runtime, cancel)?;
         let budget = catalog::budget()?;
-        let mut stage = stage::Stage::new(temp.as_file_mut(), cache, budget)?;
+        let mut writer = bundle::Writer::new(cache, budget)?;
         let mut separator = Separator::from_verified(verified, cancel)?;
         if cancel() {
             return Err("cancelled".into());
         }
-        stage.write_all(&[0; PAYLOAD_OFFSET as usize])?;
-        let mut encoder = ZlibEncoder::new(stage, Compression::fast());
         let mut child = Command::new("ffmpeg")
             .args([
                 "-nostdin",
@@ -778,23 +855,8 @@ impl StemCache {
         let result = separator.stream(
             child.stdout.take().expect("piped stdout"),
             |block| {
-                frames += block.len() as u64;
+                frames = writer.push(block, cancel)?;
                 progress(frames);
-                if frames > MAX_FRAMES {
-                    return Err("stem input exceeds one hour".into());
-                }
-                let mut encoded = Vec::with_capacity(8192 * 16);
-                for chunk in block.chunks(8192) {
-                    encoded.clear();
-                    for sample in chunk.iter().flatten() {
-                        if !sample.is_finite() {
-                            return Err("invalid stem output".into());
-                        }
-                        encoded
-                            .extend_from_slice(&((sample * 32768.).round() as i16).to_le_bytes());
-                    }
-                    encoder.write_all(&encoded)?;
-                }
                 Ok(())
             },
             cancel,
@@ -807,18 +869,10 @@ impl StemCache {
         if !status.success() || frames == 0 {
             return Err("incomplete stem decode".into());
         }
-        encoder.finish()?.flush()?;
-        Self::publish_file(
-            temp,
-            cache,
-            source,
-            hashes.versioned(profile),
-            frames,
-            budget,
-            cancel,
-        )
+        writer.publish(source, hashes.media, cancel)
     }
 
+    #[cfg(test)]
     fn publish_file(
         mut temp: tempfile::NamedTempFile,
         cache: &Path,
@@ -849,7 +903,7 @@ impl StemCache {
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         Ok(PreparedStems {
             path: slot,
-            file,
+            data: Data::Packed(file),
             frames,
             snapshot: StemSnapshot { identity, checksum },
         })
@@ -873,33 +927,25 @@ impl StemMixState {
             };
             self.get_gain(c) * self.master_gain * polarity
         });
-        let mut reader = ZlibDecoder::new(stems.file);
-        let mut remaining = stems.frames;
-        let mut buf = vec![0u8; 4096 * 16];
         let mut out = Vec::with_capacity(4096 * 8);
-        while remaining > 0 {
-            let n = remaining.min(4096) as usize;
-            let bytes = &mut buf[..n * 16];
-            reader.read_exact(bytes)?;
-            out.clear();
-            for frame in bytes.as_chunks::<16>().0 {
-                for ch in 0..2 {
-                    let mut sum = 0.;
-                    for (i, gain) in gains.iter().enumerate() {
-                        let k = i * 4 + ch * 2;
-                        sum +=
-                            f32::from(i16::from_le_bytes([frame[k], frame[k + 1]])) * gain / 32768.;
+        stems.visit_f32(
+            || false,
+            |block| {
+                out.clear();
+                for frame in block {
+                    for ch in 0..2 {
+                        let sum: f32 = gains
+                            .iter()
+                            .enumerate()
+                            .map(|(i, g)| frame[i * 2 + ch] * g)
+                            .sum();
+                        out.extend_from_slice(&sum.to_le_bytes());
                     }
-                    out.extend_from_slice(&sum.to_le_bytes());
                 }
-            }
-            output.write_all(&out)?;
-            remaining -= n as u64;
-        }
-        if reader.read(&mut [0])? != 0 {
-            return Err("stem frame count mismatch".into());
-        }
-        Ok(())
+                output.write_all(&out)?;
+                Ok(())
+            },
+        )
     }
 }
 
@@ -1149,6 +1195,7 @@ mod tests {
         let different = hashes.versioned(&other).key;
         write_package(&catalog::entry_path(cache, different), different, 2, &valid);
         assert!(lookup(&other).is_err());
+        assert!(lookup(&StemProfile::LOSSLESS).is_err());
 
         // A one-shot cancellation during decoding must not continue to either
         // legacy candidate, even if a subsequent poll would return false.

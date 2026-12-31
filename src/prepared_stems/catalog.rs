@@ -40,8 +40,13 @@ pub(super) const PCM16_V1: StemProfile<'static> = StemProfile {
 };
 
 impl StemProfile<'_> {
-    /// Profile produced by the installed, manifest-checked separator.
+    /// Frozen packed PCM16 profile for reading existing sets.
     pub const CURRENT: StemProfile<'static> = PCM16_V1;
+    /// Lossless output of the manifest-checked separator.
+    pub const LOSSLESS: StemProfile<'static> = StemProfile {
+        quality: "prepare-cpu-f32le-v4",
+        ..PCM16_V1
+    };
 
     /// Stable binary encoding. Lengths delimit adjacent variable-sized fields.
     pub fn package_key(&self, media_sha256: &[u8; 32]) -> [u8; 32] {
@@ -120,7 +125,7 @@ pub(super) fn entry_path(cache: &Path, key: PackageKey) -> PathBuf {
     let hex = key.iter().map(|b| format!("{b:02x}")).collect::<String>();
     cache.join(format!("{prefix}{hex}.stems"))
 }
-fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
+pub(super) fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
     let mut list = Vec::new();
     let dir = match fs::read_dir(cache) {
         Ok(d) => d,
@@ -131,6 +136,23 @@ fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
         let entry = entry?;
         let file = entry.file_name();
         let Some(name) = file.to_str() else { continue };
+        if name
+            .strip_prefix("stems-v4-")
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            && entry.file_type()?.is_dir()
+        {
+            if let Ok(size) = super::bundle::directory_size(&entry.path()) {
+                list.push((
+                    entry
+                        .metadata()?
+                        .modified()
+                        .unwrap_or(SystemTime::UNIX_EPOCH),
+                    entry.path(),
+                    size,
+                ));
+            }
+            continue;
+        }
         let legacy = matches!(name, "spleeter-v1-0.stems" | "spleeter-v1-1.stems");
         let generated = name
             .strip_prefix(CURRENT_PREFIX)
@@ -149,7 +171,7 @@ fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
     }
     Ok(list)
 }
-/// Number of completed sets and compressed bytes currently retained.
+/// Number of completed sets and on-disk bytes currently retained.
 pub fn cache_usage() -> Result<(usize, u64)> {
     let list = entries(&cache_directory()?)?;
     Ok((list.len(), list.iter().map(|r| r.2).sum()))
@@ -162,7 +184,11 @@ pub fn clear_cache() -> Result<()> {
     }
     let _guard = reserve_writer(&cache)?;
     for (_, path, _) in entries(&cache)? {
-        fs::remove_file(path)?;
+        if path.is_dir() {
+            super::bundle::remove(&path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
     }
     Ok(())
 }
@@ -174,7 +200,7 @@ pub(super) fn budget() -> Result<u64> {
             .parse::<u64>()
             .map_err(|_| "DRDJ_STEM_CACHE_MIB must be a number in MiB")?
             .clamp(128, 8192),
-        Err(std::env::VarError::NotPresent) => 256,
+        Err(std::env::VarError::NotPresent) => 1024,
         Err(e) => return Err(e.into()),
     };
     Ok(mib << 20)
@@ -182,7 +208,7 @@ pub(super) fn budget() -> Result<u64> {
 
 /// The writer lock covers both publication and eviction. Only a fully written,
 /// successfully published file can displace an existing set.
-#[cfg(feature = "ml-import")]
+#[cfg(all(test, feature = "ml-import"))]
 pub(super) fn publish(
     temp: tempfile::NamedTempFile,
     cache: &Path,
