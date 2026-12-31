@@ -2543,6 +2543,14 @@ impl StemCatalog for StemBindings {
         self.request(path, None, Arc::default())
     }
 
+    fn find_cancellable(
+        &self,
+        path: &Path,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<CatalogTrack>, Box<dyn std::error::Error>> {
+        self.request(path, None, cancel.clone())
+    }
+
     fn bind(
         &self,
         id: i32,

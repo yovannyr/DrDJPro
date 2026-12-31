@@ -104,6 +104,8 @@ impl Preload {
                 continue;
             }
             let work = worker::Work {
+                library_path: c.assistant_library.borrow().clone(),
+                pin: None,
                 op: 9,
                 sources: vec![source],
                 loaded,

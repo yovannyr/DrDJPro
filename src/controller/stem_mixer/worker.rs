@@ -1,8 +1,12 @@
+use super::queue::{Batch, CHECK, PIN, RELEASE};
 use super::*;
+use drdjpro_ui_spike::prepared_stems::{pin_playlist, CacheStatus};
 
 pub(super) struct Work {
     pub op: i32,
     pub sources: Vec<Source>,
+    pub pin: Option<i64>,
+    pub library_path: Option<PathBuf>,
     pub loaded: Option<drdjpro_ui_spike::prepared_stems::StemSnapshot>,
     pub stamp: Option<crate::stem_control::DeckSource>,
     pub preset: Option<(PathBuf, String, [Strip; 4])>,
@@ -20,7 +24,12 @@ impl Work {
         Ok(())
     }
 
-    fn prepare(&self, signal: &Arc<AtomicBool>, percent: &AtomicU8) -> Result<Reply, String> {
+    fn prepare(
+        &self,
+        signal: &Arc<AtomicBool>,
+        percent: &AtomicU8,
+        batch: Option<&Batch>,
+    ) -> Result<Reply, String> {
         let cancel = &|| signal.load(Ordering::Acquire);
         let total = self.sources.len();
         let mut reply = Reply::default();
@@ -28,7 +37,15 @@ impl Work {
         let mut measured_seconds = 0.;
         let mut source_seconds = 0.;
         let mut first_error = None;
-        for (index, source) in self.sources.iter().enumerate() {
+        // An opt-in LRU must not evict an earlier result of this same batch.
+        let mut leases = std::collections::HashMap::new();
+        let mut order: std::collections::VecDeque<_> = (0..total).collect();
+        for index in 0..total {
+            let item = match batch {
+                Some(q) => q.advance(&mut order, signal)?,
+                None => index,
+            };
+            let source = &self.sources[item];
             let Source {
                 path,
                 seconds,
@@ -42,6 +59,27 @@ impl Work {
                 .is_some_and(|(_, db)| db.strong_count() == 0)
             {
                 return Err("Stem catalog closed".into());
+            }
+            if self.op == CHECK {
+                let previous = binding.as_ref().and_then(|(id, db)| {
+                    db.upgrade()?
+                        .find_cancellable(path, signal)
+                        .ok()
+                        .flatten()
+                        .filter(|t| t.id == *id)?
+                        .last_verified
+                });
+                let status = PreparedStems::inspect_path(path, previous, cancel)
+                    .unwrap_or(CacheStatus::Invalid);
+                if cancel() {
+                    return Err("Cancelled".into());
+                }
+                if let Some(q) = batch {
+                    q.finish(item, status);
+                }
+                completed += usize::from(status == CacheStatus::Ready);
+                percent.store(((index + 1) * 99 / total) as u8, Ordering::Relaxed);
+                continue;
             }
             let live = self.op != 1;
             if live {
@@ -61,8 +99,9 @@ impl Work {
                     } else {
                         0.
                     };
+                    if let Some(q)=batch {q.progress(item,(fraction*94.) as u8);}
                     percent.store(
-                        ((index as f64 + fraction * 0.94) * 100. / total as f64) as u8,
+                        ((index as f64 + fraction * 0.94) * 99. / total as f64) as u8,
                         Ordering::Relaxed,
                     );
                 })
@@ -92,8 +131,26 @@ impl Work {
                 }
                 Ok(file)
             });
+            if cancel() {
+                return Err("Cancelled".into());
+            }
+            if let Some(q) = batch {
+                q.finish(
+                    item,
+                    if file.is_ok() {
+                        CacheStatus::Ready
+                    } else {
+                        CacheStatus::Invalid
+                    },
+                );
+            }
             match file {
                 Ok(file) => {
+                    if !live {
+                        leases
+                            .entry(file.identity().media_sha256)
+                            .or_insert_with(|| file.deck_lease());
+                    }
                     if extracting {
                         measured_seconds += started.elapsed().as_secs_f64();
                         source_seconds += file.frame_count() as f64 / f64::from(RATE);
@@ -137,6 +194,7 @@ impl Work {
         mut self,
         cancel: &Arc<AtomicBool>,
         percent: &AtomicU8,
+        batch: Option<&Batch>,
     ) -> Result<Reply, String> {
         let cancelled = || cancel.load(Ordering::Acquire);
         if cancelled() {
@@ -147,12 +205,32 @@ impl Work {
         // for its content hash when no cache entry could possibly match.
         if self.op == 9 && matches!(cache_usage(), Ok((0, _))) {
             reply.usage = Some((0, 0));
+            reply.capacity = queue::capacity(0).ok();
+            reply.pins = self
+                .library_path
+                .as_deref()
+                .and_then(|db| drdjpro_ui_spike::prepared_stems::pinned_playlists(db).ok());
             reply.message =
                 "No usable cached stems. Choose Prepare stems to extract this track.".into();
             return Ok(reply);
         }
         match self.op {
-            0 | 1 | 9 => reply = self.prepare(cancel, percent)?,
+            0 | 1 | 9 | CHECK => reply = self.prepare(cancel, percent, batch)?,
+            PIN | RELEASE | queue::RELEASE_SAVED => {
+                let db = self.library_path.as_deref().ok_or("Missing library")?;
+                let id = self.pin.ok_or("Missing playlist identity")?;
+                let paths: Vec<_> = self.sources.into_iter().map(|s| s.path).collect();
+                if self.op == PIN && paths.is_empty() {
+                    return Err("Empty playlist".into());
+                }
+                pin_playlist(db, id, &paths, &cancelled).map_err(|e| e.to_string())?;
+                reply.message = if self.op == PIN {
+                    "Playlist snapshot protected."
+                } else {
+                    "Playlist protection released."
+                }
+                .into();
+            }
             2 => {
                 let parent = self
                     .picker
@@ -183,8 +261,20 @@ impl Work {
             6 => {}
             _ => return Err("Unknown stem operation".into()),
         }
+        if let Some(db) = self.library_path.as_deref() {
+            match drdjpro_ui_spike::prepared_stems::pinned_playlists(db) {
+                Ok(keys) => reply.pins = Some(keys),
+                Err(e) => reply.message.push_str(&format!(" · Playlist pins: {e}")),
+            }
+        }
         match cache_usage() {
-            Ok(usage) => reply.usage = Some(usage),
+            Ok(usage) => {
+                match queue::capacity(usage.1) {
+                    Ok(c) => reply.capacity = Some(c),
+                    Err(e) => reply.message.push_str(&format!(" · Cache: {e}")),
+                }
+                reply.usage = Some(usage);
+            }
             Err(e) => reply.message.push_str(&format!(" · Cache: {e}")),
         }
         Ok(reply)

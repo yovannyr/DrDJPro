@@ -3,7 +3,20 @@ import { DjButton } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 import { MessageText } from "message-text.slint";
 export struct StemRow { plot:image, level:string, similar:int, gain:int, mute:bool, solo:bool, pfl:bool, effect:int, wet:int }
+export struct StemQueueRow { index:int, title:string, status:int, priority:bool }
 export global StemDialog {
+    in property <[StemQueueRow]> queue-rows;
+    in property <[string]> pin-names;
+    in-out property <int> pin-index;
+    in property <string> batch-estimate;
+    in property <bool> paused;
+    in property <int> matching;
+    in property <int> queue-pages:1;
+    in-out property <bool> queue-view;
+    in-out property <int> queue-page;
+    in-out property <int> filter-index;
+    in-out property <int> scope-index;
+    callback queue-control(int,int);
     in property <int> operation;
     in property <int> remaining: -1;
     in property <[StemRow]> rows;
@@ -13,6 +26,82 @@ export global StemDialog {
     in-out property <string> name;
     callback open-editor(); callback use-deck(int); callback action(int); callback adjust(int,int,int); callback dismiss();
 }
+component PrepareQueue inherits VerticalLayout {
+    spacing: 4px;
+    vertical-stretch: 1;
+    HorizontalLayout {
+        spacing: 4px;
+        ComboBox {
+            model: [@tr("Marked tracks"), @tr("Open playlist"), @tr("Filtered crate")];
+            enabled: !StemDialog.busy;
+            current-index <=> StemDialog.scope-index;
+            selected(v) => { StemDialog.scope-index = self.current-index; StemDialog.queue-control(0,0); }
+        }
+        DjButton { text: @tr("Check cache"); enabled: !StemDialog.busy; clicked => { StemDialog.action(10); } }
+        DjButton { text: @tr("Prepare all"); primary: true; enabled: !StemDialog.busy; clicked => { StemDialog.action(1); } }
+        if StemDialog.busy && StemDialog.operation == 1 : DjButton {
+            text: StemDialog.paused ? @tr("Resume") : @tr("Pause after track");
+            clicked => { StemDialog.queue-control(1,0); }
+        }
+        if StemDialog.scope-index == 1 && !StemDialog.busy : DjButton {
+            text: @tr("Pin"); clicked => { StemDialog.action(11); }
+        }
+        if StemDialog.scope-index == 1 && !StemDialog.busy : DjButton {
+            text: @tr("Unpin"); clicked => { StemDialog.action(12); }
+        }
+    }
+    if !StemDialog.busy && StemDialog.scope-index != 1 && StemDialog.pin-names.length > 0 : HorizontalLayout {
+        spacing: 4px;
+        Text { text: @tr("Protected playlists"); color: DjTheme.text-secondary; vertical-alignment: center; }
+        ComboBox { model: StemDialog.pin-names; current-index <=> StemDialog.pin-index; }
+        DjButton { text: @tr("Release selected pin"); clicked => { StemDialog.action(13); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Text { text: StemDialog.batch-estimate; wrap: word-wrap; color: DjTheme.text-secondary; }
+    HorizontalLayout {
+        spacing: 4px;
+        ComboBox {
+            model: [@tr("All"), @tr("Ready"), @tr("Partial"), @tr("Not prepared"), @tr("Queued"),
+                @tr("Working"), @tr("Error"), @tr("Stale"), @tr("Cancelled")];
+            current-index <=> StemDialog.filter-index;
+            selected(v) => {
+                StemDialog.filter-index = self.current-index;
+                StemDialog.queue-page = 0;
+                StemDialog.queue-control(3,0);
+            }
+        }
+        Text { text: StemDialog.matching + " · " + (StemDialog.queue-page + 1) + "/" + StemDialog.queue-pages;
+            color: DjTheme.text-secondary; vertical-alignment: center; horizontal-stretch: 1; }
+        DjButton { text: @tr("Previous"); enabled: StemDialog.queue-page > 0;
+            clicked => { StemDialog.queue-page -= 1; StemDialog.queue-control(3,0); } }
+        DjButton { text: @tr("Next"); enabled: StemDialog.queue-page + 1 < StemDialog.queue-pages;
+            clicked => { StemDialog.queue-page += 1; StemDialog.queue-control(3,0); } }
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 2px;
+            for item in StemDialog.queue-rows : HorizontalLayout {
+                height: 28px;
+                spacing: 4px;
+                Text { text: item.title; overflow: elide; color: DjTheme.text-primary;
+                    vertical-alignment: center; horizontal-stretch: 1; }
+                Text {
+                    text: item.status == 100 ? @tr("Ready") : item.status == 101 ? @tr("Queued")
+                        : item.status == 102 ? @tr("Error") : item.status == 103 ? @tr("Stale")
+                        : item.status == 104 ? @tr("Not prepared") : item.status == 105 ? @tr("Partial")
+                        : item.status == 106 ? @tr("Cancelled") : @tr("Working") + " · " + item.status + "%";
+                    vertical-alignment: center; color: DjTheme.text-secondary;
+                }
+                if item.status == 101 && StemDialog.operation == 1 : DjButton {
+                    text: @tr("Run next"); primary: item.priority;
+                    clicked => { StemDialog.queue-control(2,item.index); }
+                }
+            }
+        }
+    }
+}
+
 export component StemPanel inherits Rectangle {
     background:DjTheme.app-bg; accessible-role:groupbox; accessible-label:@tr("Stem mixer");
     in-out property <bool> confirm-clear:false;
@@ -24,19 +113,22 @@ export component StemPanel inherits Rectangle {
         }
         HorizontalLayout {spacing:4px;
             DjButton{text:@tr("Prepare stems");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
-            DjButton{text:@tr("Prepare marked")+" ("+StemDialog.marked+")";enabled:!StemDialog.busy && StemDialog.marked>0;clicked=>{StemDialog.action(1);}}
+            DjButton{text:StemDialog.queue-view ? @tr("Mixer") : @tr("Prepare queue")+" ("+StemDialog.marked+")";
+                primary:StemDialog.queue-view;
+                clicked=>{StemDialog.queue-view=!StemDialog.queue-view;}}
             DjButton{text:@tr("Use stems");checkable:true;checked:StemDialog.mixing;enabled:StemDialog.ready;clicked=>{StemDialog.action(8);}}
             DjButton{text:@tr("Export WAV");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(2);}}
             if StemDialog.busy:DjButton{text:@tr("Cancel")+" · "+StemDialog.progress+"%";clicked=>{StemDialog.action(7);}}
         }
         Text{
             text:StemDialog.busy && (StemDialog.operation==0 || StemDialog.operation==1)
-                ? (StemDialog.operation==1 ? @tr("Prepare marked") : @tr("Prepare stems")) + " · " + StemDialog.progress + "%"
+                ? (StemDialog.operation==1 ? @tr("Prepare queue") : @tr("Prepare stems")) + " · " + StemDialog.progress + "%"
                     + (StemDialog.remaining>=0 ? " · " + @tr("Estimated time remaining") + " ≈ " + StemDialog.remaining + " s" : "")
                 : StemDialog.estimate;
             color:DjTheme.text-secondary;wrap:word-wrap;
         }
-        ScrollView{vertical-stretch:1;
+        if StemDialog.queue-view : PrepareQueue { }
+        if !StemDialog.queue-view : ScrollView{vertical-stretch:1;
             VerticalLayout{spacing:3px;
                 for row[i] in StemDialog.rows:VerticalLayout{
                     HorizontalLayout{spacing:4px;
@@ -62,8 +154,8 @@ export component StemPanel inherits Rectangle {
                 }
             }
         }
-        Text{text:@tr("High correlation shows how often an active passage resembles another stem. Separation accuracy requires reference audio.");color:DjTheme.text-secondary;wrap:word-wrap;}
-        HorizontalLayout{spacing:4px;LineEdit{text<=>StemDialog.name;placeholder-text:@tr("Preset name");}
+        if !StemDialog.queue-view : Text{text:@tr("High correlation shows how often an active passage resembles another stem. Separation accuracy requires reference audio.");color:DjTheme.text-secondary;wrap:word-wrap;}
+        if !StemDialog.queue-view : HorizontalLayout{spacing:4px;LineEdit{text<=>StemDialog.name;placeholder-text:@tr("Preset name");}
             DjButton{text:@tr("Save preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(4);}}
             DjButton{text:@tr("Load preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(5);}}
         }

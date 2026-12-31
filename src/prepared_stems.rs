@@ -3,15 +3,15 @@
 mod bundle;
 mod catalog;
 mod maintenance;
-pub use maintenance::{pin_playlist, CacheLease};
+pub use maintenance::{pin_playlist, pinned_playlists, CacheLease};
 #[cfg(feature = "ml-import")]
 mod stage;
 #[cfg(feature = "ml-import")]
 use crate::media::stems::StemCache;
 use crate::media::stems::{StemMixState, VoiceCategory};
 pub use catalog::{
-    cache_directory, cache_usage, clear_cache, CatalogTrack, PackageKey, StemCatalog, StemIdentity,
-    StemProfile,
+    budget as cache_budget, cache_directory, cache_usage, clear_cache, CatalogTrack, PackageKey,
+    StemCatalog, StemIdentity, StemProfile,
 };
 #[cfg(feature = "ml-import")]
 use drdj_ml::stem_tracking::Separator;
@@ -359,6 +359,17 @@ enum Data {
     Planar(Box<bundle::Bundle>, CacheLease),
 }
 
+/// Result of an explicit offline inspection. No state authorizes playback
+/// without opening a fresh validated snapshot on the deck worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheStatus {
+    Ready,
+    Missing,
+    Partial,
+    Stale,
+    Invalid,
+}
+
 /// Open snapshot of an atomically published cache entry.
 pub struct PreparedStems {
     path: std::path::PathBuf,
@@ -398,6 +409,41 @@ impl PreparedStems {
         let hashes = SourceHashes::read(&mut open_input(source)?, &cancel)?;
         Self::lookup_path(source, &cache_directory()?, &hashes, &cancel)?
             .ok_or_else(|| "No compatible prepared stems".into())
+    }
+
+    /// Inspect a playlist entry without invoking model discovery or inference.
+    pub fn inspect_path(
+        path: &Path,
+        previous: Option<StemIdentity>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<CacheStatus> {
+        let cache = cache_directory()?;
+        let hashes = SourceHashes::read(&mut open_input(path)?, cancel)?;
+        if Self::lookup_path(path, &cache, &hashes, cancel)?.is_some() {
+            return Ok(CacheStatus::Ready);
+        }
+        let slot = bundle::path(&cache, &hashes.media);
+        if slot.try_exists()? {
+            return Ok(match bundle::inventory(&slot) {
+                Ok((_, n)) if n < 5 => CacheStatus::Partial,
+                _ => CacheStatus::Invalid,
+            });
+        }
+        let packed = hashes.versioned(&StemProfile::CURRENT);
+        if catalog::entry_path(&cache, packed.key).try_exists()?
+            || catalog::entry_path(&cache, PackageKey::Legacy(hashes.legacy)).try_exists()?
+        {
+            return Ok(CacheStatus::Invalid);
+        }
+        if previous.is_some_and(|id| {
+            id.media_sha256 != hashes.media
+                || (id.key != packed.key
+                    && id.key != PackageKey::Legacy(hashes.legacy)
+                    && id.key != hashes.versioned(&StemProfile::LOSSLESS).key)
+        }) {
+            return Ok(CacheStatus::Stale);
+        }
+        Ok(CacheStatus::Missing)
     }
 
     /// Worker-only lookup for a specific profile. Rehash even for a known catalog ID.

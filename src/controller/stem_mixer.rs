@@ -7,6 +7,7 @@ use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, 
 use std::sync::{atomic::AtomicBool, Weak};
 mod files;
 mod preload;
+mod queue;
 mod worker;
 
 struct Source {
@@ -37,9 +38,12 @@ struct Reply {
     bound: bool,
     strips: Option<[Strip; 4]>,
     usage: Option<(usize, u64)>,
+    capacity: Option<queue::Capacity>,
+    pins: Option<Vec<i64>>,
     ratio: Option<f64>,
 }
 struct Job {
+    batch: Option<Arc<queue::Batch>>,
     rx: Receiver<Result<Reply, String>>,
     cancel: Arc<AtomicBool>,
     percent: Arc<AtomicU8>,
@@ -59,7 +63,10 @@ impl Job {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let percent = Arc::new(AtomicU8::new(0));
+        let batch =
+            matches!(work.op, 1 | queue::CHECK).then(|| Arc::new(queue::Batch::new(&work.sources)));
         let job = Self {
+            batch: batch.clone(),
             rx,
             cancel: cancel.clone(),
             percent: percent.clone(),
@@ -72,7 +79,11 @@ impl Job {
         std::thread::Builder::new()
             .name("stem-control-files".into())
             .spawn(move || {
-                let _ = tx.send(work.run(&cancel, &percent));
+                let result = work.run(&cancel, &percent, batch.as_deref());
+                if let Some(q) = batch {
+                    q.stop();
+                }
+                let _ = tx.send(result);
             })
             .map_err(|e| e.to_string())?;
         Ok(job)
@@ -82,7 +93,8 @@ impl Job {
         if !matches!(self.op, 0 | 1) {
             return -1;
         }
-        let elapsed = self.started.elapsed().as_secs_f64();
+        let elapsed = self.started.elapsed().as_secs_f64()
+            - self.batch.as_ref().map_or(0., |q| q.idle_seconds());
         let seconds = if percent > 0 && elapsed >= 1.0 {
             elapsed * f64::from(100 - percent) / f64::from(percent)
         } else if let Some(estimate) = self.estimate {
@@ -102,7 +114,10 @@ impl Drop for Job {
 pub(super) struct State {
     deck: i32,
     open: bool,
-    batch_duration: Option<u64>,
+    detached: bool,
+    batch: Option<Arc<queue::Batch>>,
+    capacity: Option<queue::Capacity>,
+    pins: Vec<i64>,
     job: Option<Job>,
     preload: preload::Preload,
     owner: Weak<Control>,
@@ -140,26 +155,33 @@ impl AudioController {
     pub(super) fn wire_stems(self: &Rc<Self>, ui: &AppWindow) {
         let d = ui.global::<StemDialog>();
         let weak = Rc::downgrade(self);
+        self.wire_batch(&d);
         d.on_open_editor(move || {
             let Some(c) = weak.upgrade() else { return };
             let Some(ui) = c.ui.upgrade() else { return };
-            if ui.get_dialog_stack().row_count() != 0 {
+            let stack = ui.get_dialog_stack();
+            let playlist =
+                stack.iter().last() == Some(DialogPage::Planning) && c.open_mix_identity().is_ok();
+            if !playlist && stack.row_count() != 0 {
                 return;
             }
-            let marks = c.analysis_marks.borrow();
-            let library = c.library.borrow();
-            let batch_duration = marks.iter().try_fold(0u64, |sum, (&id, path)| {
-                let t = library
-                    .track_by_id(id)
-                    .filter(|t| t.available && t.path == *path)?;
-                sum.checked_add(t.metadata.duration_ms?)
-            });
-            drop(library);
-            drop(marks);
-            {
-                let mut state = c.stems.borrow_mut();
-                state.open = true;
-                state.batch_duration = batch_duration;
+            let d = ui.global::<StemDialog>();
+            if playlist {
+                d.set_scope_index(1);
+                d.set_queue_view(true);
+            } else if d.get_scope_index() == 1 {
+                d.set_scope_index(0);
+            }
+            if c.stems.borrow().detached {
+                d.set_batch_estimate(
+                    "Running the previous selection. Check the current selection after completion."
+                        .into(),
+                );
+            }
+            c.stems.borrow_mut().open = true;
+            c.batch_preview(&ui.global::<StemDialog>(), true);
+            if let Some(q) = &c.stems.borrow().batch {
+                q.paint(&ui.global::<StemDialog>(), true);
             }
             ui.open_dialog(DialogPage::StemMixer);
             ui.global::<StemDialog>()
@@ -192,7 +214,13 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         d.on_dismiss(move || {
             if let Some(c) = weak.upgrade() {
-                c.stems.borrow_mut().open = false;
+                {
+                    let mut state = c.stems.borrow_mut();
+                    state.open = false;
+                    // The user can change marks, crate or playlist while the worker
+                    // finishes its frozen snapshot. Never reuse that report as a preview.
+                    state.detached = state.job.is_some();
+                }
                 if let Some(ui) = c.ui.upgrade() {
                     ui.close_dialog(DialogPage::StemMixer);
                 }
@@ -279,18 +307,6 @@ impl AudioController {
                 format!("≈ {secs} s at 1× playback speed · uncalibrated")
             }
         };
-        let estimate = match state.batch_duration.filter(|n| *n > 0) {
-            Some(ms) => format!(
-                "{estimate} · marked ≈ {} s ({})",
-                ((ms as f64 / 1000.) * state.ratio.unwrap_or(1.)).ceil() as u64,
-                if state.ratio.is_some() {
-                    "measured rate"
-                } else {
-                    "1×, uncalibrated"
-                }
-            ),
-            None => estimate,
-        };
         d.set_estimate(estimate.into());
         for (i, s) in mix.strips.iter().enumerate() {
             let row = StemRow {
@@ -322,10 +338,21 @@ impl AudioController {
         s.preload = preload::Preload::default();
         s.open = false;
         s.plots.clear();
+        s.batch = None;
+        s.detached = false;
+        s.capacity = None;
+        s.pins.clear();
         s.owner = Weak::new();
         if let Some(ui) = self.ui.upgrade() {
             ui.close_dialog(DialogPage::StemMixer);
-            ui.global::<StemDialog>().set_name("".into());
+            let d = ui.global::<StemDialog>();
+            d.set_name("".into());
+            d.set_queue_rows(Default::default());
+            d.set_scope_index(0);
+            d.set_matching(0);
+            d.set_paused(false);
+            d.set_queue_view(false);
+            d.set_pin_names(Default::default());
         }
     }
     fn stem_action(&self, op: i32) {
@@ -382,23 +409,23 @@ impl AudioController {
         {
             return Ok(());
         }
-        if op == 1 {
-            let lib = self.library.borrow();
-            for (&id, path) in self.analysis_marks.borrow().iter() {
-                if let Some(t) = lib
-                    .track_by_id(id)
-                    .filter(|t| t.available && t.path == *path)
-                {
-                    sources.push(Source::new(
-                        &lib,
-                        path.clone(),
-                        t.metadata.duration_ms.unwrap_or(0) as f64 / 1000.,
-                    ));
-                }
+        let mut pin = None;
+        if matches!(op, queue::PIN | queue::RELEASE) {
+            if d.get_scope_index() != 1 {
+                return Err("Select an open playlist first.".into());
             }
-            if sources.is_empty() {
-                return Err("Mark available tracks in Prepare first.".into());
-            }
+            pin = Some(self.open_mix_identity()?.0);
+        }
+        if op == queue::RELEASE_SAVED {
+            pin = Some(
+                *s.pins
+                    .get(d.get_pin_index() as usize)
+                    .ok_or("Select a playlist pin.")?,
+            );
+        }
+        let library_path = self.assistant_library.borrow().clone();
+        if matches!(op, 1 | queue::CHECK | queue::PIN) {
+            sources = self.batch_sources(d.get_scope_index(), op == queue::PIN)?;
         }
         let preset = if matches!(op, 4 | 5) {
             let c = control
@@ -437,6 +464,8 @@ impl AudioController {
             Some(job) => job,
             None => Job::spawn(
                 worker::Work {
+                    library_path,
+                    pin,
                     op,
                     sources,
                     loaded,
@@ -449,6 +478,20 @@ impl AudioController {
                 estimate,
             )?,
         };
+        if matches!(op, 0 | 3) {
+            state.batch = None;
+            d.set_queue_rows(Default::default());
+            d.set_matching(0);
+            d.set_queue_page(0);
+            d.set_queue_pages(1);
+        }
+        if let Some(batch) = &job.batch {
+            d.set_queue_view(true);
+            d.set_filter_index(0);
+            d.set_queue_page(0);
+            batch.paint(&d, true);
+            state.batch = Some(batch.clone());
+        }
         d.set_operation(op);
         d.set_remaining(job.remaining(0));
         state.job = Some(job);
@@ -486,6 +529,14 @@ impl AudioController {
             }
             return;
         };
+        if j.generation != self.library_generation.get() {
+            j.cancel.store(true, Ordering::Release);
+        }
+        if let Some(q) = &j.batch {
+            if s.open {
+                q.paint(&d, false);
+            }
+        }
         let progress = i32::from(j.percent.load(Ordering::Relaxed));
         let remaining = j.remaining(progress);
         if d.get_remaining() != remaining {
@@ -499,7 +550,16 @@ impl AudioController {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("Stem worker stopped.".into()),
         };
-        let reply = if matches!(j.op, 0 | 1 | 9) && j.cancel.load(Ordering::Acquire) {
+        if let Some(q) = &j.batch {
+            if reply.is_err() {
+                q.stop();
+            }
+            if s.open && j.generation == self.library_generation.get() {
+                q.paint(&d, true);
+            }
+        }
+        let reply = if matches!(j.op, 0 | 1 | 9 | queue::CHECK) && j.cancel.load(Ordering::Acquire)
+        {
             Err("Cancelled".into())
         } else {
             reply
@@ -524,6 +584,10 @@ impl AudioController {
             );
         }
         s.job = None;
+        let detached = std::mem::take(&mut s.detached);
+        if detached || stale {
+            s.batch = None;
+        }
         if stale {
             drop(s);
             self.refresh_stems();
@@ -535,9 +599,25 @@ impl AudioController {
                     s.ratio = Some(ratio);
                 }
                 if let Some((count, bytes)) = r.usage {
-                    d.set_usage(
-                        format!("{count} · {:.1} MiB", bytes as f64 / (1u64 << 20) as f64).into(),
-                    );
+                    s.capacity = r.capacity;
+                    let mut value = format!("{count} · {:.1} MiB", bytes as f64 / 1048576.);
+                    if let Some(cap) = r.capacity {
+                        value.push_str(&format!(" / {} MiB", cap.budget >> 20));
+                        if let Some(free) = cap.free {
+                            value.push_str(&format!(" · {} MiB free", free >> 20));
+                        }
+                    }
+                    d.set_usage(value.into());
+                }
+                if let Some(keys) = r.pins {
+                    s.pins = keys;
+                    d.set_pin_names(slint::ModelRc::new(VecModel::from(
+                        s.pins
+                            .iter()
+                            .map(|id| slint::SharedString::from(format!("#{id}")))
+                            .collect::<Vec<_>>(),
+                    )));
+                    d.set_pin_index(0);
                 }
                 let mut message = r.message;
                 if let Some(c) = control {
@@ -556,7 +636,14 @@ impl AudioController {
             }
             Err(err) => d.set_status(err.into()),
         }
+        let open = s.open;
         drop(s);
+        if open {
+            self.batch_preview(&d, detached);
+            if detached {
+                d.set_status(format!("Previous selection · {}", d.get_status()).into());
+            }
+        }
         self.refresh_stems();
     }
 }
@@ -685,6 +772,245 @@ mod tests {
     }
 
     #[test]
+    fn prep_queue_order_filter_relocation_twenty_offline_tracks() {
+        if !isolated_cache("prep_queue_order_filter_relocation_twenty_offline_tracks") {
+            return;
+        }
+        const REOPEN: &str = "DRDJ_H106_REOPEN";
+        if std::env::var_os(REOPEN).is_some() {
+            // Run in a fresh process. Cache data are the only shared state.
+            let root = cache_directory().unwrap();
+            assert!(std::env::var_os("DRDJ_STEM_MODELS").is_none());
+            assert!(std::env::var_os("DRDJ_ORT_LIBRARY").is_none());
+            for i in 0..20 {
+                let hit = PreparedStems::prepare(
+                    &root.join(format!("copy-{i}.wav")),
+                    || false,
+                    |_| panic!("unexpected extraction"),
+                )
+                .unwrap();
+                assert_eq!(hit.frame_count(), 4410);
+            }
+            return;
+        }
+        let (worker, mut library) = load_catalog("twenty.sqlite3");
+        let tracks: Vec<_> = (0..20)
+            .map(|i| crate::test_support::wav_file(8100 + i, 4800))
+            .collect();
+        let paths: Vec<_> = tracks
+            .iter()
+            .map(|t| t.path().canonicalize().unwrap())
+            .collect();
+        assert_eq!(library.insert(paths.clone()), 20);
+        worker.save_delta(library.changes()).unwrap();
+        assert!(matches!(
+            worker.events.recv().unwrap(),
+            Event::Saved(Ok(()))
+        ));
+        for path in &paths {
+            package(path, 4410);
+        }
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48000);
+        let c = AudioController::wire(
+            &ui,
+            Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48000)),
+            Arc::new(|| None),
+            Arc::new(|| None),
+        );
+        for path in &paths {
+            let id = library.track_id_for_path(path).unwrap();
+            c.analysis_marks.borrow_mut().insert(id, path.clone());
+        }
+        *c.library.borrow_mut() = library;
+        let d = ui.global::<StemDialog>();
+        let done = || c.stems.borrow().job.is_none();
+        d.invoke_open_editor();
+        wait(&c, done);
+        assert_eq!(d.get_marked(), 20);
+        let gate = worker.pause_storage(false);
+        d.invoke_action(1);
+        wait_for_queue(&worker, StemQueueEvent::Enqueued);
+        d.invoke_queue_control(1, 0);
+        d.invoke_queue_control(2, 19);
+        assert!(d.get_paused());
+        drop(gate);
+        wait(&c, || {
+            d.get_queue_rows()
+                .row_data(0)
+                .is_some_and(|r| r.status == 100)
+        });
+        assert!(d.get_busy());
+        assert!(d.get_progress() > 0 && d.get_progress() < 100);
+        d.set_filter_index(4);
+        d.invoke_queue_control(3, 0);
+        assert_eq!(d.get_matching(), 19);
+        let gate = worker.pause_storage(false);
+        d.invoke_queue_control(1, 0);
+        wait_for_queue(&worker, StemQueueEvent::Enqueued);
+        d.set_filter_index(5);
+        d.invoke_queue_control(3, 0);
+        assert_eq!(d.get_queue_rows().row_data(0).unwrap().index, 19);
+        drop(gate);
+        wait(&c, done);
+        assert_eq!(d.get_progress(), 100);
+        assert!(
+            d.get_status().starts_with("20/20 prepared"),
+            "{}",
+            d.get_status()
+        );
+        d.set_filter_index(1);
+        d.invoke_queue_control(3, 0);
+        assert_eq!(d.get_matching(), 20);
+        assert_eq!(d.get_queue_pages(), 4);
+        for path in &paths {
+            assert!(verified(&c.library.borrow(), path).is_some());
+        }
+        for (i, path) in paths.iter().enumerate() {
+            fs::copy(
+                path,
+                cache_directory().unwrap().join(format!("copy-{i}.wav")),
+            )
+            .unwrap();
+        }
+        let reopened=std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","controller::stem_mixer::tests::prep_queue_order_filter_relocation_twenty_offline_tracks"])
+            .env(REOPEN,"1").output().unwrap();
+        assert!(
+            reopened.status.success()
+                && String::from_utf8_lossy(&reopened.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&reopened.stdout),
+            String::from_utf8_lossy(&reopened.stderr)
+        );
+        let gate = worker.pause_storage(false);
+        d.invoke_action(queue::CHECK);
+        wait(&c, || {
+            d.get_queue_rows()
+                .row_data(0)
+                .is_some_and(|r| r.status < 100)
+        });
+        d.invoke_dismiss();
+        let removed = c.analysis_marks.borrow_mut().pop_last().unwrap();
+        d.invoke_open_editor();
+        assert!(d.get_batch_estimate().contains("previous selection"));
+        drop(gate);
+        wait(&c, done);
+        assert_eq!(d.get_marked(), 19);
+        assert_eq!(d.get_matching(), 0);
+        assert_eq!(d.get_queue_rows().row_count(), 0);
+        c.analysis_marks.borrow_mut().insert(removed.0, removed.1);
+        let blocked = worker.pause_storage(true);
+        d.invoke_action(queue::CHECK);
+        wait(&c, || {
+            d.get_queue_rows()
+                .row_data(0)
+                .is_some_and(|r| r.status < 100)
+        });
+        d.invoke_action(7);
+        wait(&c, done);
+        assert_eq!(d.get_status().as_str(), "Cancelled");
+        drop(blocked);
+        // A cache-only rescan must recheck the byte identity even after a binding.
+        let mut bytes = fs::read(&paths[3]).unwrap();
+        bytes[44] ^= 1;
+        fs::write(&paths[3], bytes).unwrap();
+        d.invoke_action(queue::CHECK);
+        wait(&c, done);
+        d.set_filter_index(7);
+        d.invoke_queue_control(3, 0);
+        assert_eq!(d.get_matching(), 1);
+        d.set_filter_index(1);
+        d.invoke_queue_control(3, 0);
+        assert_eq!(d.get_matching(), 19);
+        assert!(!d.get_ready());
+    }
+
+    #[test]
+    fn prep_queue_order_filter_relocation_playlist_pins_and_crate() {
+        if !isolated_cache("prep_queue_order_filter_relocation_playlist_pins_and_crate") {
+            return;
+        }
+        let db = cache_directory().unwrap().join("show.sqlite3");
+        let files = [
+            crate::test_support::wav_file(8100, 4800),
+            crate::test_support::wav_file(8200, 4800),
+        ];
+        let paths = files.each_ref().map(|f| f.path().canonicalize().unwrap());
+        let (_worker, mut library) = open_catalog("show.sqlite3", paths.clone());
+        for path in &paths {
+            package(path, 4410);
+        }
+        let id = library.create_crate("Crate").unwrap();
+        library.add_paths_to_crate(id, &paths[..1]).unwrap();
+        library.select_crate(id).unwrap();
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48000);
+        let c = AudioController::wire(
+            &ui,
+            Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48000)),
+            Arc::new(|| None),
+            Arc::new(|| None),
+        );
+        *c.library.borrow_mut() = library;
+        *c.assistant_library.borrow_mut() = Some(db.clone());
+        c.publish_library();
+        wait(&c, || {
+            c.poll_search();
+            !c.search_in_progress()
+        });
+        let d = ui.global::<StemDialog>();
+        let done = || c.stems.borrow().job.is_none();
+        d.invoke_open_editor();
+        wait(&c, done);
+        d.set_scope_index(2);
+        d.invoke_queue_control(0, 0);
+        d.invoke_action(queue::CHECK);
+        wait(&c, done);
+        assert_eq!(d.get_matching(), 1, "{}", d.get_status());
+        d.invoke_dismiss();
+        ui.invoke_open_set_planning();
+        c.test_stem_playlist(&paths);
+        d.invoke_open_editor();
+        wait(&c, done);
+        assert_eq!(
+            ui.get_dialog_stack().iter().last(),
+            Some(DialogPage::StemMixer)
+        );
+        assert_eq!(d.get_scope_index(), 1);
+        assert!(d.get_queue_view());
+        d.invoke_action(1);
+        wait(&c, done);
+        assert_eq!(d.get_matching(), 2, "{}", d.get_status());
+        d.invoke_action(queue::PIN);
+        wait(&c, done);
+        let list = || drdjpro_ui_spike::prepared_stems::pinned_playlists(&db).unwrap();
+        assert_eq!(list(), [12]);
+        d.invoke_action(3);
+        wait(&c, done);
+        assert_eq!(d.get_matching(), 0);
+        assert_eq!(cache_usage().unwrap().0, 2);
+        d.invoke_action(queue::RELEASE);
+        wait(&c, done);
+        assert!(list().is_empty());
+        d.invoke_action(queue::PIN);
+        wait(&c, done);
+        d.invoke_dismiss();
+        c.close_set_planning();
+        d.invoke_open_editor();
+        wait(&c, done);
+        assert_eq!(d.get_pin_names().row_count(), 1);
+        d.invoke_action(queue::RELEASE_SAVED);
+        wait(&c, done);
+        assert!(list().is_empty());
+        d.invoke_action(3);
+        wait(&c, done);
+        assert_eq!(cache_usage().unwrap().0, 0);
+    }
+
+    #[test]
     fn prep_queue_order_filter_relocation_wav_never_overwrites_or_publishes_cancelled_work() {
         if !isolated_cache(
             "prep_queue_order_filter_relocation_wav_never_overwrites_or_publishes_cancelled_work",
@@ -809,6 +1135,8 @@ mod tests {
         *c.library.borrow_mut() = b;
         let stale = Job::spawn(
             worker::Work {
+                library_path: None,
+                pin: None,
                 op: 1,
                 sources: vec![delayed],
                 loaded: None,

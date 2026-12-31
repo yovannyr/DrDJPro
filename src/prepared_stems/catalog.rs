@@ -90,6 +90,12 @@ pub struct CatalogTrack {
 /// Worker endpoint for one desktop library. A hit always requires fresh verification.
 pub trait StemCatalog: Send + Sync {
     fn find(&self, path: &Path) -> Result<Option<CatalogTrack>>;
+    /// Permit cancellation while waiting for the storage worker during an inspection.
+    fn find_cancellable(
+        &self,
+        path: &Path,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<CatalogTrack>>;
     /// Recheck the source after queueing, even for an already recorded identity.
     fn bind(
         &self,
@@ -186,8 +192,8 @@ pub fn clear_cache() -> Result<()> {
     }
     super::maintenance::clear(&cache)
 }
-#[cfg(feature = "ml-import")]
-pub(super) fn budget() -> Result<u64> {
+/// Configured storage limit in bytes, independent of inference availability.
+pub fn budget() -> Result<u64> {
     let mib = match std::env::var("DRDJ_STEM_CACHE_MIB") {
         Ok(s) => s
             .trim()

@@ -1356,6 +1356,64 @@ fn build_preview<'a>(
 }
 
 #[cfg(test)]
+impl AudioController {
+    /// Seed the storage reply in the real open Planning session for queue tests.
+    pub(in crate::controller) fn test_stem_playlist(&self, paths: &[std::path::PathBuf]) {
+        let library = self.library.borrow();
+        let entries = paths
+            .iter()
+            .map(|path| {
+                let id = library.track_id_for_path(path).unwrap();
+                Entry {
+                    track_id: id,
+                    live_track_id: Some(id),
+                    path: path.clone(),
+                    title: format!("Track {id}"),
+                    key: None,
+                    generated_genre: None,
+                    generated_moods: None,
+                    details: None,
+                    duration_ms: Some(100),
+                    bpm: 120.,
+                    energy: None,
+                }
+            })
+            .collect();
+        let mut state = self.set_planning.borrow_mut();
+        let panel = state.session.as_ref().unwrap().view.planning_dialog();
+        panel.set_playlist_opened(true);
+        state.stored_playlists.opened = Some(Saved {
+            summary: Summary {
+                type_icon: "",
+                id: 12,
+                revision: 1,
+                name: "Show".into(),
+                generated_at: 0,
+                created_at: 0,
+                updated_at: 0,
+                track_count: paths.len(),
+                duration_ms: None,
+                mean_bpm: None,
+            },
+            draft: Draft {
+                name: "Show".into(),
+                generated_at: 0,
+                description: None,
+                source_crate_id: 0,
+                min_stars: 0,
+                filters: Filters::default(),
+                min_bpm: 40,
+                max_bpm: 240,
+                limit: 20,
+                sequence: Sequence::MixPrep,
+                entries,
+            },
+            history: Default::default(),
+        });
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

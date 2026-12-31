@@ -108,7 +108,7 @@ fn pins(cache: &Path) -> Result<Pins> {
 fn update_pins(cache: &Path, playlist: &str, keys: BTreeSet<[u8; 32]>) -> Result<()> {
     let _guard = reserve_writer(cache)?;
     let mut all = pins(cache)?;
-    let name = format!("{:x}", Sha256::digest(playlist.as_bytes()));
+    let name = playlist.to_owned();
     if keys.is_empty() {
         all.remove(&name);
     } else {
@@ -126,12 +126,40 @@ fn update_pins(cache: &Path, playlist: &str, keys: BTreeSet<[u8; 32]>) -> Result
     Ok(())
 }
 
-/// Pin a snapshot of a performance playlist, including packages prepared later.
-/// Passing an empty list releases just this playlist. Only digests are persisted.
-pub fn pin_playlist(playlist: &str, tracks: &[PathBuf], cancel: &dyn Fn() -> bool) -> Result<()> {
-    if playlist.trim().is_empty() {
+fn pin_prefix(library: &Path) -> Result<String> {
+    if !library.is_absolute() {
+        return Err("Missing library path".into());
+    }
+    Ok(format!(
+        "{:x}/",
+        Sha256::digest(library.as_os_str().as_encoded_bytes())
+    ))
+}
+
+/// Return protected local playlist numbers even after their catalog rows are deleted.
+pub fn pinned_playlists(library: &Path) -> Result<Vec<i64>> {
+    let prefix = pin_prefix(library)?;
+    let mut ids: Vec<i64> = pins(&catalog::cache_directory()?)?
+        .keys()
+        .filter_map(|s| s.strip_prefix(&prefix)?.parse().ok())
+        .filter(|&id| id > 0)
+        .collect();
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+/// Protect a playlist snapshot or release its pin with an empty list.
+/// Only the library path digest, local playlist number and package keys are stored.
+pub fn pin_playlist(
+    library: &Path,
+    id: i64,
+    tracks: &[PathBuf],
+    cancel: &dyn Fn() -> bool,
+) -> Result<()> {
+    if id <= 0 {
         return Err("Missing stem playlist identity".into());
     }
+    let playlist = format!("{}{id}", pin_prefix(library)?);
     let cache = catalog::cache_directory()?;
     fs::create_dir_all(&cache)?;
     let root = cache.canonicalize()?;
@@ -151,7 +179,7 @@ pub fn pin_playlist(playlist: &str, tracks: &[PathBuf], cancel: &dyn Fn() -> boo
     if cancel() {
         return Err("cancelled".into());
     }
-    update_pins(&cache, playlist, keys)
+    update_pins(&cache, &playlist, keys)
 }
 
 fn protected(cache: &Path) -> Result<BTreeSet<[u8; 32]>> {
