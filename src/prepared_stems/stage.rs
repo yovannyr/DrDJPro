@@ -31,7 +31,10 @@ fn available_bytes(root: &Path) -> io::Result<u64> {
         }
         // SAFETY: statvfs succeeded.
         let stat = unsafe { stat.assume_init() };
-        Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+        // The native fields vary in width between supported Unix targets.
+        #[allow(clippy::unnecessary_cast)]
+        let bytes = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+        Ok(bytes)
     }
     #[cfg(not(any(unix, windows)))]
     {

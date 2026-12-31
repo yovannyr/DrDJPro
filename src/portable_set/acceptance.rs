@@ -56,7 +56,7 @@ fn d08_offline_media_and_repeated_entries_survive_a_move_and_detect_single_byte_
         "4b7398450b21d5e1aa1373b8dd2277cddcff7c65c672f3c59c58a5e4b5096468"
     );
     let next = package_dir.path().join("Second set");
-    let err = export_with_media(&entries, "Gig", &next, true, &cancel, |_, file, _| {
+    let err = export_with_media(&entries, "Gig", &next, true, None, &cancel, |_, file, _| {
         file.write_all(b"first block").unwrap();
         Err(std::io::Error::from(std::io::ErrorKind::StorageFull).to_string())
     })
@@ -248,6 +248,7 @@ fn d08_cancel_during_real_media_copy_removes_the_partial_staging_directory() {
         "Next",
         &target,
         true,
+        None,
         &cancel,
         |path, file, token| {
             let result = copy_hash(
@@ -271,4 +272,150 @@ fn d08_cancel_during_real_media_copy_removes_the_partial_staging_directory() {
     let restored = inspect(&published, |_| Ok(vec![]), &fresh).unwrap();
     verify_paths(&restored.set, &fresh).unwrap();
     eprintln!("D08 destination file bytes: existing={finished_bytes} additional_stage={} after_cleanup={finished_bytes}", partial_bytes.get());
+}
+
+// Construct an independent v4 fixture without invoking an inference runtime.
+fn fixture(cache: &Path, recording: &Path) -> PathBuf {
+    use drdjpro_ui_spike::prepared_stems::StemProfile;
+    let profile = StemProfile::LOSSLESS;
+    let media: [u8; 32] = Sha256::digest(fs::read(recording).unwrap()).into();
+    let key = profile.package_key(&media);
+    let name = key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let folder = cache.join(format!("stems-v4-{name}"));
+    fs::create_dir_all(&folder).unwrap();
+    let frames = 44_100u64;
+    let mut payloads = Vec::new();
+    for (i, role) in ["vocals", "drums", "bass", "other"].iter().enumerate() {
+        let mut bytes = vec![0; frames as usize * 8];
+        bytes[800..804].copy_from_slice(&((i + 1) as f32 / 8.).to_le_bytes());
+        let hash: [u8; 32] = Sha256::digest(&bytes).into();
+        let name = format!("{role}.f32le");
+        fs::write(folder.join(&name), &bytes).unwrap();
+        payloads
+            .push(serde_json::json!({"role":role,"file":name,"bytes":bytes.len(),"sha256":hash}));
+    }
+    let manifest = serde_json::json!({
+        "schema":4,"media_sha256":media,"package_key":key,"model":profile.model,
+        "weights_sha256":profile.weights_sha256,"decoder":profile.decoder,
+        "parameters":profile.parameters,"profile":profile.quality,"quality_status":"unassessed",
+        "created_unix_ms":1_780_000_000_000i64,"format":"stereo-f32le","sample_rate":44100,
+        "channels_per_stem":2,"frames":frames,"duration_us":1_000_000,"offset_frames":0,
+        "payloads":payloads
+    });
+    fs::write(
+        folder.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    folder
+}
+
+#[test]
+fn d08_stems_are_local_optional_deduplicated_and_never_implicit_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("offline");
+    let track = wav_samples(&vec![4; 8000], 8000, 1);
+    let slot = fixture(&cache, track.path());
+    let single = source(track.path().to_owned(), "One", 0);
+    let cancel = Cancellation::default();
+    let bad = dir.path().join("WrongCopy");
+    let result = export_with_media(
+        &[single],
+        "Gig",
+        &bad,
+        true,
+        Some(&cache),
+        &cancel,
+        |source, dest, cancel| {
+            dest.write_all(b"wrong copied bytes").unwrap();
+            copy_hash(source, None, cancel)
+        },
+    );
+    assert!(result.unwrap_err().contains("Staged recording"));
+    assert!(!bad.exists());
+    let mut entries = [
+        source(track.path().to_owned(), "One", 0),
+        source(track.path().to_owned(), "Again", 10),
+    ];
+    let cancel = Cancellation::default();
+    let out = dir.path().join("Export");
+    export_prepared(&entries, "Gig", &out, false, &cache, &cancel).unwrap();
+    assert!(!out.join("media").exists());
+    let bytes = fs::read(out.join(MANIFEST)).unwrap();
+    let local: local::LocalSet = serde_json::from_slice(&bytes).unwrap();
+    local.validate().unwrap();
+    assert_eq!(local.set.entries.len(), 2);
+    assert!(local.set.entries.iter().all(|e| e.media.is_none()));
+    assert_eq!(local.stems.len(), 1);
+    let info = &local.stems[0];
+    assert_eq!(
+        measure_stems(&entries, &cache, &cancel).unwrap(),
+        info.bytes()
+    );
+    let folder = out.join("stems").join(&local.set.entries[0].sha256);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
+    for f in fs::read_dir(&slot).unwrap() {
+        let entry = f.unwrap();
+        assert_eq!(
+            fs::read(folder.join(entry.file_name())).unwrap(),
+            fs::read(entry.path()).unwrap()
+        );
+    }
+    info.verify(&out, &|| false).unwrap();
+    let cloud = cloud_manifest(&entries, "Gig".into(), &cancel).unwrap();
+    assert_eq!(cloud.version, 1);
+    let cloud_json = serde_json::to_string(&cloud).unwrap();
+    assert!(!cloud_json.contains("stems") && !cloud_json.contains("f32le"));
+    assert!(serde_json::from_slice::<Manifest>(&bytes).is_err());
+    assert!(export_prepared(&entries, "Gig", &out, true, &cache, &cancel).is_err());
+    assert_eq!(fs::read(out.join(MANIFEST)).unwrap(), bytes);
+    entries[1].attach = true;
+    let with_media = dir.path().join("Selected");
+    export_prepared(&entries, "Gig", &with_media, false, &cache, &cancel).unwrap();
+    assert_eq!(fs::read_dir(with_media.join("media")).unwrap().count(), 1);
+    fs::write(slot.join("bass.f32le"), b"truncated").unwrap();
+    let bad = dir.path().join("Broken");
+    assert!(export_prepared(&entries, "Gig", &bad, false, &cache, &cancel).is_err());
+    assert!(!bad.exists());
+    assert_eq!(fs::read(out.join(MANIFEST)).unwrap(), bytes);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn d08_stem_copy_obeys_cancel_and_directory_publication_is_exclusive() {
+    use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let track = wav_samples(&vec![2; 8000], 8000, 1);
+    fixture(&cache, track.path());
+    let file = PreparedStems::cached_for(
+        &mut File::open(track.path()).unwrap(),
+        &cache,
+        &StemProfile::LOSSLESS,
+        || false,
+    )
+    .unwrap();
+    let stage = tempfile::tempdir_in(dir.path()).unwrap();
+    let root = stage.path().to_owned();
+    fs::create_dir(root.join("stems")).unwrap();
+    let first = root
+        .join("stems")
+        .join(file.transfer().unwrap().recording())
+        .join("vocals.f32le");
+    let polls = std::cell::Cell::new(0);
+    // Cancel after the first actual 64 KiB write, before publication.
+    let result = file.stage_transfer(&root, &|| {
+        if first.exists() {
+            polls.set(polls.get() + 1);
+        }
+        polls.get() >= 2
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::metadata(first).unwrap().len(), 65536);
+    let existing = dir.path().join("already here");
+    fs::create_dir(&existing).unwrap();
+    assert!(local::publish(&root, &existing).is_err());
+    assert!(root.exists() && fs::read_dir(&existing).unwrap().next().is_none());
+    drop(stage);
+    assert!(!root.exists());
 }

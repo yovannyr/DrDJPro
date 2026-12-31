@@ -85,6 +85,19 @@ fn m06_preview_and_explicit_save_use_independent_sqlite_catalogs() {
         recording(&target, "renamed-second.wav", 2000),
     ];
     let sets = library(&target, &destination);
+    c.open_package().unwrap();
+    finish_package(&c);
+    ui.package_dialog().set_playable(true);
+    ui.package_dialog().set_prepared(true);
+    ui.package_dialog().invoke_dismiss();
+    c.open_package().unwrap();
+    finish_package(&c);
+    assert!(!ui.package_dialog().get_playable() && !ui.package_dialog().get_prepared());
+    ui.package_dialog().set_playable(true);
+    ui.package_dialog().set_prepared(true);
+    ui.package_dialog().invoke_action(0);
+    assert!(!ui.package_dialog().get_playable() && !ui.package_dialog().get_prepared());
+    c.close_package();
     let target_rows = sets.files(0).unwrap();
     let ids: Vec<_> = catalog.iter().map(|(id, _)| *id).collect();
     assert_eq!(

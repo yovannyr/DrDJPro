@@ -4,8 +4,8 @@ mod bundle;
 mod catalog;
 mod maintenance;
 pub use maintenance::{pin_playlist, pinned_playlists, CacheLease};
-#[cfg(feature = "ml-import")]
 mod stage;
+mod transfer;
 #[cfg(feature = "ml-import")]
 use crate::media::stems::StemCache;
 use crate::media::stems::{StemMixState, VoiceCategory};
@@ -27,6 +27,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
+pub use transfer::StemTransfer;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 // Keep existing sets readable if the user later lowers the write budget.

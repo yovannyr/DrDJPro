@@ -52,7 +52,7 @@ struct Manifest {
     payloads: [Payload; 4],
 }
 
-fn filename(i: usize) -> String {
+pub(super) fn filename(i: usize) -> String {
     format!("{}.f32le", ROLES[i])
 }
 
@@ -94,7 +94,7 @@ pub(super) fn path(cache: &Path, media: &[u8; 32]) -> PathBuf {
     cache.join(format!("stems-v4-{hex}"))
 }
 
-fn directory_size(root: &Path, pending: bool) -> Result<u64> {
+pub(super) fn directory_size(root: &Path, pending: bool) -> Result<u64> {
     let (size, count) = inspect(root, pending)?;
     if count != 5 {
         return Err("Incomplete package".into());
