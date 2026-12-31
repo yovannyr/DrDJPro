@@ -191,6 +191,8 @@ impl AudioController {
             Status::UnknownAudio => 4,
             Status::Incomplete => 5,
             Status::Slow => 6,
+            Status::EvidenceRequired if result.demand_verified => 12,
+            Status::OnLoad if result.demand_verified => 13,
             Status::EvidenceRequired => 7,
             Status::OnLoad => 10,
         };

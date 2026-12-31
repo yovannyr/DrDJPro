@@ -815,3 +815,84 @@ test('On Load: a performance trace supplements a separate baseline on the same s
   performance.context.driver += '-new';
   assert.equal(review().status, 2);
 });
+
+// Synthetic schema exercises only. These values never authorize a device.
+function demandReview() {
+  const data = onLoadReview();
+  const c = data.quality.measurement.context;
+  c.mode = 'on-demand';
+  c.profile = 'demand-cpu-f32-v1';
+  data.quality.evidence.measurementSha256 = fingerprint(data.quality.measurement);
+  for (const item of Object.values(data.quality.evidence.components)) item.scope = 'local-on-demand';
+  for (const item of Object.values(data.quality.evidence.recordings)) item.rights.scope = 'local-on-demand';
+  data.latency = inferenceCapture('SC-H06');
+  data.latency.context = { ...c, runId: 'live-latency', corpus: 'live-test' };
+  data.soak.context = { ...c, runId: 'live-soak', corpus: 'soak-test' };
+  for (const name of ['loop', 'cancel', 'eof', 'latePad', 'unsupportedClock']) {
+    data.faults[name] = { ...data.faults.seek, traceSha256: fingerprint(name) };
+  }
+  data.faults.unsupportedClock.inferencePrevented = true;
+  const frames = 108 * 4096;
+  data.sustained = { deviceKey: c.deviceKey, decks: c.decks, channels: 2, rate: 44100,
+    traceSha256: fingerprint('live-rtf'), segments: Array.from({ length: 30 }, (_, i) => ({
+      startFrame: i * frames, frames, processingNs: Math.floor(frames * 800000000 / 44100),
+      playing: true, cacheHit: false, modelLoaded: true, includesDecode: true,
+      includesHandoff: true, synchronous: true,
+    })) };
+  return data;
+}
+
+const checkDemand = data => run(['--on-demand-review', '-'], () => JSON.stringify(data));
+
+test('On Demand: separate live quality, latency, sustained RTF and soak never enable a device', () => {
+  const data = demandReview();
+  const result = checkDemand(data);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.scope, 'local-on-demand');
+  assert.equal(report.release, false);
+  assert.equal(report.requiresManualReview, true);
+  assert.equal(report.sustained.rtf.n, 30);
+  assert.equal(report.dossierSha256, fingerprint(data));
+  assert.equal(checkDemand(onLoadReview()).status, 2);
+  assert.equal(checkOnLoad(data).status, 2);
+  assert.equal(run(['--on-demand-review']).status, 2);
+});
+
+test('On Demand: reject missing handoff, cache reuse, gaps, mixed profiles and wrong source clock', () => {
+  for (const mutate of [
+    d => { delete d.sustained; }, d => { d.sustained.segments.pop(); },
+    d => { d.sustained.segments[0].cacheHit = true; },
+    d => { d.sustained.segments[1].startFrame += 4096; },
+    d => { d.sustained.segments[2].includesDecode = false; },
+    d => { d.sustained.segments[3].includesHandoff = false; },
+    d => { d.sustained.segments[4].playing = false; },
+    d => { d.sustained.segments[5].modelLoaded = false; },
+    d => { d.sustained.segments[6].frames += 16384; },
+    d => { d.sustained.traceSha256 = d.faults.loop.traceSha256; },
+    d => { d.sustained.deviceKey = fingerprint('different'); },
+    d => { d.sustained.rate = 48000; }, d => { d.sustained.channels = 1; },
+    d => { d.sustained.decks = 3; }, d => { delete d.faults.cancel; },
+    d => { d.latency.context.mode = 'on-load'; }, d => { d.soak.context.profile = 'prepare'; },
+    d => { d.quality.evidence.components.weights.scope = 'local-on-load'; },
+  ]) {
+    const data = demandReview();
+    mutate(data);
+    assert.equal(checkDemand(data).status, 2, String(mutate));
+  }
+});
+
+test('On Demand: one slow segment, a late mute or a broken boundary veto the review', () => {
+  const data = demandReview();
+  data.sustained.segments[29].processingNs++;
+  data.sustained.segments[2].synchronous = false;
+  data.faults.latePad.noLateAction = false;
+  data.faults.unsupportedClock.inferencePrevented = false;
+  data.latency.series.warm[0].audibleFrame = data.latency.context.sampleRate * 3;
+  const result = checkDemand(data);
+  assert.equal(result.status, 1, result.stderr);
+  const { violations } = JSON.parse(result.stdout);
+  for (const label of ['sustained/rtf/max', 'synchronous', 'latePad', 'unsupportedClock', 'latencyMs/max']) {
+    assert.ok(violations.some(v => v.includes(label)), label);
+  }
+});

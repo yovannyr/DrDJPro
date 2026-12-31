@@ -7331,3 +7331,9 @@ msgstr "Warmstart"
 
 msgid "Waiting for stems"
 msgstr "Warte auf Stems"
+
+msgid "Live verified · On load locked"
+msgstr "Live geprüft · Beim Laden gesperrt"
+
+msgid "On load and live verified"
+msgstr "Beim Laden und Live geprüft"

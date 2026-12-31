@@ -7331,3 +7331,9 @@ msgstr "Inicio en caliente"
 
 msgid "Waiting for stems"
 msgstr "Esperando stems"
+
+msgid "Live verified · On load locked"
+msgstr "En vivo verificado · Al cargar bloqueado"
+
+msgid "On load and live verified"
+msgstr "Al cargar y en vivo verificados"

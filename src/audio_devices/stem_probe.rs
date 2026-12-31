@@ -223,6 +223,8 @@ struct Profile<'a> {
     backend: &'static str,
     runtime: &'static str,
     model: [u8; 32],
+    #[cfg(feature = "ml-import")]
+    demand_model: [u8; 32],
     // The local-prepare manifest binds all graphs, runtime and rights review.
     manifest: Option<&'static str>,
 }
@@ -239,6 +241,8 @@ impl<'a> Profile<'a> {
             backend: "ort-cpu-single-thread",
             runtime: "1.31.0.20261008.6.402979a",
             model: StemProfile::LOSSLESS.package_key(&[0; 32]),
+            #[cfg(feature = "ml-import")]
+            demand_model: StemProfile::DEMAND.package_key(&[0; 32]),
             manifest: option_env!("DRDJ_STEM_MANIFEST_SHA256"),
         }
     }
@@ -345,15 +349,18 @@ fn fingerprint(value: &str) -> bool {
 
 // A reviewed build carries the independent decision. The runtime cannot
 // supply a replacement through preferences, the environment or an import.
-fn approved(key: Option<&str>, embedded: Option<&str>) -> bool {
+fn approved(key: Option<&str>, embedded: Option<&str>, scope: &str) -> bool {
     let Some(key) = key.filter(|k| fingerprint(k)) else {
         return false;
     };
-    let Some(grant) = embedded.and_then(|s| serde_json::from_str::<Approval>(s).ok()) else {
+    let Some(grant) = embedded
+        .filter(|s| s.trim_start().starts_with('{'))
+        .and_then(|s| serde_json::from_str::<Approval>(s).ok())
+    else {
         return false;
     };
     grant.version == 1
-        && grant.scope == "local-on-load"
+        && grant.scope == scope
         && grant.release
         && grant.device_key == key
         && fingerprint(&grant.dossier_sha256)
@@ -395,12 +402,28 @@ fn classify(
         Status::Incomplete
     } else if elapsed >= Duration::from_secs(1) {
         Status::Slow
-    } else if profile.build_profile == "release" && approved(key.as_deref(), embedded) {
+    } else if profile.build_profile == "release"
+        && approved(key.as_deref(), embedded, "local-on-load")
+    {
         Status::OnLoad
     } else {
         Status::EvidenceRequired
     };
     (status, key)
+}
+
+// Even a complete On Load review cannot authorize a different decoder,
+// inference profile or time budget. No writable grant or user override.
+fn demand_approved(
+    profile: &Profile<'_>,
+    status: Status,
+    key: Option<&str>,
+    embedded: Option<&str>,
+) -> bool {
+    cfg!(feature = "ml-import")
+        && profile.build_profile == "release"
+        && matches!(status, Status::EvidenceRequired | Status::OnLoad)
+        && approved(key, embedded, "local-on-demand")
 }
 
 pub(crate) fn measure(setup: Setup, stop: &AtomicBool) -> Option<Report> {
@@ -428,7 +451,12 @@ pub(crate) fn measure(setup: Setup, stop: &AtomicBool) -> Option<Report> {
         key.as_deref().and_then(|k| k.get(..12)).unwrap_or("?")
     );
     (!stop.load(Ordering::Acquire)).then_some(Report {
-        demand_verified: false,
+        demand_verified: demand_approved(
+            &profile,
+            status,
+            key.as_deref(),
+            option_env!("DRDJ_ON_DEMAND_APPROVAL"),
+        ),
         status,
         key,
         details,
@@ -542,6 +570,78 @@ mod tests {
         assert_eq!(check(&debug), Status::EvidenceRequired);
         debug.manifest = None;
         assert_eq!(check(&debug), Status::Incomplete);
+    }
+
+    #[test]
+    fn release_approvals_require_objects_even_if_all_positional_values_match() {
+        let key = "a".repeat(64);
+        for scope in ["local-on-load", "local-on-demand"] {
+            let array = serde_json::json!([1, scope, key, "d".repeat(64), "c".repeat(64), true]);
+            assert!(!approved(Some(&key), Some(&array.to_string()), scope));
+            let grant = serde_json::json!({"version":1,"scope":scope,"deviceKey":key,
+                "dossierSha256":"d".repeat(64),"reviewSha256":"c".repeat(64),"release":true});
+            assert!(approved(Some(&key), Some(&format!("  {grant}")), scope));
+        }
+    }
+
+    #[test]
+    fn demand_authorization_rejects_other_devices_modes_builds_and_probe_failures() {
+        let base = setup();
+        let hw = hardware();
+        let mut profile = Profile::new(&base, &hw);
+        profile.build_profile = "release";
+        profile.ml_import = true;
+        profile.build = "1234567890123456789012345678901234567890";
+        profile.manifest = Some("acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234acbd1234");
+        let key = profile.key(Ok(())).unwrap();
+        let mut record = serde_json::json!({"version":1,"scope":"local-on-demand","deviceKey":key,
+            "dossierSha256":"d".repeat(64),"reviewSha256":"c".repeat(64),"release":true});
+        let grant = record.to_string();
+        let fast = Duration::from_millis(100);
+        let (status, observed) = classify(&profile, Ok(()), fast, Some(&grant));
+        assert_eq!(status, Status::EvidenceRequired);
+        let check = |p: &Profile<'_>, st, artifact: &str| {
+            demand_approved(p, st, p.key(Ok(())).as_deref(), Some(artifact))
+        };
+        assert_eq!(observed.as_deref(), Some(key.as_str()));
+        assert_eq!(check(&profile, status, &grant), cfg!(feature = "ml-import"));
+        assert!(!demand_approved(
+            &profile,
+            status,
+            observed.as_deref(),
+            None
+        ));
+        for failure in [
+            Status::Missing,
+            Status::Unverified,
+            Status::UnknownAudio,
+            Status::Incomplete,
+            Status::Slow,
+        ] {
+            assert!(!check(&profile, failure, &grant));
+        }
+        for scope in ["local-prepare", "local-on-load"] {
+            record["scope"] = scope.into();
+            assert!(!check(&profile, Status::OnLoad, &record.to_string()));
+        }
+        let mut changed = base.clone();
+        changed.decks = if base.decks == 2 { 4 } else { 2 };
+        profile.setup = &changed;
+        assert!(!check(&profile, status, &grant));
+        profile.setup = &base;
+        #[cfg(feature = "ml-import")]
+        {
+            profile.demand_model[0] ^= 1;
+            assert!(!check(&profile, status, &grant));
+            profile.demand_model[0] ^= 1;
+        }
+        profile.build_profile = "debug";
+        assert!(!demand_approved(
+            &profile,
+            status,
+            observed.as_deref(),
+            Some(&grant)
+        ));
     }
 
     #[test]

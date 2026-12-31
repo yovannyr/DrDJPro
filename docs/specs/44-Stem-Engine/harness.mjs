@@ -38,7 +38,7 @@ const fromUnits = value => Number(`${value}e-${decimalPlaces}`);
 function validateContext(c, measured) {
   const labels = ['runId', 'build', 'os', 'arch', 'cpu', 'simd', 'gpu', 'driver', 'runtime',
     'interface', 'model', 'backend', 'profile', 'corpus', 'mode'];
-  if (measured && c?.mode === 'on-load' && Object.hasOwn(c, 'deviceKey')) {
+  if (measured && ['on-load', 'on-demand'].includes(c?.mode) && Object.hasOwn(c, 'deviceKey')) {
     check(proof(c.deviceKey), 'deviceKey');
     labels.push('deviceKey');
   }
@@ -416,16 +416,46 @@ const deniedCases = ['negativeProbe', 'missingBackend', 'missingModel', 'failedB
 const faultCases = [...deniedCases, 'outOfMemory', 'workerFailure', 'suspend', 'deviceChange',
   'underrun', 'modeChange', 'overload', 'seek', 'unload'];
 
-function reviewOnLoad(data) {
+// Continuous no-cache stream on the actual deck. Count only new source
+// frames per step, excluding the 16-hop overlap and both context margins.
+function sustained(value, context, evidence, violations) {
+  fields(value, ['deviceKey', 'traceSha256', 'rate', 'channels', 'decks', 'segments'], 'sustained');
+  check(value.deviceKey === context.deviceKey && value.decks === context.decks
+    && value.rate === 44100 && value.channels === 2, 'deck clock');
+  check(proof(value.traceSha256) && !evidence.has(value.traceSha256), 'sustained trace');
+  evidence.add(value.traceSha256);
+  const step = 108 * 4096;
+  const rows = value.segments;
+  check(Array.isArray(rows) && rows.length >= 30, 'segments');
+  const metrics = rows.map((row, i) => {
+    fields(row, ['startFrame', 'frames', 'processingNs', 'playing', 'cacheHit',
+      'modelLoaded', 'includesDecode', 'includesHandoff', 'synchronous'], 'segment');
+    check(count(row.startFrame) && row.startFrame % 4096 === 0 && row.frames === step
+      && row.startFrame === rows[0].startFrame + i * step && row.startFrame + step <= 44100 * 3600,
+    'segment clock');
+    check(count(row.processingNs) && row.processingNs > 0 && row.playing === true
+      && row.cacheHit === false && row.modelLoaded === true && row.includesDecode === true
+      && row.includesHandoff === true, 'segment measurement');
+    check(typeof row.synchronous === 'boolean', 'synchronous');
+    if (!row.synchronous) violations.push('SC-H06/segment/' + i + '/synchronous');
+    return { rtf: { numerator: BigInt(row.processingNs) * 44100n,
+      denominator: BigInt(step) * 1000000000n } };
+  });
+  return summarize(metrics, { rtf: { max: 0.8 } }, 'SC-H06/sustained', violations);
+}
+
+function reviewInference(data, mode) {
+  const live = mode === 'on-demand';
   const keys = ['version', 'deviceKey', 'quality', 'latency', 'soak', 'faults'];
   const hasPerformance = Object.hasOwn(data, 'performance');
   if (hasPerformance) keys.push('performance');
-  fields(data, keys, 'on-load');
+  if (live) keys.push('sustained');
+  fields(data, keys, mode);
   check(data.version === 1 && proof(data.deviceKey), 'deviceKey');
-  const quality = reviewProfile(data.quality, 'on-load');
+  const quality = reviewProfile(data.quality, mode);
   const latency = evaluate(data.latency, 'measurement');
   const soak = evaluate(data.soak, 'measurement');
-  check(latency.sc === 'SC-H05' && soak.sc === 'SC-H07' && soak.metrics.run === 'baseline', 'SC-H05/07');
+  check(latency.sc === (live ? 'SC-H06' : 'SC-H05') && soak.sc === 'SC-H07' && soak.metrics.run === 'baseline', 'latency/soak');
   const performance = hasPerformance ? evaluate(data.performance, 'measurement') : null;
   if (performance) check(performance.sc === 'SC-H07' && performance.metrics.run === 'performance', 'performance');
   const context = quality.context;
@@ -443,11 +473,17 @@ function reviewOnLoad(data) {
   const evidence = new Set(captures.map(r => r.captureSha256));
   check(evidence.size === captures.length && [...evidence].every(proof), 'captures');
   const violations = captures.flatMap(r => r.violations.map(v => r.sc + '/' + v));
-  fields(data.faults, faultCases, 'faults');
-  for (const name of faultCases) {
+  const cases = live ? [...faultCases, 'loop', 'cancel', 'eof', 'unsupportedClock', 'latePad'] : faultCases;
+  const extra = {};
+  if (live) {
+    check(context.profile === 'demand-cpu-f32-v1', 'live profile');
+    extra.sustained = sustained(data.sustained, context, evidence, violations);
+  }
+  fields(data.faults, cases, 'faults');
+  for (const name of cases) {
     const row = data.faults[name];
     const flags = ['originalAvailable', 'reasonShown', 'noLateAction', 'noAutomaticRetry'];
-    if (deniedCases.includes(name)) flags.push('inferencePrevented');
+    if (deniedCases.includes(name) || name === 'unsupportedClock') flags.push('inferencePrevented');
     if (name === 'overload') flags.push('batchPausedFirst', 'throttledOrAborted');
     fields(row, ['deviceKey', 'traceSha256', ...flags], name);
     check(row.deviceKey === data.deviceKey && proof(row.traceSha256)
@@ -459,7 +495,7 @@ function reviewOnLoad(data) {
     }
   }
   return { scope: quality.scope, deviceKey: data.deviceKey, dossierSha256: digest(data),
-    quality, latency, soak, performance, violations, requiresManualReview: true, release: false };
+    quality, latency, soak, performance, ...extra, violations, requiresManualReview: true, release: false };
 }
 
 /** Provide a reproducible synthetic input for the demo and tests. */
@@ -520,12 +556,13 @@ function parseCapture(json) {
 export function run(args, read = readFileSync) {
   try {
     const [flag, file, ...extra] = args;
-    if (!['--fixture', '--measure', '--prepare-review', '--on-load-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
-      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json | --on-load-review datei.json');
+    if (!['--fixture', '--measure', '--prepare-review', '--on-load-review', '--on-demand-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
+      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json | --on-load-review datei.json | --on-demand-review datei.json');
     }
     const data = file ? parseCapture(read(file === '-' ? 0 : file, 'utf8')) : example();
     const report = flag === '--prepare-review' ? reviewPrepare(data)
-      : flag === '--on-load-review' ? reviewOnLoad(data)
+      : flag === '--on-load-review' ? reviewInference(data, 'on-load')
+      : flag === '--on-demand-review' ? reviewInference(data, 'on-demand')
       : evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
     return { status: report.violations.length ? 1 : 0, stdout: JSON.stringify(report, null, 2) };
   } catch (error) {

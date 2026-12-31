@@ -153,3 +153,24 @@ Unter `faults` je einen Datensatz für `outOfMemory`, `workerFailure`, `suspend`
 Unter `faults` zusätzlich `negativeProbe`, `missingBackend`, `missingModel`, `failedBenchmark` und `overrideAttempt` mit denselben Grundfeldern und `inferencePrevented` erfassen. Für diese Negativtests die Ausgangskonfiguration über den Geräteschlüssel binden und den gezielt hergestellten Fehler im Trace festhalten. Der Versuch einer manuellen Wahl oder eines Deck-Overrides muss bei gesperrtem Profil ohne Modellberechnung bleiben. Ein falscher Wert verletzt das Kriterium. Messungen und Traces mit dem tatsächlich getesteten Build und der Hardware abgleichen.
 
 Der Bericht liefert den Hash `dossierSha256` über `JSON.stringify` der vollständigen Eingabe in UTF-8. Die technische Prüfung bestätigt weder die Echtheit der Messungen noch Nutzungsrechte. Auch ohne Grenzwertverletzung bleibt `release` falsch. Vor einer Freigabe müssen die Originalbelege, die Eignung des Ausgabewegs, die Rechte und der Hörtest von Menschen geprüft werden. Der Lauf erzeugt keinen Geräteeintrag.
+
+### H4-03 · On Demand auf dem spielenden Deck
+
+```sh
+node docs/specs/44-Stem-Engine/harness.mjs --on-demand-review live.json
+```
+
+Der lokale Index verwendet die Felder aus H3-03. Für dieses Profil gelten `mode` gleich `on-demand`, `profile` gleich `demand-cpu-f32-v1`, genau ein Rechenauftrag und `local-on-demand` für alle Rechte. Jede Kombination aus Gerät, Ausgang, Puffer, Build und zwei oder vier Decks braucht eigene Belege. SC-H11 und die unabhängigen Hörbewertungen müssen aus dieser Segmentverarbeitung stammen.
+
+Unter `latency` gehört SC-H06 anstelle von SC-H05. Mindestens 30 Kaltstarts und 30 Warmstarts ohne Cache auf laufenden Decks mit mindestens zwei Tracktypen messen. Zuerst den unveränderten Originalton prüfen. Ab dem Pad-Befehl bis zur ersten hörbaren, synchronen Änderung am Ausgang mit Loopback messen. Warm gelten p95 ≤ 1 s, Maximum ≤ 2 s und RTF ≤ 0,8. Die reale Phase, Cachefreiheit und hörbare Wirkung sind anhand der Rohdaten zu prüfen. Das Aufwärmen darf weder den gemessenen Titel vorbereiten noch sein Segment vorab berechnen.
+
+Das zusätzliche Objekt `sustained` braucht `deviceKey`, eine eigene `traceSha256`, `rate` 44100, `channels` 2, `decks` wie im Kontext und ein Array `segments` aus mindestens 30 lückenlosen vollen Schritten. Das Ausgangsgerät kann eine andere Rate verwenden. Pro Schritt gelten folgende Felder.
+
+| Feld | Inhalt |
+|---|---|
+| `startFrame`, `frames` | Absolute Quellposition auf einer Seitengrenze und exakt 442368 neue Frames. Die Überlappung zählt nur einmal. |
+| `processingNs` | Positive ganzzahlige Nanosekunden einschließlich des Dekodieranteils, der Inferenz und der Übergabe an den Leser. Die anteilige Dekodierzeit am bereits dekodierten Deck separat messen und im Trace ausweisen. |
+| `playing`, `modelLoaded`, `includesDecode`, `includesHandoff`, `synchronous` | Jeweils wahr. Am Ausgang die zeitliche Übereinstimmung auch über die Übergänge belegen. |
+| `cacheHit` | Falsch |
+
+Jeder Schritt muss RTF ≤ 0,8 erreichen. Unter `faults` zusätzlich die Fälle `loop`, `cancel`, `eof`, `latePad` und `unsupportedClock` belegen. Beim letzten Fall ist auch `inferencePrevented` erforderlich. Für einen Auftritt ist der vierstündige Zusatzlauf weiterhin erforderlich. Das Werkzeug prüft Struktur und Grenzwerte. Es erteilt keine Freigabe und enthält keine physische Messung.
