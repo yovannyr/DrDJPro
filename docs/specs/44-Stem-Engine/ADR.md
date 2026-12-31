@@ -98,3 +98,9 @@ Vor dem Speichern müssen alle Originale zugeordnet sein. Bei mehreren Bibliothe
 Der Importworker hält die Cache-Schreibsperre. Die gemeinsame Datei `.drdjpro-v4-import-pending` verbirgt alle neuen Gruppenmitglieder bis zum erfolgreichen Katalog-Commit. Erst ihr Entfernen gibt alle neuen Pakete gemeinsam frei. Beim nächsten Schreibzugriff räumt der Cache unterbrochene Gruppen auf. SQLite und Dateisystem haben keine gemeinsame Transaktion. Bei einem Abbruch nach dem SQLite-Commit und vor dem Entfernen der Datei kann das Set bereits gespeichert sein, während der Cache geschlossen bleibt. Ein Katalogeintrag allein genügt nie als Nachweis der Spielbereitschaft. In diesem Fall das Paket erneut unter einem freien Set-Namen importieren. Bestehende Pakete und Originale bleiben unverändert.
 
 Der Windows-Test mit getrennten Katalogen und synthetischen Signalen ersetzt keine Übertragung auf den Intel-Mac von 2014. Die Unterstützung der installierten macOS-Version, der Offline-Betrieb am Gerät und die Abhörwege mit dem DN-MC4000 bleiben offen.
+
+## H1-09 · Prepare-Qualität und Rechte
+
+Für jedes Offline-Profil ist der [Nachweisindex](MESSPROTOKOLL.md#h1-09--nachweise-für-ein-prepare-profil-prüfen) zusammen mit den Originalbelegen erforderlich. Ein einzelner SI-SDR-Bericht reicht für die Abnahme nicht aus. Das Werkzeug prüft die gepaarten Werte, die Vollständigkeit des Rechteverzeichnisses und das dokumentierte blinde A/B-Verfahren. Es kann weder echte Nutzungsrechte noch die Unabhängigkeit der Personen feststellen. Die fachliche Prüfung der Originale und die Bindung eines genehmigten Manifests an den Build bleiben separat erforderlich.
+
+Für `prepare-cpu-f32le-v4` fehlen derzeit die geprüften Rechte, das Messkorpus und der Hörentscheid. Der Status bleibt `unassessed`. Weitergabe, On Load und Live sind damit nicht freigegeben. Bereits vorbereitete kompatible Pakete können weiterhin offline ohne Modell geprüft und gelesen werden.

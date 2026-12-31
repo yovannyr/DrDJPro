@@ -1,4 +1,5 @@
 // H0: one configuration and one criterion per capture. See MESSPROTOKOLL.md.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -228,6 +229,100 @@ export function evaluate(data, kind) {
   return report;
 }
 
+// SC-H11/13. Evidence indexes are local, pseudonymous and tied to one
+// immutable measurement. Authenticity and license interpretation stay manual.
+const aspects = ['bleed', 'transients', 'bass', 'groove', 'vocals', 'boundaries'];
+const roles = ['weights', 'runtime', 'decoder', 'application'];
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const proof = value => hash(value) && !/^0+$/.test(value);
+
+function rights(record, key, violations) {
+  fields(record, ['reviewer', 'date', 'scope', 'evidenceSha256', 'allowed'], key);
+  check(text(record.reviewer) && record.scope === 'local-prepare'
+    && typeof record.allowed === 'boolean' && proof(record.evidenceSha256), key);
+  const date = Date.parse(record.date);
+  check(text(record.date) && /^\d{4}-\d\d-\d\d$/.test(record.date) && Number.isFinite(date)
+    && new Date(date).toISOString().slice(0, 10) === record.date, key);
+  if (!record.allowed) violations.push(key);
+}
+
+function listening(rows, id, panel, violations) {
+  fields(rows, panel, id);
+  const byPerson = panel.map(person => rows[person]);
+  for (const [i, row] of byPerson.entries()) {
+    const key = 'listening/' + id + '/' + panel[i];
+    fields(row, ['blind', 'randomized', 'unclipped', 'gainOnly', 'notesSha256',
+      'roles', 'scores', 'verdict', 'recheckSha256'], key);
+    for (const name of ['blind', 'randomized', 'unclipped', 'gainOnly']) {
+      check(typeof row[name] === 'boolean', key);
+      if (!row[name]) violations.push(key + '/' + name);
+    }
+    check(proof(row.notesSha256), key);
+    fields(row.roles, stems, key);
+    for (const stem of stems) {
+      const pair = row.roles[stem];
+      fields(pair, ['soloLU', 'mutedLU', 'frame'], key);
+      check(count(pair.frame), key);
+      for (const mode of ['soloLU', 'mutedLU']) {
+        check(Number.isFinite(pair[mode]), key);
+        if (Math.abs(pair[mode]) > 0.2) violations.push(key + '/' + stem + '/' + mode);
+      }
+    }
+    fields(row.scores, aspects, key);
+    const values = aspects.map(a => row.scores[a]);
+    check(values.every(v => Number.isInteger(v) && v >= 1 && v <= 5), key);
+    check(['usable', 'open', 'unusable'].includes(row.verdict), key);
+    check(row.recheckSha256 === null || proof(row.recheckSha256), key);
+    if (row.verdict !== 'usable' || (values.includes(1) && !row.recheckSha256)) {
+      violations.push(key + '/veto');
+    }
+  }
+  for (const aspect of aspects) {
+    if (byPerson.map(row => row.scores[aspect]).sort(order)[1] < 3) {
+      violations.push('listening/' + id + '/' + aspect);
+    }
+  }
+}
+
+/** Validate the recorded evidence for one Prepare candidate. Never grant a release. */
+export function reviewPrepare(data) {
+  fields(data, ['version', 'measurement', 'evidence'], 'prepare');
+  check(data.version === 1 && data.measurement?.sc === 'SC-H11', 'SC-H11');
+  const report = evaluate(data.measurement, 'measurement');
+  const { context: c, tracks, violations } = report;
+  check(c.mode === 'prepare' && c.jobs > 0 && c.backend.toLowerCase() !== 'none'
+    && c.runtime.toLowerCase() !== 'none' && proof(c.weightsSha256) && proof(report.captureSha256), 'prepare');
+  const e = data.evidence;
+  fields(e, ['measurementSha256', 'components', 'panel', 'seedSha256', 'keySha256',
+    'protocolSha256', 'recordings'], 'evidence');
+  check(e.measurementSha256 === digest(data.measurement), 'measurementSha256');
+  fields(e.components, roles, 'components');
+  for (const key of roles) rights(e.components[key], 'rights/' + key, violations);
+  check(Array.isArray(e.panel) && e.panel.length === 3
+    && e.panel.every(p => text(p) && /^[a-z0-9_-]+$/.test(p))
+    && new Set(e.panel).size === 3, 'panel');
+  check(proof(e.seedSha256) && proof(e.keySha256) && e.keySha256 !== e.seedSha256
+    && proof(e.protocolSha256), 'protocol');
+  fields(e.recordings, Object.keys(tracks), 'recordings');
+  const mixes = new Set(), recordings = new Set();
+  for (const [id, r] of Object.entries(e.recordings)) {
+    fields(r, ['rights', 'genre', 'mixSha256', 'references', 'listening'], id);
+    check(r.genre === tracks[id] && proof(r.mixSha256) && !mixes.has(r.mixSha256), id);
+    mixes.add(r.mixSha256);
+    fields(r.references, stems, id);
+    const refs = Object.values(r.references);
+    check(refs.every(proof) && new Set([...refs, r.mixSha256]).size === 5, id);
+    // A changed mix header or reordered roles cannot create a new recording.
+    const recording = refs.sort().join(':');
+    check(!recordings.has(recording), 'duplicate reference recording');
+    recordings.add(recording);
+    rights(r.rights, 'rights/track/' + id, violations);
+    listening(r.listening, id, e.panel, violations);
+  }
+  return { ...report, evidenceSha256: digest(e), scope: 'local-prepare',
+    requiresManualReview: true, release: false };
+}
+
 /** Provide a reproducible synthetic input for the demo and tests. */
 export function example() {
   const rows = Array.from({ length: 30 }, (_, i) => ({
@@ -286,11 +381,12 @@ function parseCapture(json) {
 export function run(args, read = readFileSync) {
   try {
     const [flag, file, ...extra] = args;
-    if (!['--fixture', '--measure'].includes(flag) || (flag === '--measure' && !file) || extra.length) {
-      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json');
+    if (!['--fixture', '--measure', '--prepare-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
+      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json');
     }
     const data = file ? parseCapture(read(file === '-' ? 0 : file, 'utf8')) : example();
-    const report = evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
+    const report = flag === '--prepare-review' ? reviewPrepare(data)
+      : evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
     return { status: report.violations.length ? 1 : 0, stdout: JSON.stringify(report, null, 2) };
   } catch (error) {
     return { status: 2, stderr: error.message };

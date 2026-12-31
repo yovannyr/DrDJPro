@@ -82,3 +82,33 @@ Für SC-H03/06 Schaltkontakt und tatsächlichen analogen Ausgang auf derselben k
 | SC-H08 / SC-H09 | Windows → Intel 2014 zuerst, Windows ↔ Linux/macOS, mindestens ein unterstützter Apple-Silicon-Test. Offline ohne KI-Backend importieren und spielen. Reale MC4000-Pads 1–4 beidseitig, Solo/Mute, Shift, Rückkehr, LED, Hotplug, PFL, PA und Kopfhörer. Zweites MIDI-Profil gesondert. |
 | SC-H10 | Probe negativ, fehlendes Modell, OOM, Jobabbruch, Suspend, Gerätewechsel, Ressourcenabfall, wechselnde Modi und Override versuchen. Original hörbar ohne Sprung, korrekter Grund, kein nachträglicher Befehl. |
 | SC-H13 / SC-H14 | Rechte je Komponente, reproduzierbares Paket und Offline-Installation, keine unerwartete Übertragung. CI und native Smoke-Tests einschließlich Library, Prepare, Auto Play, Grid, Hot Cues, Crossfader, Mixer, Controller und normaler Wiedergabe. Bestehende Specs separat bilanzieren. |
+
+## H1-09 · Nachweise für ein Prepare-Profil prüfen
+
+```sh
+node docs/specs/44-Stem-Engine/harness.mjs --prepare-review prepare.json
+```
+
+Der Befehl prüft einen lokalen Index der Nachweise zu **einem** Lauf. Lizenztexte, Audiodateien, personenbezogene Daten und die Auflösung des Blindtests bleiben außerhalb des Repositorys. Die prüfende Person gleicht die Originalbelege und deren Hashes ab. Das Werkzeug liest nur den Index. Es nimmt keine rechtliche Bewertung vor und schaltet keine Inferenz frei. Bei fehlenden, widersprüchlichen oder unbestätigten Originalbelegen bleibt die Freigabe offen.
+
+Die Eingabe enthält genau `version: 1`, `measurement` und `evidence`. Unter `measurement` steht ein vollständiger SC-H11-Messlauf nach obigem Vertrag. Er muss das Prepare-Profil mit tatsächlichem Backend, Runtime und mindestens einem Job beschreiben. Jede Variante von Modell, Gewichten, Parametern, Präzision und Build muss in der Laufbeschreibung eindeutig identifizierbar sein. Bei Änderungen neu messen.
+
+| Feld in `evidence` | Inhalt |
+|---|---|
+| `measurementSha256` | SHA-256 über die UTF-8-Bytes von `JSON.stringify(measurement)` ohne Einrückung oder Zeilenende. Die Reihenfolge der Eigenschaften ist Teil dieser Bindung. |
+| `components` | Je ein Rechtevermerk für `weights`, `runtime`, `decoder`, `application`. Beim Backend alle vier Graphen und ihre Herkunft einzeln im zugrunde liegenden Prüfbeleg führen. |
+| `panel` | Drei verschiedene pseudonyme IDs aus Kleinbuchstaben, Ziffern, Bindestrich und Unterstrich. |
+| `seedSha256`, `keySha256` | Getrennt archivierte Randomisierung und Auflösung, jeweils über ihren eigenen Hash referenziert. |
+| `protocolSha256` | Hash des archivierten Protokolls einschließlich Korpusmanifest, Bewertungsanleitung, Auswerteskript mit Version, Kalibrierung, Signalweg und Modellparametern. |
+| `recordings` | Genau eine Zuordnung je Titel-ID aus dem Messlauf. |
+
+Ein Rechtevermerk enthält die pseudonyme Prüfer-ID `reviewer`, das Prüfdatum `date` im Format YYYY-MM-DD, den Umfang `scope="local-prepare"`, den SHA-256 des Belegs `evidenceSha256` und das dokumentierte Ergebnis `allowed` als booleschen Wert. Das deckt keine Weitergabe ab.
+
+Pro Aufnahme die Felder `rights` (Rechtevermerk), `genre` (wie im Messlauf), `mixSha256` (eindeutig pro Titel), `references` (je ein Hash für `vocals`, `drums`, `bass`, `other`) und `listening` angeben. Der vollständige Satz aus vier Referenzhashes darf auch bei vertauschten Rollen nur einmal im Korpus vorkommen. In `listening` gibt es pro Panel-ID genau einen Eintrag.
+
+- `blind`, `randomized`, `unclipped` und `gainOnly` bestätigen jeweils mit `true` den entsprechenden Prüfpunkt. `notesSha256` verweist auf das vollständige Protokoll mit Stellen, Rollen, Pegeln und Artefakten.
+- `roles` enthält für alle vier Rollen den Startframe `frame` sowie die vorzeichenbehaftete LU-Differenz im Solo `soloLU` und im Mix ohne Zielspur `mutedLU`. Maximal 0,2 LU Betrag pro Vergleich.
+- `scores` enthält je eine ganzzahlige Bewertung von 1 bis 5 für `bleed`, `transients`, `bass`, `groove`, `vocals`, `boundaries`. Je Merkmal und Titel zählt der Median der drei Personen.
+- `verdict` ist `usable`, `open` oder `unusable`. Nur `usable` besteht die Vorprüfung. `recheckSha256` ist ohne Gegenprobe `null`. Jede 1 verlangt den Hash der dokumentierten Gegenprobe.
+
+Exit 2 bezeichnet einen unvollständigen oder ungültigen Index. Exit 1 meldet fachliche Einwände oder Grenzverletzungen. Exit 0 erlaubt die manuelle Prüfung der Belege. Der Bericht enthält den Hash von `JSON.stringify(evidence)`, `requiresManualReview=true` und immer `release=false`. Synthetische Daten aus den Tests dürfen nie als Messung eingereicht werden.

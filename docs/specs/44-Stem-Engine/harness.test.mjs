@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
@@ -432,4 +433,124 @@ test('task queue is ordered, points to real files and covers the SC of each gate
     for (const id of coverage[gate]) assert.ok(ids.has(id), `H${gate} / SC-H${id}`);
   }
   assert.equal(index, tasks.length);
+});
+
+// Structural test data only. No recordings or attestations are produced.
+const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function dossier() {
+  const measurement = corpus();
+  measurement.kind = 'measurement';
+  measurement.captureSha256 = fingerprint('test raw');
+  measurement.context = { ...context, runId: 'test-run', corpus: 'test-corpus',
+    backend: 'cpu-test', runtime: 'test-runtime', jobs: 1 };
+  for (const row of Object.values(measurement.series.reference)) row.source = 'reference';
+  const review = key => ({ reviewer: 'test', date: '2026-01-01', scope: 'local-prepare',
+    evidenceSha256: fingerprint(key), allowed: true });
+  const panel = ['p1', 'p2', 'p3'];
+  const map = (keys, fn) => Object.fromEntries(keys.map(k => [k, fn(k)]));
+  const stems = ['vocals', 'drums', 'bass', 'other'];
+  const recordings = map(Object.keys(measurement.tracks), id => ({
+    rights: review(id), genre: measurement.tracks[id], mixSha256: fingerprint(id + 'mix'),
+    references: map(stems, stem => fingerprint(id + stem)),
+    listening: map(panel, p => ({
+      blind: true, randomized: true, unclipped: true, gainOnly: true, notesSha256: fingerprint(id + p),
+      roles: map(stems, () => ({ frame: 0, soloLU: -0.2, mutedLU: 0.2 })),
+      scores: { bleed: 3, transients: 3, bass: 3, groove: 3, vocals: 3, boundaries: 3 },
+      verdict: 'usable', recheckSha256: null,
+    })),
+  }));
+  return { version: 1, measurement, evidence: { measurementSha256: fingerprint(measurement),
+    components: map(['weights', 'runtime', 'decoder', 'application'], review),
+    panel, seedSha256: fingerprint('seed'), keySha256: fingerprint('key'),
+    protocolSha256: fingerprint('protocol'), recordings } };
+}
+
+const checkDossier = data => run(['--prepare-review', '-'], () => JSON.stringify(data));
+
+test('Prepare: only a complete profile-bound index reaches manual review', () => {
+  const data = dossier();
+  const result = checkDossier(data);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.release, false);
+  assert.equal(report.requiresManualReview, true);
+  assert.equal(report.evidenceSha256, fingerprint(data.evidence));
+  assert.equal(report.metrics.drums.n, 12);
+  assert.equal(run(['--prepare-review']).status, 2);
+  assert.equal(checkDossier({ ...data, measurement: corpus() }).status, 2);
+  for (const name of ['profile', 'build', 'model', 'corpus', 'runtime', 'weightsSha256']) {
+    const changed = structuredClone(data);
+    changed.measurement.context[name] = fingerprint('changed');
+    assert.match(checkDossier(changed).stderr, /measurementSha256/);
+  }
+  data.measurement.context.mode = 'on-load';
+  data.evidence.measurementSha256 = fingerprint(data.measurement);
+  assert.equal(checkDossier(data).status, 2);
+});
+
+test('Prepare: reject incomplete evidence, repeated audio and missing or duplicate listeners', () => {
+  for (const mutate of [
+    e => delete e.components.weights,
+    e => { e.components.decoder.scope = 'other'; },
+    e => { e.components.application.date = '2026-02-29'; },
+    e => delete e.recordings.pop1.rights,
+    e => delete e.recordings.rock1.references.other,
+    e => { e.recordings.rock1.mixSha256 = e.recordings.pop1.mixSha256; },
+    e => { e.panel[1] = 'p1'; },
+    e => delete e.recordings.salsa2.listening.p1,
+    e => delete e.recordings.pop1.listening.p1.roles.bass.mutedLU,
+    e => { e.recordings.rock1.listening.p1.scores.bleed = 3.5; },
+    e => { e.seedSha256 = e.keySha256; },
+  ]) {
+    const data = dossier();
+    mutate(data.evidence);
+    const result = checkDossier(data);
+    assert.equal(result.status, 2, String(mutate));
+    assert.equal(result.stdout, undefined);
+  }
+});
+
+test('Prepare: objective, license, loudness, blinding, median and veto failures are cumulative', () => {
+  const data = dossier();
+  for (const r of Object.values(data.measurement.series.reference)) r.vocals.estimateDb = -1;
+  data.evidence.measurementSha256 = fingerprint(data.measurement);
+  data.evidence.components.runtime.allowed = false;
+  data.evidence.recordings.pop1.rights.allowed = false;
+  const { p1, p2, p3 } = data.evidence.recordings.pop1.listening;
+  p1.scores.groove = 1;
+  p2.scores.groove = 2;
+  p2.verdict = 'open';
+  p3.roles.other.soloLU = -0.20001;
+  p3.blind = false;
+  const result = checkDossier(data);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).violations, [
+    'vocals', 'rights/runtime', 'rights/track/pop1', 'listening/pop1/p1/veto',
+    'listening/pop1/p2/veto', 'listening/pop1/p3/blind', 'listening/pop1/p3/other/soloLU',
+    'listening/pop1/groove',
+  ]);
+});
+
+test('Prepare: a single 1 requires a documented countercheck and resolved verdict', () => {
+  const data = dossier();
+  const row = data.evidence.recordings.pop2.listening.p1;
+  row.scores.boundaries = 1;
+  assert.equal(checkDossier(data).status, 1);
+  row.recheckSha256 = fingerprint('countercheck');
+  row.verdict = 'unusable';
+  assert.equal(checkDossier(data).status, 1);
+  row.verdict = 'usable';
+  assert.equal(checkDossier(data).status, 0);
+});
+
+test('Prepare: reject repeated four-track recordings regardless of role order', () => {
+  const data = dossier();
+  const { pop1, pop2 } = data.evidence.recordings;
+  pop2.references.bass = pop1.references.bass;
+  assert.equal(checkDossier(data).status, 0);
+  pop2.references = { ...pop1.references };
+  assert.match(checkDossier(data).stderr, /duplicate reference recording/);
+  pop2.references.drums = pop1.references.other;
+  pop2.references.other = pop1.references.drums;
+  assert.match(checkDossier(data).stderr, /duplicate reference recording/);
 });
