@@ -751,7 +751,7 @@ fn prepared_window_seek_prefetch_keeps_original_until_exact_frame_is_ready() {
         reader.begin(&ctl, (n - 1) as f64, true);
         assert_eq!(reader.blend, 0.);
         assert_eq!(ctl.cue_frame(), [0.; 2]);
-        assert_eq!(reader.outgoing(&ctl, (n - 1) as f64, 0, 0.75), 0.75);
+        assert_eq!(reader.outgoing(&ctl, (n - 1) as f64, 0, 0.75, 0.5), 0.75);
     });
     assert_eq!(allocations, 0);
     let deadline = std::time::Instant::now() + Duration::from_secs(8);

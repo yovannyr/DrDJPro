@@ -1219,7 +1219,8 @@ impl DualDeckEngine {
             ),
             Arc::clone(&self.mix_controls[id.index()]),
         )
-        .with_render(render.clone());
+        .with_render(render.clone())
+        .with_routing(self.output_routing.clone());
         self.deck_inputs[id.index()].replace(Some(DeckOutput {
             source,
             render: Arc::clone(&render),

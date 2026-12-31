@@ -383,12 +383,18 @@ impl AudioController {
             }
             return Ok(());
         }
-        if op == 8 {
+        if matches!(op, 8 | 14..=16) {
+            use crate::stem_control::QuickMix;
             let mut mix = control
                 .as_ref()
                 .ok_or("Load a track on the source deck.")?
                 .mix();
-            mix.enabled = !mix.enabled;
+            match op {
+                14 => mix = mix.quick(QuickMix::Acapella),
+                15 => mix = mix.quick(QuickMix::Instrumental),
+                16 => mix = mix.quick(QuickMix::Original),
+                _ => mix.enabled = !mix.enabled,
+            }
             return e.set_stem_mix(id, mix);
         }
         if s.job.is_some() {

@@ -2,7 +2,7 @@
 use rodio::Source;
 use std::{
     sync::{
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc,
     },
     time::Duration,
@@ -53,6 +53,7 @@ pub struct RoutingControl {
     channels: u16,
     requested: AtomicU32,
     monitor: AtomicU64,
+    stem_frame: AtomicBool,
 }
 /// A standalone stereo route for model-only use; hardware routers use source channels.
 impl Default for RoutingControl {
@@ -61,10 +62,15 @@ impl Default for RoutingControl {
             channels: 2,
             requested: AtomicU32::new(0),
             monitor: AtomicU64::new(MonitorSettings::default().bits()),
+            stem_frame: false.into(),
         }
     }
 }
 impl RoutingControl {
+    /// Called only by the actual deck pull on this output frame.
+    pub(crate) fn mark_stem_monitor(&self) {
+        self.stem_frame.store(true, Ordering::Relaxed);
+    }
     pub fn set_monitor(&self, settings: MonitorSettings) {
         self.monitor.store(settings.bits(), Ordering::Release);
     }
@@ -120,6 +126,13 @@ pub struct PairRouter<S> {
     cue_stereo: [f32; 2],
     cue_prefetched: bool,
 }
+#[cfg(test)]
+impl<S: Source> PairRouter<crate::cue_bus::CueSend<S>> {
+    pub(crate) fn attach_test_stem_route(&mut self) {
+        self.source.bind_routing(self.control.clone());
+    }
+}
+
 impl<S: Source> PairRouter<S> {
     pub fn new(source: S) -> (Self, Arc<RoutingControl>) {
         assert!(source.channels() > 0);
@@ -127,6 +140,7 @@ impl<S: Source> PairRouter<S> {
             channels: source.channels(),
             requested: AtomicU32::new(0),
             monitor: AtomicU64::new(MonitorSettings::default().bits()),
+            stem_frame: false.into(),
         });
         let ramp = source.sample_rate().div_ceil(200).max(1);
         (
@@ -164,6 +178,7 @@ impl<S: Source> Iterator for PairRouter<S> {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
         if self.channel == 0 {
+            self.control.stem_frame.store(false, Ordering::Relaxed);
             self.cue_prefetched = false;
             let was_monitoring = self.cue || self.monitor_tail;
             let state = self.control.requested.load(Ordering::Acquire);
@@ -204,6 +219,12 @@ impl<S: Source> Iterator for PairRouter<S> {
         } else {
             self.source.next()?
         };
+        // The last PFL can be ramping out after its requested reservation
+        // is gone. Honor headphone gain/split for the actual monitor frame,
+        // unless the master was explicitly moved onto the same pair.
+        if self.channel == 0 && self.pair != 1 && self.control.stem_frame.load(Ordering::Relaxed) {
+            self.cue = true;
+        }
         if self.channel == 2 && self.control.channels >= 4 && self.split_blend > 0. {
             self.cue_stereo = [input, self.source.next()?];
             self.cue_prefetched = true;

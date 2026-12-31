@@ -4,7 +4,7 @@ mod window;
 use drdjpro_ui_spike::prepared_stems::{IndexedDeck, PreparedStems, StemMeter, StemSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicU64, AtomicU8, Ordering},
     Arc, OnceLock,
 };
 /// Immutable source revision captured during worker-side deck decoding.
@@ -176,7 +176,52 @@ pub struct Mix {
     pub enabled: bool,
     pub cue: u8,
 }
+/// Temporary solo groups overlay the user's mutes. Original bypass
+/// preserves all strip settings for later use.
+#[derive(Clone, Copy)]
+pub(crate) enum QuickMix {
+    Acapella,
+    Instrumental,
+    Original,
+}
+
 impl Mix {
+    pub(crate) fn quick(mut self, mode: QuickMix) -> Self {
+        let mask = match mode {
+            QuickMix::Acapella => [true, false, false, false],
+            QuickMix::Instrumental => [false, true, true, true],
+            QuickMix::Original => {
+                self.enabled = false;
+                self.cue = 0;
+                return self;
+            }
+        };
+        let restore = self.enabled && self.strips.map(|s| s.solo) == mask;
+        for (strip, select) in self.strips.iter_mut().zip(mask) {
+            strip.solo = select && !restore;
+        }
+        self.enabled = true;
+        self
+    }
+
+    fn gains(self) -> [f32; 4] {
+        let solo = self.strips.iter().any(|s| s.solo);
+        self.strips.map(|s| {
+            let audible = if solo { s.solo } else { !s.mute };
+            if audible {
+                f32::from(s.gain) / 100.
+            } else {
+                0.
+            }
+        })
+    }
+
+    // Monitoring and dry effect settings never replace the program signal.
+    fn edited(self) -> bool {
+        self.enabled
+            && (self.gains() != [1.; 4] || self.strips.iter().any(|s| s.effect != 0 && s.wet != 0))
+    }
+
     pub fn valid(self) -> bool {
         self.cue <= 4
             && self
@@ -217,6 +262,7 @@ pub struct Control {
     pub audio: OnceLock<Arc<Audio>>,
     bits: AtomicU64,
     cue: AtomicU64,
+    cue_lane: AtomicU8,
 }
 impl Default for Control {
     fn default() -> Self {
@@ -224,6 +270,7 @@ impl Default for Control {
             audio: OnceLock::new(),
             bits: Mix::default().packed().into(),
             cue: 0.into(),
+            cue_lane: 0.into(),
         }
     }
 }
@@ -261,6 +308,37 @@ impl Control {
         let v = self.bits.load(Ordering::Acquire);
         v >> 63 != 0 && (v >> 60) & 7 != 0
     }
+    // CueSend consumes the frame the renderer actually produced. A new
+    // request between channels takes effect on the next stereo frame.
+    fn publish_monitor(&self, lane: u8, frame: Option<[f32; 2]>) {
+        let pair = frame.unwrap_or_default();
+        self.cue.store(
+            u64::from(pair[0].to_bits()) | (u64::from(pair[1].to_bits()) << 32),
+            Ordering::Relaxed,
+        );
+        self.cue_lane.store(
+            if lane != 0 && frame.is_none() {
+                u8::MAX
+            } else {
+                lane
+            },
+            Ordering::Release,
+        );
+    }
+
+    /// None releases the send. Lane zero means immediate silence on a
+    /// paused or unavailable source, without replaying a previous frame.
+    pub(crate) fn monitor_frame(&self) -> Option<(u8, [f32; 2])> {
+        let lane = self.cue_lane.load(Ordering::Acquire);
+        if lane == 0 {
+            return None;
+        }
+        if lane == u8::MAX || self.audio.get().is_some_and(|a| a.failed()) {
+            return Some((0, [0.; 2]));
+        }
+        Some((lane, self.cue_frame()))
+    }
+
     pub fn cue_frame(&self) -> [f32; 2] {
         // Preserve the routing reservation until the controller releases it,
         // but never repeat a cached headphone frame on a failed reader.
@@ -411,6 +489,19 @@ impl ReadHeads {
         .with_loop(source_rate, region)
     }
 }
+// A single linked scale preserves stereo balance if correlated lanes or
+// effect sends exceed unity. The normal deck EQ and master limiter follow.
+fn limited(pair: [f32; 2]) -> [f32; 2] {
+    let peak = pair[0].abs().max(pair[1].abs());
+    if peak > 1. {
+        pair.map(|x| x / peak)
+    } else {
+        pair
+    }
+}
+
+type StemFrame = ([f32; 2], Option<[f32; 2]>);
+
 pub struct Reader {
     last: u64,
     mix: Mix,
@@ -419,6 +510,7 @@ pub struct Reader {
     effects: [EffectRamp; 4],
     effect_frames: u32,
     step: f32,
+    edited: bool,
     pub blend: f32,
     pub frame: [f32; 2],
     outgoing_frame: Option<[f32; 2]>,
@@ -434,17 +526,18 @@ impl Reader {
             effects: [EffectRamp::default(); 4],
             effect_frames: ramp_frames.ceil() as u32,
             step: 1. / ramp_frames,
+            edited: false,
             blend: 0.,
             frame: [0.; 2],
             outgoing_frame: None,
         }
     }
-    fn sum(&self, audio: &Audio, heads: ReadHeads) -> Option<([f32; 2], [f32; 2])> {
+    fn sum(&self, audio: &Audio, heads: ReadHeads) -> Option<StemFrame> {
         if heads.taps[0].1 == 1. {
             return self.at(audio, heads.taps[0].0, heads.region);
         }
         let mut frame = [0.; 2];
-        let mut pfl = [0.; 2];
+        let mut pfl = Some([0.; 2]);
         for (p, gain) in heads.taps {
             if gain == 0. {
                 continue;
@@ -452,37 +545,42 @@ impl Reader {
             let (signal, cue) = self.at(audio, p, heads.region)?;
             for ch in 0..2 {
                 frame[ch] += gain * signal[ch];
-                pfl[ch] += gain * cue[ch];
             }
+            pfl = pfl
+                .zip(cue)
+                .map(|(a, b)| std::array::from_fn(|i| a[i] + gain * b[i]));
         }
         Some((frame, pfl))
     }
 
-    fn at(
-        &self,
-        audio: &Audio,
-        p: f64,
-        region: Option<(usize, usize)>,
-    ) -> Option<([f32; 2], [f32; 2])> {
+    fn at(&self, audio: &Audio, p: f64, region: Option<(usize, usize)>) -> Option<StemFrame> {
         if audio.failed() {
             return None;
         }
         let mut out = [0.; 2];
-        let mut pfl = [0.; 2];
+        let mut pfl = Some([0.; 2]);
         for i in 0..4 {
             let cue = self.mix.cue == i as u8 + 1;
-            if self.gain[i] == 0. && !cue {
+            if (self.blend == 0. || self.gain[i] == 0.) && !cue {
                 continue;
             }
-            let stem = self.effects[i].signal(audio, i, p, region)?;
+            let Some(stem) = self.effects[i].signal(audio, i, p, region) else {
+                if cue && (self.blend == 0. || self.gain[i] == 0.) {
+                    // Cue-only history can be cold after a jump. Never unmute
+                    // the original on master for a missing headphone tap.
+                    pfl = None;
+                    continue;
+                }
+                return None;
+            };
             if cue {
-                pfl = stem.map(|x| x.clamp(-1., 1.));
+                pfl = Some(limited(stem));
             }
             for ch in 0..2 {
                 out[ch] += stem[ch] * self.gain[i];
             }
         }
-        Some((out, pfl))
+        Some((limited(out), pfl))
     }
     /// Replacing the renderer on the same recording must not temporarily
     /// reintroduce muted stems during the transport handoff.
@@ -491,14 +589,20 @@ impl Reader {
         let bits = control.bits.load(Ordering::Acquire);
         if bits >> 63 != 0 {
             reader.update(bits);
-            reader.blend = 1.;
-            reader.gain = reader.target;
-            for effect in &mut reader.effects {
+            reader.blend = if reader.edited { 1. } else { 0. };
+            reader.settle();
+        }
+        reader
+    }
+
+    fn settle(&mut self) {
+        self.gain = self.target;
+        for effect in &mut self.effects {
+            if effect.left != 0 {
                 effect.wet = effect.goal;
                 effect.left = 0;
             }
         }
-        reader
     }
 
     fn update(&mut self, bits: u64) {
@@ -508,14 +612,8 @@ impl Reader {
             for (ramp, strip) in self.effects.iter_mut().zip(self.mix.strips) {
                 ramp.set_target(strip, self.effect_frames);
             }
-            let solo = self.mix.strips.iter().any(|s| s.solo);
-            self.target = self.mix.strips.map(|s| {
-                if s.mute || solo && !s.solo {
-                    0.
-                } else {
-                    f32::from(s.gain) / 100.
-                }
-            });
+            self.target = self.mix.gains();
+            self.edited = self.mix.edited();
         }
     }
 
@@ -524,18 +622,17 @@ impl Reader {
         let pos = heads.center;
         let Some(audio) = c.audio.get() else { return };
         let bits = c.bits.load(Ordering::Acquire);
-        if bits >> 63 == 0 && self.blend == 0. {
+        self.update(bits);
+        if !self.edited && self.blend == 0. && (!self.mix.enabled || self.mix.cue == 0) {
             audio.request(pos, heads.region);
+            if c.cue_lane.load(Ordering::Relaxed) != 0 {
+                c.publish_monitor(0, None);
+            }
+            // Prime the next change from a stable neutral state.
+            self.settle();
             return;
         }
-        self.update(bits);
-        self.blend = (self.blend
-            + if self.mix.enabled {
-                self.step
-            } else {
-                -self.step
-            })
-        .clamp(0., 1.);
+        self.blend = (self.blend + if self.edited { self.step } else { -self.step }).clamp(0., 1.);
         for i in 0..4 {
             self.effects[i].advance();
             self.gain[i] += (self.target[i] - self.gain[i]).clamp(-self.step, self.step);
@@ -544,7 +641,7 @@ impl Reader {
         let rendered = if audible {
             self.sum(audio, heads)
         } else {
-            Some(([0.; 2], [0.; 2]))
+            Some(([0.; 2], None))
         };
         audio.request(pos, heads.region);
         let Some((frame, pfl)) = rendered else {
@@ -552,33 +649,423 @@ impl Reader {
             // clear headphone audio and ramp up only at the new position.
             self.blend = 0.;
             self.frame = [0.; 2];
-            c.cue.store(0, Ordering::Relaxed);
+            c.publish_monitor(self.mix.cue, None);
             return;
         };
         self.frame = frame;
-        if self.mix.cue != 0 {
-            c.cue.store(
-                u64::from(pfl[0].to_bits()) | (u64::from(pfl[1].to_bits()) << 32),
-                Ordering::Relaxed,
-            );
+        if self.mix.cue != 0 || c.cue_lane.load(Ordering::Relaxed) != 0 {
+            c.publish_monitor(self.mix.cue, pfl);
         }
     }
-    pub fn outgoing(&mut self, c: &Control, p: impl Into<ReadHeads>, ch: usize, dry: f32) -> f32 {
-        if self.blend == 0. || ch > 1 {
+    pub(crate) fn fading(&self) -> bool {
+        self.blend > 0. || (self.mix.enabled && self.mix.cue != 0)
+    }
+
+    pub fn outgoing(
+        &mut self,
+        c: &Control,
+        p: impl Into<ReadHeads>,
+        ch: usize,
+        dry: f32,
+        incoming: f32,
+    ) -> f32 {
+        if !self.fading() || ch > 1 {
             return dry;
         }
         let Some(audio) = c.audio.get() else {
             return dry;
         };
-        // The worker can replace a page between stereo channel pulls.
-        // Resolve both channels from the same observation.
         if ch == 0 {
-            self.outgoing_frame = self.sum(audio, p.into()).map(|pair| pair.0);
+            let frame = self.sum(audio, p.into());
+            self.outgoing_frame = frame.map(|pair| pair.0);
+            if let Some((lane, new)) = c.monitor_frame().filter(|(lane, _)| *lane != 0) {
+                let mixed = frame.and_then(|pair| pair.1).map(|old| {
+                    std::array::from_fn(|i| old[i] * (1. - incoming) + new[i] * incoming)
+                });
+                c.publish_monitor(lane, mixed);
+            }
+        }
+        if self.blend == 0. {
+            return dry;
         }
         let Some(frame) = self.outgoing_frame else {
             return dry;
         };
         let sample = frame[ch];
         dry + (sample - dry) * self.blend
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        cue_bus::{CueSend, DeckMixControl},
+        deck_render::{DeckRenderer, RenderControl, RenderFormat, SeekFrame},
+        looping::PcmSource,
+    };
+    use drdjpro_ui_spike::prepared_stems::StemProfile;
+    use std::time::Duration;
+
+    fn fixture() -> (tempfile::TempDir, Arc<Audio>) {
+        let dir = tempfile::tempdir().unwrap();
+        let recording = crate::test_support::wav_file(8100, 4800);
+        crate::portable_set::fixture_frames(dir.path(), recording.path(), 4410);
+        let hit = PreparedStems::cached_for(
+            &mut std::fs::File::open(recording.path()).unwrap(),
+            dir.path(),
+            &StemProfile::LOSSLESS,
+            || false,
+        )
+        .unwrap();
+        let mut audio = Audio::load(hit, || false).unwrap();
+        // Stationary, intentionally different from the dry deck. Exact binary
+        // amplitudes expose unintentional summing and discontinuous switches.
+        audio.pcm = Samples::Legacy(vec![
+            [4096, -2048, 8192, -4096, 12288, -6144, 16384, -8192];
+            4410
+        ]);
+        (dir, Arc::new(audio))
+    }
+
+    #[test]
+    fn neutral_and_monitor_only_are_bit_exact_and_cue_stays_off_master() {
+        let (_dir, audio) = fixture();
+        let frames = audio.frames();
+        let dry = [0.3125, -0.625];
+        let ctl = RenderControl::new(
+            RATE,
+            true,
+            None,
+            SeekFrame {
+                time: Duration::ZERO,
+                frame: 0,
+            },
+            RenderFormat {
+                source_rate: RATE,
+                output_rate: RATE,
+                frames,
+            },
+        );
+        assert!(ctl.stems.audio.set(audio).is_ok());
+        let renderer = DeckRenderer::new(
+            PcmSource::new(2, RATE, dry.repeat(frames)),
+            ctl.clone(),
+            4,
+            RATE,
+        );
+        let fader = DeckMixControl::new();
+        let mut send = CueSend::new(renderer, fader.clone()).with_render(ctl.clone());
+        let mut mix = Mix {
+            enabled: true,
+            ..Default::default()
+        };
+        ctl.stems.set(mix);
+        let heap = crate::looping::measured_heap(|| {
+            let mut last = [0f32; 2];
+            for i in 0..1800 {
+                match i {
+                    300 => {
+                        mix.cue = 1;
+                        ctl.stems.set(mix);
+                    }
+                    550 => {
+                        mix.cue = 4;
+                        ctl.stems.set(mix);
+                    }
+                    600 => {
+                        mix.cue = 3;
+                        ctl.stems.set(mix);
+                    }
+                    900 => fader.set_gain(0.),
+                    1200 => {
+                        mix.cue = 0;
+                        ctl.stems.set(mix);
+                    }
+                    _ => {}
+                }
+                let [l, r, cl, cr]: [f32; 4] = std::array::from_fn(|_| send.next().unwrap());
+                if i < 900 {
+                    assert_eq!([l.to_bits(), r.to_bits()], dry.map(f32::to_bits));
+                } else {
+                    assert_eq!([l, r], [0.; 2]);
+                }
+                assert!((cl - last[0]).abs() < 0.005 && (cr - last[1]).abs() < 0.005);
+                if (465..550).contains(&i) {
+                    assert_eq!([cl, cr], [0.125, -0.0625]);
+                }
+                if (800..1200).contains(&i) {
+                    assert_eq!([cl, cr], [0.375, -0.1875]);
+                }
+                if i > 1400 {
+                    assert_eq!([cl, cr], [0.; 2]);
+                }
+                last = [cl, cr];
+            }
+        });
+        assert_eq!(
+            (heap.allocations, heap.reallocations, heap.deallocations),
+            (0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn release_keeps_headphone_gain_for_the_whole_tail_on_each_master_pair() {
+        use crate::output_routing::{MonitorSettings, PairRouter};
+        for pair in [0, 2] {
+            for gain in [0., 0.25] {
+                let (_dir, audio) = fixture();
+                let frames = audio.frames();
+                let ctl = RenderControl::new(
+                    RATE,
+                    true,
+                    None,
+                    SeekFrame {
+                        time: Duration::ZERO,
+                        frame: 0,
+                    },
+                    RenderFormat {
+                        source_rate: RATE,
+                        output_rate: RATE,
+                        frames,
+                    },
+                );
+                assert!(ctl.stems.audio.set(audio).is_ok());
+                let mut mix = Mix {
+                    enabled: true,
+                    cue: 1,
+                    ..Default::default()
+                };
+                ctl.stems.set(mix);
+                let renderer = DeckRenderer::new(
+                    PcmSource::new(2, RATE, [0.25, -0.5].repeat(frames)),
+                    ctl.clone(),
+                    6,
+                    RATE,
+                );
+                let send = CueSend::new(renderer, DeckMixControl::new()).with_render(ctl.clone());
+                let (mut output, route) = PairRouter::new(send);
+                output.attach_test_stem_route();
+                route.set_pair(pair).unwrap();
+                route.set_monitor(MonitorSettings {
+                    gain,
+                    ..Default::default()
+                });
+                route.set_cue_enabled(true).unwrap();
+                for _ in 0..500 * 6 {
+                    output.next().unwrap();
+                }
+                mix.cue = 0;
+                ctl.stems.set(mix);
+                route.set_cue_enabled(false).unwrap();
+                let mut last = 0.125 * gain;
+                for i in 0..160 {
+                    let f: [f32; 6] = std::array::from_fn(|_| output.next().unwrap());
+                    assert!(f[2] <= last && f[2] >= 0.);
+                    if i == 0 && gain > 0. {
+                        assert!(f[2] > 0.03);
+                    }
+                    assert_eq!(f[3], -f[2] * 0.5);
+                    let index = pair as usize * 2;
+                    assert_eq!(f[index..index + 2], [0.25, -0.5]);
+                    last = f[2];
+                }
+                assert_eq!(last, 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_history_for_muted_pfl_cannot_unmute_the_master() {
+        use drdjpro_ui_spike::prepared_stems::PAGE_FRAMES;
+        let (_dir, mut audio) = fixture();
+        let data = Arc::get_mut(&mut audio).unwrap();
+        data.frames = 4 * PAGE_FRAMES;
+        data.pcm = Samples::Window(window::Window::single_resident_page(
+            3,
+            [0.25, 0., 0.125, -0.125, 0., 0., 0., 0.],
+        ));
+        let ctl = Control::default();
+        assert!(ctl.audio.set(audio).is_ok());
+        let mut mix = Mix {
+            enabled: true,
+            cue: 1,
+            ..Default::default()
+        };
+        mix.strips[0].effect = 1;
+        mix.strips[0].wet = 15;
+        mix.strips[0].mute = true;
+        ctl.set(mix);
+        let mut reader = Reader::for_control(RATE, &ctl);
+        reader.begin(&ctl, (3 * PAGE_FRAMES) as f64, true);
+        assert_eq!(reader.blend, 1.);
+        assert_eq!(reader.frame, [0.125, -0.125]);
+        assert_eq!(ctl.monitor_frame(), Some((0, [0.; 2])));
+    }
+
+    #[test]
+    fn bypass_discards_old_delay_before_dry_solo() {
+        let (_dir, mut audio) = fixture();
+        let data = Arc::get_mut(&mut audio).unwrap();
+        data.frames = 10000;
+        let mut pcm = vec![[0; 8]; data.frames];
+        pcm[180][0] = 16384;
+        data.pcm = Samples::Legacy(pcm);
+        let c = Control::default();
+        assert!(c.audio.set(audio).is_ok());
+        let mut mix = Mix {
+            enabled: true,
+            ..Default::default()
+        };
+        mix.strips[0].effect = 1;
+        mix.strips[0].wet = 15;
+        c.set(mix);
+        let mut reader = Reader::for_control(RATE, &c);
+        reader.begin(&c, 9000., true);
+        assert_eq!(reader.frame, [0.25, 0.]);
+        mix = mix.quick(QuickMix::Original);
+        c.set(mix);
+        for _ in 0..300 {
+            reader.begin(&c, 9000., true);
+        }
+        mix.strips[0].effect = 0;
+        c.set(mix);
+        reader.begin(&c, 9000., true);
+        c.set(mix.quick(QuickMix::Acapella));
+        reader.begin(&c, 9000., true);
+        assert_eq!(reader.frame, [0.; 2]);
+    }
+
+    #[test]
+    fn rendered_cue_survives_late_request_and_has_real_delay_history() {
+        let (_dir, mut audio) = fixture();
+        let data = Arc::get_mut(&mut audio).unwrap();
+        data.frames = 20000;
+        data.pcm = Samples::Legacy(vec![[4096, 0, 8192, 0, 0, 0, 0, 0]; data.frames]);
+        let control = Control::default();
+        assert!(control.audio.set(audio).is_ok());
+        let mut mix = Mix {
+            enabled: true,
+            cue: 1,
+            ..Default::default()
+        };
+        mix.strips[0].effect = 1;
+        mix.strips[0].wet = 15;
+        mix.strips[0].gain = 50;
+        mix.strips[0].solo = true;
+        control.set(mix);
+        let mut reader = Reader::for_control(RATE, &control);
+        reader.begin(&control, 9000., true);
+        assert_eq!(reader.frame, [0.09375, 0.]);
+        mix.cue = 2;
+        control.set(mix);
+        assert_eq!(control.monitor_frame(), Some((1, [0.1875, 0.])));
+        reader.begin(&control, 9000., true);
+        assert_eq!(control.monitor_frame(), Some((2, [0.25, 0.])));
+        mix.cue = 0;
+        control.set(mix);
+        reader.begin(&control, 9000., true);
+        assert_eq!(control.monitor_frame(), None);
+    }
+
+    #[test]
+    fn held_cue_follows_both_heads_of_a_scheduled_section_jump() {
+        let (_dir, mut audio) = fixture();
+        let data = Arc::get_mut(&mut audio).unwrap();
+        if let Samples::Legacy(pcm) = &mut data.pcm {
+            for frame in &mut pcm[2000..] {
+                frame[0] = -4096;
+            }
+        }
+        let frames = audio.frames();
+        let ctl = RenderControl::new(
+            RATE,
+            true,
+            None,
+            SeekFrame {
+                time: Duration::ZERO,
+                frame: 0,
+            },
+            RenderFormat {
+                source_rate: RATE,
+                output_rate: RATE,
+                frames,
+            },
+        );
+        assert!(ctl.stems.audio.set(audio).is_ok());
+        ctl.stems.set(Mix {
+            enabled: true,
+            cue: 1,
+            ..Default::default()
+        });
+        let mut render = DeckRenderer::new(
+            PcmSource::new(2, RATE, vec![0.; 2 * frames]),
+            ctl.clone(),
+            2,
+            RATE,
+        );
+        let ticket = ctl.schedule_section_jump(600, 2500);
+        let fade = crate::deck_render::section_jump_fade_frames(RATE) as usize;
+        for i in 0..600 + fade {
+            assert_eq!(render.next(), Some(0.));
+            assert_eq!(render.next(), Some(0.));
+            let expected = 0.125 - 0.25 * i.saturating_sub(600) as f32 / (fade - 1) as f32;
+            assert!((ctl.stems.cue_frame()[0] - expected).abs() < 1e-6);
+        }
+        assert_eq!(
+            ctl.section_jump_status(ticket),
+            crate::playback::SectionJumpStatus::Executed
+        );
+    }
+
+    #[test]
+    fn solo_groups_restore_mutes_and_section_changes_ramp_to_original() {
+        let (_dir, audio) = fixture();
+        let c = Control::default();
+        assert!(c.audio.set(audio).is_ok());
+        let mut reader = Reader::new(RATE);
+        let mut mix = Mix {
+            enabled: true,
+            ..Default::default()
+        };
+        mix.strips[0].mute = true;
+        mix.strips[3].mute = true;
+        let mut previous = 0.25f32;
+        let count = crate::looping::counted_allocations(|| {
+            let mut settle = |expected: f32| {
+                for _ in 0..250 {
+                    reader.begin(&c, 100., true);
+                    let value = 0.25 + reader.blend * (reader.frame[0] - 0.25);
+                    assert!((value - previous).abs() < 0.02);
+                    previous = value;
+                }
+                assert!(
+                    (previous - expected).abs() < 1e-6,
+                    "{previous} vs {expected}"
+                );
+            };
+            c.set(mix);
+            settle(0.625);
+            c.set(c.mix().quick(QuickMix::Acapella));
+            settle(0.125);
+            c.set(c.mix().quick(QuickMix::Instrumental));
+            settle(1.);
+            c.set(c.mix().quick(QuickMix::Instrumental));
+            settle(0.625);
+            assert!(c.mix().strips[0].mute && c.mix().strips[3].mute);
+            assert!(c.apply_section_mutes(1 | (1 << 12)));
+            settle(0.25);
+            let mut fx = c.mix();
+            fx.strips[0].gain = 50;
+            fx.strips[1].effect = 1;
+            c.set(fx);
+            settle(1.);
+            c.set(c.mix().quick(QuickMix::Original));
+            settle(0.25);
+        });
+        assert_eq!(count, 0);
+        assert_eq!(reader.blend, 0.);
+        assert_eq!(limited([1.5, -0.75]), [1., -0.5]);
+        assert!(!c.active() && !c.cued());
     }
 }

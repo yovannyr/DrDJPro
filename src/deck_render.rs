@@ -1383,7 +1383,7 @@ impl Iterator for DeckRenderer {
                         .sample_at((i + 1).min(self.control.format.frames - 1), channel);
                     a + (b - a) * (pos - i as f64) as f32
                 };
-                let old = if self.stem_reader.blend > 0. {
+                let old = if self.stem_reader.fading() {
                     let center = pos * f64::from(crate::stem_control::RATE)
                         / f64::from(self.samples.sample_rate());
                     let heads = match &self.keylock {
@@ -1401,6 +1401,7 @@ impl Iterator for DeckRenderer {
                         heads,
                         usize::from(self.channel),
                         old,
+                        fade.blend(0., 1.),
                     )
                 } else {
                     old

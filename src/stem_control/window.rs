@@ -197,6 +197,16 @@ impl Buffer {
 pub(super) struct Window(Arc<Buffer>);
 
 impl Window {
+    #[cfg(test)]
+    pub(super) fn single_resident_page(page: usize, frame: [f32; 8]) -> Self {
+        let buffer = Arc::new(Buffer::new(page + 1).unwrap());
+        buffer
+            .slot(page)
+            .store(page, &vec![frame; PAGE_FRAMES])
+            .unwrap();
+        Self(buffer)
+    }
+
     pub(super) fn start(mut pages: DeckPages, cancel: &dyn Fn() -> bool) -> Result<Self, String> {
         let count = pages.count();
         let buffer = Arc::new(Buffer::new(count)?);
