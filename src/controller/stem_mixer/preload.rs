@@ -214,7 +214,7 @@ impl Preload {
                 picker: None,
             };
             let transport = control.generation();
-            match Job::spawn(work, generation, owner, None) {
+            match Job::spawn(work, generation, owner, None, None) {
                 Ok(job) => {
                     if eligible && engine.stem_channels_supported(id) && loaded.is_none() {
                         self.seen[index].transport = Some(transport);

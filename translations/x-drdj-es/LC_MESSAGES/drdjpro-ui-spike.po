@@ -7322,3 +7322,9 @@ msgstr "Configuración de audio cambiada · Repetir prueba"
 
 msgid "On load verified · Live locked"
 msgstr "Al cargar verificado · En vivo bloqueado"
+
+msgid "Cold start"
+msgstr "Inicio en frío"
+
+msgid "Warm start"
+msgstr "Inicio en caliente"

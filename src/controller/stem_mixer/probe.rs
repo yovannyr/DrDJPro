@@ -98,6 +98,7 @@ impl AudioController {
             if !s.policy.mode.permits_prepare() || s.job.is_some() || s.on_load.busy() {
                 return;
             }
+            s.on_load.worker.clear();
             let engine = c.engine.borrow();
             s.probe.reset();
             if engine.output_failed() {

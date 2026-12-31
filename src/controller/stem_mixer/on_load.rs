@@ -3,6 +3,7 @@
 use super::*;
 
 struct Request {
+    start: Arc<AtomicU8>,
     owner: Weak<Control>,
     library: u64,
     transport: u64,
@@ -48,6 +49,7 @@ struct Published {
 
 #[derive(Default)]
 pub(super) struct Scheduler {
+    pub(super) worker: model_worker::ModelWorker,
     running: Option<Task>,
     // A verified, pinned result can keep feeding an active preview. Never
     // replace its playing window by a cold cache reader at the file start.
@@ -87,7 +89,14 @@ impl Scheduler {
         self.invalidate();
     }
 
+    pub(super) fn start_state(&self, index: usize, ctl: &Control) -> i32 {
+        self.request(index, ctl).map_or(0, |request| {
+            i32::from(request.start.load(Ordering::Acquire))
+        })
+    }
+
     pub(super) fn invalidate(&mut self) {
+        self.worker.clear();
         if let Some(task) = &mut self.running {
             task.request.cancel.store(true, Ordering::Release);
             // Keep the worker slot until exit, but never let an obsolete
@@ -166,15 +175,20 @@ impl Scheduler {
         let Some(Task { request, .. }) = self.running.take() else {
             return;
         };
-        let Some(ctl) = current else { return };
+        let Some(ctl) = current else {
+            self.worker.clear();
+            return;
+        };
         let i = request.index;
         if request.stale(&ctl) || !eligible {
+            self.worker.clear();
             if eligible && ctl.audio.get().is_none() {
                 preload.failure(i, "Cancelled");
             }
             return;
         }
         if result.is_err() || ctl.failed() {
+            self.worker.clear();
             ctl.stop_preview_for_audio();
         }
         if ctl.failed() {
@@ -209,6 +223,9 @@ impl Scheduler {
         eligible: bool,
         dispatch: bool,
     ) -> bool {
+        if !eligible {
+            self.worker.clear();
+        }
         let was_running = self.busy();
         self.receive(c, preload, eligible);
         let mut changed = was_running != self.busy();
@@ -241,7 +258,7 @@ impl Scheduler {
                 let _ = preload.candidate(i, &ctl, generation);
             } else if dispatch && self.running.is_none() {
                 if let Some(transport) = preload.candidate(i, &ctl, generation) {
-                    match Task::start(c, &engine, i, ctl.clone(), transport) {
+                    match Task::start(c, &engine, i, ctl.clone(), transport, &mut self.worker) {
                         Ok(task) => self.running = Some(task),
                         Err(reason) => preload.failure(i, &reason),
                     }
@@ -267,6 +284,7 @@ impl Task {
         index: usize,
         ctl: Arc<Control>,
         transport: u64,
+        worker: &mut model_worker::ModelWorker,
     ) -> Result<Self, String> {
         guard::check_memory()?;
         let id = deck(index as i32);
@@ -280,6 +298,7 @@ impl Task {
         );
         let frames = (source.seconds * f64::from(RATE)).round() as usize;
         let request = Request {
+            start: Arc::default(),
             owner: Arc::downgrade(&ctl),
             library: c.library_generation.get(),
             transport,
@@ -290,14 +309,21 @@ impl Task {
         let (tx, rx) = mpsc::channel();
         let stop = request.cancel.clone();
         let owner = request.owner.clone();
-        std::thread::Builder::new()
-            .name("stem-on-load".into())
-            .spawn(move || {
-                let result =
-                    run(source, stamp, owner, transport, frames, stop).map_err(|e| e.to_string());
-                let _ = tx.send(result);
-            })
-            .map_err(|e| e.to_string())?;
+        let start = request.start.clone();
+        worker.submit(move |session| {
+            let result = run(
+                source,
+                stamp,
+                owner,
+                transport,
+                frames,
+                stop.clone(),
+                (session, &start),
+            )
+            .map_err(|e| e.to_string());
+            let keep = result.is_ok() && !stop.load(Ordering::Acquire);
+            tx.send(result).is_ok() && keep
+        })?;
         Ok(Self { request, rx })
     }
 }
@@ -310,6 +336,7 @@ fn run(
     _: u64,
     _: usize,
     _: Arc<AtomicBool>,
+    _: (&mut model_worker::Session, &AtomicU8),
 ) -> Result<Reply, String> {
     Err("Extraction unavailable".into())
 }
@@ -322,6 +349,7 @@ fn run(
     transport: u64,
     frames: usize,
     stop: Arc<AtomicBool>,
+    (session, start): (&mut model_worker::Session, &AtomicU8),
 ) -> Result<Reply, Box<dyn std::error::Error>> {
     use drdjpro_ui_spike::prepared_stems::CacheStatus;
     let cancelled = || {
@@ -349,11 +377,12 @@ fn run(
     // replace anything. Distinguish invalid, partial and stale here.
     let file = match PreparedStems::inspect_path(path, previous, &cancelled)? {
         CacheStatus::Ready => PreparedStems::cached_path(path, cancelled)?,
-        CacheStatus::Missing => PreparedStems::prepare_with_preview(
+        CacheStatus::Missing => session.prepare(
             path,
             stamp.media_sha256,
             frames as u64,
             cancelled,
+            |warm| start.store(if warm { 2 } else { 1 }, Ordering::Release),
             |pages| {
                 owner.upgrade().ok_or("Cancelled")?.attach_preview(
                     transport,
@@ -418,6 +447,7 @@ pub(super) fn exercise() {
     {
         let ctl = engine.stem_control(DeckId::A).unwrap();
         let request = Request {
+            start: Arc::default(),
             owner: Arc::downgrade(&ctl),
             library: c.library_generation.get(),
             transport: ctl.generation(),
@@ -494,6 +524,7 @@ pub(super) fn exercise() {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let request = Request {
+            start: Arc::default(),
             owner: Arc::downgrade(&ctl),
             library: c.library_generation.get(),
             transport: ctl.generation(),
@@ -503,6 +534,21 @@ pub(super) fn exercise() {
         };
         c.stems.borrow_mut().on_load.running = Some(Task { request, rx });
         let visible = crate::stem_control::attach_test_prefix(&ctl, 4410, cancel.clone());
+        let start = c
+            .stems
+            .borrow()
+            .on_load
+            .running
+            .as_ref()
+            .unwrap()
+            .request
+            .start
+            .clone();
+        for phase in [0, 1, 2] {
+            start.store(phase, Ordering::Release);
+            poll();
+            assert_eq!(d.get_left_stems().model_start, i32::from(phase));
+        }
         poll();
         let bar = d.get_left_stems();
         assert!(bar.on_load && bar.phase == StemPhase::Preparing);
@@ -664,6 +710,7 @@ pub(super) fn exercise() {
                 ctl.generation(),
                 4410,
                 Arc::new(AtomicBool::new(false)),
+                (&mut model_worker::Session::default(), &AtomicU8::default()),
             )
         };
         assert!(attempt().unwrap().audio.is_some());

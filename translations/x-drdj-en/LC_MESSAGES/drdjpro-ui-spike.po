@@ -7322,3 +7322,9 @@ msgstr "Audio setup changed · Retest"
 
 msgid "On load verified · Live locked"
 msgstr "On load verified · Live locked"
+
+msgid "Cold start"
+msgstr "Cold start"
+
+msgid "Warm start"
+msgstr "Warm start"

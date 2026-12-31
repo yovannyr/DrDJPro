@@ -55,6 +55,7 @@ impl State {
             }
         } else if let Some((progress, ready)) = position {
             view.on_load = true;
+            view.model_start = self.on_load.start_state(index, control);
             view.progress = progress;
             view.phase = if ready {
                 StemPhase::Ready

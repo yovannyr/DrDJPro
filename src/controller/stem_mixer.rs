@@ -10,6 +10,7 @@ mod files;
 mod guard;
 mod mode;
 use crate::audio_devices::StemMode;
+mod model_worker;
 mod on_load;
 mod preload;
 mod probe;
@@ -70,6 +71,7 @@ impl Job {
         generation: u64,
         owner: Weak<Control>,
         estimate: Option<f64>,
+        model: Option<&mut model_worker::ModelWorker>,
     ) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -87,16 +89,27 @@ impl Job {
             started: std::time::Instant::now(),
             estimate,
         };
-        std::thread::Builder::new()
-            .name("stem-control-files".into())
-            .spawn(move || {
-                let result = work.run(&cancel, &percent, batch.as_deref());
-                if let Some(q) = batch {
-                    q.stop();
-                }
-                let _ = tx.send(result);
-            })
-            .map_err(|e| e.to_string())?;
+        let execute = move || {
+            let result = work.run(&cancel, &percent, batch.as_deref());
+            if let Some(q) = batch {
+                q.stop();
+            }
+            let _ = tx.send(result);
+        };
+        if let Some(worker) = model {
+            // Explicit processing shares the inference slot. Release any
+            // automatic session on that thread before starting a new model.
+            worker.submit(move |session| {
+                *session = Default::default();
+                execute();
+                false
+            })?;
+        } else {
+            std::thread::Builder::new()
+                .name("stem-control-files".into())
+                .spawn(execute)
+                .map_err(|e| e.to_string())?;
+        }
         Ok(job)
     }
 
@@ -589,6 +602,7 @@ impl AudioController {
                 generation,
                 owner,
                 estimate,
+                matches!(op, 0 | 1).then_some(&mut state.on_load.worker),
             )?,
         };
         if matches!(op, 0 | 3) {
@@ -2043,6 +2057,7 @@ mod tests {
             },
             0,
             Weak::new(),
+            None,
             None,
         )
         .unwrap();

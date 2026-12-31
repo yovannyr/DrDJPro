@@ -395,11 +395,24 @@ fn progressive_rejects_modified_lane_and_retains_offline_cache_priority() -> Res
     assert!(reader.available().is_err());
     let ready = publish(cache, &[[0.25; 8]; 8])?;
     let mut never = |_| -> Result<()> { panic!("cache or invalid input cannot start preview") };
-    let hit = PreparedStems::preview_in(&source, cache, media, 8, &|| false, &mut never)?;
-    assert_eq!(hit.snapshot(), ready.snapshot());
-    assert!(PreparedStems::preview_in(&source, cache, media, 9, &|| false, &mut never).is_err());
-    assert!(PreparedStems::preview_in(&source, cache, [0; 32], 8, &|| false, &mut never).is_err());
-    assert!(PreparedStems::preview_in(&source, cache, media, 8, &|| true, &mut never).is_err());
+    let mut session = crate::prepared_stems::PreviewSession::default();
+    let mut attempt = |digest, frames, cancelled| {
+        PreparedStems::preview_in(
+            &source,
+            cache,
+            digest,
+            frames,
+            &|| cancelled,
+            &mut never,
+            (&mut session, &mut |_| {
+                panic!("cache hit or invalid input must not start a model")
+            }),
+        )
+    };
+    assert_eq!(attempt(media, 8, false)?.snapshot(), ready.snapshot());
+    assert!(attempt(media, 9, false).is_err());
+    assert!(attempt([0; 32], 8, false).is_err());
+    assert!(attempt(media, 8, true).is_err());
     Ok(())
 }
 

@@ -7,7 +7,7 @@ export struct StemQueueRow { index:int, title:string, status:int, priority:bool 
 export enum StemPhase { empty, disabled, unavailable, checking, preparing, cancelled, error, ready }
 export enum StemLane { off, on, muted, solo }
 export struct StemDeckState {
-    phase: StemPhase, on-load: bool, progress: int, reason: string, edited: bool, can-open: bool,
+    phase: StemPhase, on-load: bool, model-start: int, progress: int, reason: string, edited: bool, can-open: bool,
     vocals: StemLane, drums: StemLane, bass: StemLane, other: StemLane,
 }
 export global StemDialog {
@@ -79,7 +79,7 @@ export component StemDeckBar inherits Rectangle {
         DjButton {
             horizontal-stretch: 1; preferred-width: 100px; flat: true;
             enabled: root.state.can-open;
-            text: root.deck-name + " · " + root.status + " · " + (root.state.on-load ? @tr("On load") : root.state.edited ? @tr("Prepared stems") : @tr("Original")) + (root.state.reason == "" ? "" : " · " +
+            text: root.deck-name + " · " + root.status + " · " + (root.state.on-load ? (root.state.model-start == 1 ? @tr("Cold start") : root.state.model-start == 2 ? @tr("Warm start") : @tr("On load")) : root.state.edited ? @tr("Prepared stems") : @tr("Original")) + (root.state.reason == "" ? "" : " · " +
                     MessageText.display(root.state.reason.starts-with("Prepared stems unavailable (") ? "Extraction unavailable" : root.state.reason));
             accessible-description: MessageText.display(root.state.reason);
             clicked => { StemDialog.deck-action(root.side, 5); }
@@ -262,7 +262,7 @@ export component StemPanel inherits Rectangle {
         }
         Text{
             text:StemDialog.selected-stems.on-load && StemDialog.selected-stems.progress < 100
-                ? @tr("On load") + " · " + @tr("Partial") + " " + StemDialog.selected-stems.progress + "%"
+                ? @tr("On load") + (StemDialog.selected-stems.model-start == 1 ? " · " + @tr("Cold start") : StemDialog.selected-stems.model-start == 2 ? " · " + @tr("Warm start") : "") + " · " + @tr("Partial") + " " + StemDialog.selected-stems.progress + "%"
                 : StemDialog.busy && (StemDialog.operation==0 || StemDialog.operation==1)
                 ? (StemDialog.operation==1 ? @tr("Prepare queue") : @tr("Prepare stems")) + " · " + StemDialog.progress + "%"
                     + (StemDialog.remaining>=0 ? " · " + @tr("Estimated time remaining") + " ≈ " + StemDialog.remaining + " s" : "")

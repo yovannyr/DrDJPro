@@ -900,33 +900,66 @@ fn installation() -> Result<(std::path::PathBuf, std::path::PathBuf)> {
     Ok((setting("DRDJ_STEM_MODELS")?, setting("DRDJ_ORT_LIBRARY")?))
 }
 
+/// Retain only the fixed, verified local separator on a dedicated worker.
+/// Decoder state and samples never cross job boundaries. Drop on invalidation.
+#[cfg(feature = "ml-import")]
+#[derive(Default)]
+pub struct PreviewSession {
+    separator: Option<Separator>,
+}
+
 #[cfg(feature = "ml-import")]
 struct PreviewRequest<'a> {
     input: File,
     frames: u64,
     connect: &'a mut dyn FnMut(ProgressivePages) -> Result<()>,
+    session: &'a mut PreviewSession,
+    starting: &'a mut dyn FnMut(bool),
+}
+
+#[cfg(feature = "ml-import")]
+impl PreviewSession {
+    /// A valid cache hit invokes neither callback. On an actual miss, report
+    /// whether the verified model was already loaded before opening the feed.
+    /// The caller checks the selected mode and device grant before scheduling.
+    pub fn prepare(
+        &mut self,
+        source: &Path,
+        media: [u8; 32],
+        frames: u64,
+        cancel: impl Fn() -> bool,
+        mut starting: impl FnMut(bool),
+        mut connect: impl FnMut(ProgressivePages) -> Result<()>,
+    ) -> Result<PreparedStems> {
+        let result = cache_directory().and_then(|cache| {
+            PreparedStems::preview_in(
+                source,
+                &cache,
+                media,
+                frames,
+                &cancel,
+                &mut connect,
+                (self, &mut starting),
+            )
+        });
+        if result.is_err() {
+            self.separator = None;
+        }
+        result
+    }
 }
 
 #[cfg(feature = "ml-import")]
 impl PreparedStems {
-    /// Explicit local Prepare with a worker-only, revocable read-ahead feed.
-    /// The caller checks the selected mode and device grant before scheduling.
-    /// A valid cache hit returns immediately and never invokes the callback.
+    /// One-shot preparation without retaining a model between jobs.
     pub fn prepare_with_preview(
         source: &Path,
         media: [u8; 32],
         frames: u64,
         cancel: impl Fn() -> bool,
-        mut connect: impl FnMut(ProgressivePages) -> Result<()>,
+        connect: impl FnMut(ProgressivePages) -> Result<()>,
     ) -> Result<Self> {
-        Self::preview_in(
-            source,
-            &cache_directory()?,
-            media,
-            frames,
-            &cancel,
-            &mut connect,
-        )
+        PreviewSession::default().prepare(source, media, frames, cancel, |_| {}, connect)
     }
 
     fn preview_hit(self, frames: u64) -> Result<Self> {
@@ -943,6 +976,7 @@ impl PreparedStems {
         frames: u64,
         cancel: &dyn Fn() -> bool,
         connect: &mut dyn FnMut(ProgressivePages) -> Result<()>,
+        (session, starting): (&mut PreviewSession, &mut dyn FnMut(bool)),
     ) -> Result<Self> {
         if cancel() || !cache.is_absolute() || !(1..=MAX_FRAMES).contains(&frames) {
             return Err("Invalid or cancelled stem preview".into());
@@ -972,6 +1006,8 @@ impl PreparedStems {
             input,
             frames,
             connect,
+            session,
+            starting,
         };
         StemCache::prepare_cache_miss(
             source,
@@ -1065,7 +1101,7 @@ impl StemCache {
         (models, runtime): (&Path, &Path),
         cancel: &dyn Fn() -> bool,
         progress: &mut dyn FnMut(u64),
-        preview: Option<PreviewRequest<'_>>,
+        mut preview: Option<PreviewRequest<'_>>,
     ) -> Result<PreparedStems> {
         std::fs::create_dir_all(cache)?;
         let original = source.canonicalize()?;
@@ -1089,19 +1125,32 @@ impl StemCache {
         let verified = Separator::probe(models, runtime, cancel)?;
         let budget = catalog::budget()?;
         let mut writer = bundle::Writer::new(cache, budget)?;
-        let mut separator = Separator::from_verified(verified, cancel)?;
+        // The probe above checks all four pinned graphs, rights, and the
+        // loaded runtime identity even on warm runs. Never cache the grant.
+        let warm = preview.as_mut().and_then(|request| {
+            let model = request.session.separator.take();
+            (request.starting)(model.is_some());
+            model
+        });
+        let mut separator = match warm {
+            Some(model) => {
+                drop(verified);
+                model
+            }
+            None => Separator::from_verified(verified, cancel)?,
+        };
         if cancel() {
             return Err("cancelled".into());
         }
-        let pinned = if let Some(request) = preview {
+        let (pinned, session) = if let Some(request) = preview {
             let pages = writer.preview(request.frames)?;
             (request.connect)(pages)?;
             if cancel() {
                 return Err("cancelled".into());
             }
-            Some(request.input)
+            (Some(request.input), Some(request.session))
         } else {
-            None
+            (None, None)
         };
         let mut child = decoder(source, pinned)?;
         let mut frames = 0u64;
@@ -1122,7 +1171,11 @@ impl StemCache {
         if !status.success() || frames == 0 {
             return Err("incomplete stem decode".into());
         }
-        writer.publish(source, hashes.media, cancel)
+        let package = writer.publish(source, hashes.media, cancel)?;
+        if let Some(session) = session {
+            session.separator = Some(separator);
+        }
+        Ok(package)
     }
 
     #[cfg(test)]
