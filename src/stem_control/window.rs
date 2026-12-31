@@ -8,6 +8,10 @@ use std::sync::{
 };
 
 const SLOTS: usize = 48; // 6 MiB of sample data at most per deck
+                         // On tracks larger than the window, reserve eight pages at each
+                         // loop edge. Six preceding pages also cover the longest effect tap.
+const EDGE: usize = 8;
+const MOVING: usize = SLOTS - 2 * EDGE;
 const HISTORY: usize = 12; // > 1 s, including the longest delay tap (400 ms)
 const EMPTY: usize = usize::MAX;
 // A one-hour track at 44.1 kHz has 38,760 pages. The low 16 bits
@@ -82,6 +86,8 @@ impl Slot {
 struct Buffer {
     slots: Vec<Slot>,
     wanted: AtomicUsize,
+    moving: usize,
+    edges: AtomicU64,
     stop: AtomicBool,
     failed: AtomicBool,
 }
@@ -97,17 +103,22 @@ impl Buffer {
         Ok(Self {
             slots,
             wanted: 0.into(),
+            moving: if count > SLOTS { MOVING } else { count },
+            edges: 0.into(),
             stop: false.into(),
             failed: false.into(),
         })
     }
 
     fn slot(&self, page: usize) -> &Slot {
-        &self.slots[page % self.slots.len()]
+        &self.slots[page % self.moving]
     }
 
     fn fill(&self, pages: &mut DeckPages, page: usize) -> Result<(), String> {
-        let slot = self.slot(page);
+        Self::place(self.slot(page), pages, page)
+    }
+
+    fn place(slot: &Slot, pages: &mut DeckPages, page: usize) -> Result<(), String> {
         if slot.tag.load(Ordering::Relaxed) & PAGE_MASK != page as u64 + 1 {
             let samples = pages.load(page).map_err(|e| e.to_string())?;
             slot.store(page, samples)?;
@@ -118,34 +129,66 @@ impl Buffer {
     fn run(&self, mut pages: DeckPages) {
         use std::{thread, time::Duration};
         let mut last = EMPTY;
+        let mut pinned = 0;
+
         while !self.stop.load(Ordering::Acquire) {
             let current = self.wanted.load(Ordering::Acquire).min(pages.count() - 1);
-            if current == last {
+            let edges = self.edges.load(Ordering::Acquire);
+            if current == last && edges == pinned {
                 thread::sleep(Duration::from_millis(4));
                 continue;
             }
             last = current;
             let start = current
                 .saturating_sub(HISTORY)
-                .min(pages.count() - self.slots.len());
-            let end = start + self.slots.len();
+                .min(pages.count() - self.moving);
+            let end = start + self.moving;
             // The adjacent pair is needed for interpolation. Give FX history
             // priority over the rest of the forward read-ahead after a jump.
             let next = (current + 2).min(end);
-            for page in (current..next)
-                .chain((start..current).rev())
-                .chain(next..end)
-            {
-                if self.stop.load(Ordering::Acquire)
-                    || self.wanted.load(Ordering::Acquire) != current
-                {
-                    last = EMPTY;
-                    break;
+            let mut fill = || -> Result<(), String> {
+                for page in current..next {
+                    self.fill(&mut pages, page)?;
                 }
-                if self.fill(&mut pages, page).is_err() {
-                    self.failed.store(true, Ordering::Release);
-                    return;
+                if edges != pinned {
+                    // A partial replacement already invalidates the old pair.
+                    // An A -> B -> A edit must refill any displaced A pages.
+                    pinned = 0;
+                    if edges != 0 {
+                        for i in 0..2 {
+                            let edge = (((edges >> (32 * i)) & 0xffff_ffff) as usize - 1)
+                                .min(pages.count() - 1);
+                            let first = edge.saturating_sub(6).min(pages.count() - EDGE);
+                            for page in (edge..first + EDGE).chain((first..edge).rev()) {
+                                if self.stop.load(Ordering::Acquire)
+                                    || self.edges.load(Ordering::Acquire) != edges
+                                    || self.wanted.load(Ordering::Acquire) != current
+                                {
+                                    last = EMPTY;
+                                    return Ok(());
+                                }
+                                let slot = &self.slots[MOVING + i * EDGE + page % EDGE];
+                                Self::place(slot, &mut pages, page)?;
+                            }
+                        }
+                    }
+                    pinned = edges;
                 }
+                for page in (start..current).rev().chain(next..end) {
+                    if self.stop.load(Ordering::Acquire)
+                        || self.wanted.load(Ordering::Acquire) != current
+                        || self.edges.load(Ordering::Acquire) != edges
+                    {
+                        last = EMPTY;
+                        break;
+                    }
+                    self.fill(&mut pages, page)?;
+                }
+                Ok(())
+            };
+            if fill().is_err() {
+                self.failed.store(true, Ordering::Release);
+                return;
             }
         }
     }
@@ -173,7 +216,16 @@ impl Window {
         Ok(Self(buffer))
     }
 
-    pub(super) fn request(&self, frame: usize) {
+    pub(super) fn request(&self, frame: usize, region: Option<(usize, usize)>) {
+        if self.0.moving < self.0.slots.len() {
+            let edges = region.map_or(0, |(a, b)| {
+                ((a / PAGE_FRAMES + 1) as u64)
+                    | (((b.saturating_sub(1) / PAGE_FRAMES + 1) as u64) << 32)
+            });
+            if self.0.edges.load(Ordering::Relaxed) != edges {
+                self.0.edges.store(edges, Ordering::Release);
+            }
+        }
         let page = frame / PAGE_FRAMES;
         if page != self.0.wanted.load(Ordering::Relaxed) {
             self.0.wanted.store(page, Ordering::Release);
@@ -186,7 +238,15 @@ impl Window {
 
     pub(super) fn read(&self, frame: usize, lane: usize) -> Option<[f32; 2]> {
         let page = frame / PAGE_FRAMES;
-        self.0.slot(page).read(page, frame % PAGE_FRAMES, lane)
+        let offset = frame % PAGE_FRAMES;
+        let primary = self.0.slot(page).read(page, offset, lane);
+        if primary.is_some() || self.0.edges.load(Ordering::Relaxed) == 0 {
+            return primary;
+        }
+        let index = MOVING + page % EDGE;
+        self.0.slots[index]
+            .read(page, offset, lane)
+            .or_else(|| self.0.slots[index + EDGE].read(page, offset, lane))
     }
 }
 
@@ -209,10 +269,10 @@ mod tests {
             .store(p, &[[0.125, -0.5, 0., 0., 0., 0., 0., 0.]])
             .unwrap();
         assert_eq!(b.slot(p).read(p, 0, 0), Some([0.125, -0.5]));
-        assert_eq!(b.slot(p - SLOTS).read(p - SLOTS, 0, 0), None);
-        b.slot(p - SLOTS).store(p - SLOTS, &[[0.75; 8]]).unwrap();
+        assert_eq!(b.slot(p - MOVING).read(p - MOVING, 0, 0), None);
+        b.slot(p - MOVING).store(p - MOVING, &[[0.75; 8]]).unwrap();
         assert_eq!(b.slot(p).read(p, 0, 0), None);
-        assert_eq!(b.slot(p - SLOTS).read(p - SLOTS, 0, 3), Some([0.75; 2]));
+        assert_eq!(b.slot(p - MOVING).read(p - MOVING, 0, 3), Some([0.75; 2]));
     }
 
     #[test]

@@ -121,13 +121,13 @@ impl Audio {
         matches!(&self.pcm,Samples::Window(window) if window.failed())
     }
 
-    fn request(&self, pos: f64) {
+    fn request(&self, pos: f64, region: Option<(usize, usize)>) {
         if let Samples::Window(window) = &self.pcm {
-            window.request((pos as usize).min(self.frames - 1));
+            window.request((pos as usize).min(self.frames - 1), region);
         }
     }
 
-    fn sample(&self, pos: f64, stem: usize) -> Option<[f32; 2]> {
+    fn sample(&self, pos: f64, stem: usize, region: Option<(usize, usize)>) -> Option<[f32; 2]> {
         if pos < 0. || pos >= self.frames() as f64 {
             return Some([0.; 2]);
         }
@@ -140,10 +140,14 @@ impl Audio {
             Samples::Window(window) => window.read(index, stem),
         };
         let a = pair(i)?;
-        if frac == 0. || i + 1 == self.frames() {
+        if frac == 0. {
             return Some(a);
         }
-        let b = pair(i + 1)?;
+        let next = match region {
+            Some((start, end)) if i + 1 >= end && start < self.frames() => start,
+            _ => (i + 1).min(self.frames() - 1),
+        };
+        let b = pair(next)?;
         Some(std::array::from_fn(|ch| a[ch] + (b[ch] - a[ch]) * frac))
     }
 }
@@ -304,16 +308,22 @@ impl EffectRamp {
         }
     }
 
-    fn signal(&self, audio: &Audio, i: usize, p: f64) -> Option<[f32; 2]> {
+    fn signal(
+        &self,
+        audio: &Audio,
+        i: usize,
+        p: f64,
+        region: Option<(usize, usize)>,
+    ) -> Option<[f32; 2]> {
         const DELAY: &[(f64, f32)] = &[(0.20, 0.5), (0.40, 0.2)];
         const REVERB: &[(f64, f32)] = &[(0.019, 0.27), (0.037, 0.18), (0.063, 0.14), (0.113, 0.08)];
-        let mut sample = audio.sample(p, i)?;
+        let mut sample = audio.sample(p, i, region)?;
         for (wet, taps) in self.wet.into_iter().zip([DELAY, REVERB]) {
             if wet == 0. {
                 continue;
             }
             for &(delay, gain) in taps {
-                let echo = audio.sample(p - delay * f64::from(RATE), i)?;
+                let echo = audio.sample(p - delay * f64::from(RATE), i, None)?;
                 for ch in 0..2 {
                     sample[ch] += echo[ch] * wet * gain;
                 }
@@ -323,6 +333,84 @@ impl EffectRamp {
     }
 }
 
+/// One source clock for all lanes and PFL. A varying tempo correction
+/// overlaps two master heads, each of which can overlap two source grains.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadHeads {
+    taps: [(f64, f32); 4],
+    center: f64,
+    region: Option<(usize, usize)>,
+}
+impl From<f64> for ReadHeads {
+    fn from(center: f64) -> Self {
+        Self {
+            center,
+            region: None,
+            taps: [(center, 1.), (0., 0.), (0., 0.), (0., 0.)],
+        }
+    }
+}
+impl ReadHeads {
+    pub(crate) fn with_loop(
+        mut self,
+        source_rate: u32,
+        region: Option<crate::looping::FrameLoop>,
+    ) -> Self {
+        let index =
+            |p: usize| (p as u64 * u64::from(RATE)).div_ceil(u64::from(source_rate)) as usize;
+        self.region = region
+            .map(|r| (index(r.start), index(r.end)))
+            .filter(|&(a, b)| a < b);
+        self
+    }
+
+    pub(crate) fn locked(
+        center: f64,
+        master: drdj_keylock::micro::Head,
+        clip: &drdj_keylock::PreparedKeylock,
+        source_rate: u32,
+        region: Option<crate::looping::FrameLoop>,
+    ) -> Self {
+        let scale = f64::from(RATE) / f64::from(source_rate);
+        let wrap = |p: f64| {
+            region.map_or(p, |r| {
+                r.start as f64 + (p - r.start as f64).rem_euclid((r.end - r.start) as f64)
+            })
+        };
+        let mut taps = [(0., 0.); 4];
+        for (i, (frame, gain)) in [
+            (master.old, 1. - master.weight),
+            (master.new, master.weight),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if gain == 0. {
+                continue;
+            }
+            // Only the transport wraps. A grain overlapping an edge must
+            // not retrigger the opposite edge before the master gets there.
+            let pos = wrap(frame);
+            let grain = clip.stem_head(pos);
+            let local = |tap: f64| {
+                let (start, end) = region.map_or((0., clip.source_frames() as f64), |r| {
+                    (r.start as f64, r.end as f64)
+                });
+                let lower = start + (pos - start) * 0.125;
+                let upper = end - (end - pos) * 0.125;
+                tap.max(lower).min(upper) * scale
+            };
+            taps[2 * i] = (local(grain.old), gain * (1. - grain.weight));
+            taps[2 * i + 1] = (local(grain.new), gain * grain.weight);
+        }
+        Self {
+            taps,
+            center,
+            region: None,
+        }
+        .with_loop(source_rate, region)
+    }
+}
 pub struct Reader {
     last: u64,
     mix: Mix,
@@ -351,7 +439,31 @@ impl Reader {
             outgoing_frame: None,
         }
     }
-    fn sum(&self, audio: &Audio, p: f64) -> Option<([f32; 2], [f32; 2])> {
+    fn sum(&self, audio: &Audio, heads: ReadHeads) -> Option<([f32; 2], [f32; 2])> {
+        if heads.taps[0].1 == 1. {
+            return self.at(audio, heads.taps[0].0, heads.region);
+        }
+        let mut frame = [0.; 2];
+        let mut pfl = [0.; 2];
+        for (p, gain) in heads.taps {
+            if gain == 0. {
+                continue;
+            }
+            let (signal, cue) = self.at(audio, p, heads.region)?;
+            for ch in 0..2 {
+                frame[ch] += gain * signal[ch];
+                pfl[ch] += gain * cue[ch];
+            }
+        }
+        Some((frame, pfl))
+    }
+
+    fn at(
+        &self,
+        audio: &Audio,
+        p: f64,
+        region: Option<(usize, usize)>,
+    ) -> Option<([f32; 2], [f32; 2])> {
         if audio.failed() {
             return None;
         }
@@ -362,7 +474,7 @@ impl Reader {
             if self.gain[i] == 0. && !cue {
                 continue;
             }
-            let stem = self.effects[i].signal(audio, i, p)?;
+            let stem = self.effects[i].signal(audio, i, p, region)?;
             if cue {
                 pfl = stem.map(|x| x.clamp(-1., 1.));
             }
@@ -372,13 +484,24 @@ impl Reader {
         }
         Some((out, pfl))
     }
-    pub fn begin(&mut self, c: &Control, pos: f64, audible: bool) {
-        let Some(audio) = c.audio.get() else { return };
-        let bits = c.bits.load(Ordering::Acquire);
-        if bits >> 63 == 0 && self.blend == 0. {
-            audio.request(pos);
-            return;
+    /// Replacing the renderer on the same recording must not temporarily
+    /// reintroduce muted stems during the transport handoff.
+    pub(crate) fn for_control(rate: u32, control: &Control) -> Self {
+        let mut reader = Self::new(rate);
+        let bits = control.bits.load(Ordering::Acquire);
+        if bits >> 63 != 0 {
+            reader.update(bits);
+            reader.blend = 1.;
+            reader.gain = reader.target;
+            for effect in &mut reader.effects {
+                effect.wet = effect.goal;
+                effect.left = 0;
+            }
         }
+        reader
+    }
+
+    fn update(&mut self, bits: u64) {
         if self.last != bits {
             self.last = bits;
             self.mix = Mix::decode(bits);
@@ -394,6 +517,18 @@ impl Reader {
                 }
             });
         }
+    }
+
+    pub fn begin(&mut self, c: &Control, heads: impl Into<ReadHeads>, audible: bool) {
+        let heads = heads.into();
+        let pos = heads.center;
+        let Some(audio) = c.audio.get() else { return };
+        let bits = c.bits.load(Ordering::Acquire);
+        if bits >> 63 == 0 && self.blend == 0. {
+            audio.request(pos, heads.region);
+            return;
+        }
+        self.update(bits);
         self.blend = (self.blend
             + if self.mix.enabled {
                 self.step
@@ -407,11 +542,11 @@ impl Reader {
         }
         // Snapshot the incoming frame before a seek can evict the previous page.
         let rendered = if audible {
-            self.sum(audio, pos)
+            self.sum(audio, heads)
         } else {
             Some(([0.; 2], [0.; 2]))
         };
-        audio.request(pos);
+        audio.request(pos, heads.region);
         let Some((frame, pfl)) = rendered else {
             // All lanes or none. Preserve the dry deck on a seek miss,
             // clear headphone audio and ramp up only at the new position.
@@ -428,7 +563,7 @@ impl Reader {
             );
         }
     }
-    pub fn outgoing(&mut self, c: &Control, p: f64, ch: usize, dry: f32) -> f32 {
+    pub fn outgoing(&mut self, c: &Control, p: impl Into<ReadHeads>, ch: usize, dry: f32) -> f32 {
         if self.blend == 0. || ch > 1 {
             return dry;
         }
@@ -438,7 +573,7 @@ impl Reader {
         // The worker can replace a page between stereo channel pulls.
         // Resolve both channels from the same observation.
         if ch == 0 {
-            self.outgoing_frame = self.sum(audio, p).map(|pair| pair.0);
+            self.outgoing_frame = self.sum(audio, p.into()).map(|pair| pair.0);
         }
         let Some(frame) = self.outgoing_frame else {
             return dry;

@@ -914,9 +914,6 @@ impl DualDeckEngine {
         id: DeckId,
         clip: Option<(f64, drdj_keylock::PreparedKeylock)>,
     ) -> Result<(), String> {
-        if clip.is_some() && self.stem_control(id).is_some_and(|s| s.active()) {
-            return Err("Turn off the stem mix before enabling Keylock.".into());
-        }
         let snapshot = self.snapshot(id);
         let mut track = self.decks[id.index()]
             .borrow()
@@ -1121,13 +1118,12 @@ impl DualDeckEngine {
                 )
             }
         };
-        let handoff = {
+        let previous = {
             let deck = self.decks[id.index()].borrow();
             deck.track
                 .as_ref()
                 .filter(|old| {
-                    playing
-                        && Arc::ptr_eq(&old.detail, &track.detail)
+                    Arc::ptr_eq(&old.detail, &track.detail)
                         && old.keylock.as_ref().map(|k| Arc::as_ptr(&k.1))
                             != track.keylock.as_ref().map(|k| Arc::as_ptr(&k.1))
                 })
@@ -1177,8 +1173,9 @@ impl DualDeckEngine {
                 output_rate: self.output_rate,
                 frames: track.samples.frames(),
             },
-            handoff.as_deref(),
+            previous.as_deref(),
         );
+        let handoff = previous.filter(|_| playing);
         render.attach_beat_start(
             id.index(),
             self.beat_start.clone(),
@@ -2948,8 +2945,8 @@ impl DualDeckEngine {
         if mix.enabled && control.audio.get().is_some_and(|a| a.failed()) {
             return Err("Stem read failed. Check the cache and reload the deck.".into());
         }
-        if mix.enabled && (control.audio.get().is_none() || self.keylock_factor(id).is_some()) {
-            return Err("Load prepared stems and turn off Keylock for this deck.".into());
+        if mix.enabled && control.audio.get().is_none() {
+            return Err("Load prepared stems for this deck.".into());
         }
         if !mix.enabled {
             mix.cue = 0;
@@ -4451,6 +4448,69 @@ mod tests {
             engine.censor(id, false).unwrap();
         }
     }
+    #[test]
+    fn keylock_replacement_keeps_stems_and_cue_only_for_the_same_recording() {
+        use crate::stem_control::{Audio, Mix};
+        use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+        let rate = 44100;
+        let raw = vec![3200; 12000];
+        let song = crate::test_support::wav_samples(&raw, rate, 1);
+        let other = crate::test_support::wav_samples(&[8; 2000], rate, 1);
+        let cache = tempfile::tempdir().unwrap();
+        crate::portable_set::fixture_frames(cache.path(), song.path(), raw.len() as u64);
+        let hit = PreparedStems::cached_for(
+            &mut std::fs::File::open(song.path()).unwrap(),
+            cache.path(),
+            &StemProfile::LOSSLESS,
+            || false,
+        )
+        .unwrap();
+        let audio = Arc::new(Audio::load(hit, || false).unwrap());
+        for (id, playing) in [(DeckId::A, true), (DeckId::B, false)] {
+            let (mixer, mut output) = rodio::mixer::mixer(4, rate);
+            let engine = DualDeckEngine::from_mixer(mixer, 4, rate);
+            let load = |path: &std::path::Path| match id {
+                DeckId::A => engine.load_a(path).unwrap(),
+                DeckId::B => engine.load_b(path).unwrap(),
+            };
+            load(song.path());
+            let control = engine.stem_control(id).unwrap();
+            assert!(control.audio.set(audio.clone()).is_ok());
+            let mut mix = Mix {
+                enabled: true,
+                cue: 1,
+                ..Default::default()
+            };
+            mix.strips[1].solo = true;
+            engine.set_stem_mix(id, mix).unwrap();
+            if playing {
+                engine.play(id);
+            }
+            for _ in 0..4000 {
+                let _ = output.next();
+            }
+            let samples: Vec<_> = raw.iter().map(|&x| f32::from(x) / 32768.).collect();
+            let clip = drdj_keylock::PreparedKeylock::prepare(&samples, 1, rate, 1.25).unwrap();
+            for prepared in [Some((1.25, clip)), None] {
+                engine.adopt_keylock(id, prepared).unwrap();
+                let next = engine.stem_control(id).unwrap();
+                assert!(Arc::ptr_eq(&control, &next));
+                assert!(next.cued() && next.mix().strips[1].solo);
+                assert_eq!(engine.snapshot(id).playing, playing);
+                assert!(engine.set_output_pair(1).is_err());
+                engine.set_stem_mix(id, mix).unwrap();
+                for _ in 0..4000 {
+                    let _ = output.next();
+                }
+            }
+            load(other.path());
+            let next = engine.stem_control(id).unwrap();
+            assert!(!Arc::ptr_eq(&control, &next));
+            assert!(next.audio.get().is_none() && !next.active() && !next.cued());
+            assert!(engine.set_output_pair(1).is_ok());
+        }
+    }
+
     #[test]
     fn keylock_preserves_pitch_source_position_and_transport_on_both_decks() {
         use std::time::Instant;
