@@ -2,6 +2,8 @@
 //! control word per deck. Samples are installed on the control plane, never decoded on render.
 #[cfg(test)]
 mod progressive_tests;
+#[cfg(test)]
+pub(crate) use progressive_tests::attach_test_prefix;
 mod window;
 use drdjpro_ui_spike::prepared_stems::{IndexedDeck, PreparedStems, StemMeter, StemSnapshot};
 use serde::{Deserialize, Serialize};

@@ -9,6 +9,7 @@ mod deck_bar;
 mod files;
 mod mode;
 use crate::audio_devices::StemMode;
+mod on_load;
 mod preload;
 mod probe;
 mod queue;
@@ -41,6 +42,7 @@ impl Source {
 }
 #[derive(Default)]
 struct Reply {
+    cache_miss: bool,
     message: String,
     audio: Option<Arc<Audio>>,
     bound: bool,
@@ -132,6 +134,7 @@ pub(super) struct State {
     pins: Vec<i64>,
     job: Option<Job>,
     preload: preload::Preload,
+    on_load: on_load::Scheduler,
     owner: Weak<Control>,
     plots: Vec<slint::Image>,
     rows: Rc<VecModel<StemRow>>,
@@ -287,6 +290,9 @@ impl AudioController {
         } else {
             d.get_right_stems()
         };
+        if view.on_load {
+            return;
+        }
         match view.phase {
             StemPhase::Error => d.set_status(view.reason),
             StemPhase::Cancelled => d.set_status("Cancelled".into()),
@@ -327,12 +333,38 @@ impl AudioController {
         let failed = audio.is_some_and(|a| a.failed());
         let supported = e.stem_channels_supported(id);
         let newly_failed = d.get_ready() && failed;
-        d.set_ready(state.policy.mode != StemMode::Off && audio.is_some() && !failed && supported);
+        let was_ready = d.get_ready();
+        let preview_ready = control.as_ref().is_some_and(|ctl| {
+            state
+                .on_load
+                .position(state.deck as usize, ctl, &e)
+                .is_some_and(|(_, ready)| ready)
+        });
+        d.set_ready(
+            state.policy.mode != StemMode::Off
+                && (audio.is_some() || preview_ready)
+                && !failed
+                && supported,
+        );
         // Keep job outcomes visible. A permanent deck restriction must not
         // overwrite a subsequent export, queue or cache operation's result.
         let status = d.get_status();
         let deck_status = matches!(status.as_str(), READ_ERROR | CHANNEL_ERROR);
-        if changed || newly_failed || status.is_empty() || deck_status {
+        let bar = if state.deck == 0 {
+            d.get_left_stems()
+        } else {
+            d.get_right_stems()
+        };
+        if audio.is_none()
+            && supported
+            && state.job.is_none()
+            && bar.phase == StemPhase::Error
+            && (changed || was_ready || status.is_empty() || deck_status)
+        {
+            // A partial reader has no committed Audio. Keep its failure in
+            // the open editor and allow the producer to refine the reason.
+            d.set_status(bar.reason);
+        } else if changed || newly_failed || status.is_empty() || deck_status {
             if control.is_some() && !supported {
                 d.set_status(CHANNEL_ERROR.into());
             } else if failed {
@@ -388,6 +420,7 @@ impl AudioController {
         if let Some(j) = &s.job {
             j.cancel.store(true, Ordering::Release);
         }
+        s.on_load.invalidate();
         s.preload = preload::Preload::default();
         s.open = false;
         s.plots.clear();
@@ -449,7 +482,7 @@ impl AudioController {
             }
             return e.set_stem_mix(id, mix);
         }
-        if s.job.is_some() {
+        if s.job.is_some() || s.on_load.busy() {
             return Err("Wait for the running stem job.".into());
         }
         let mut sources = Vec::new();
@@ -583,12 +616,20 @@ impl AudioController {
         self.engine.borrow().release_failed_stems();
         {
             let mut s = self.stems.borrow_mut();
+            let eligible = matches!(s.policy.mode, StemMode::Auto | StemMode::OnLoad)
+                && s.probe.allows_on_load(&self.engine.borrow());
+            let loaded =
+                s.job.is_none() && s.policy.mode != StemMode::Off && s.preload.poll(self, eligible);
+            let dispatch = s.job.is_none() && !s.probe.busy();
+            let State {
+                on_load, preload, ..
+            } = &mut *s;
+            let changed = on_load.poll(self, preload, eligible, dispatch);
             if s.job.is_none() {
-                let loaded = s.policy.mode != StemMode::Off && s.preload.poll(self);
                 if !s.open {
                     return;
                 }
-                if loaded {
+                if loaded || changed {
                     drop(s);
                     self.refresh_stems();
                     return;
@@ -879,6 +920,13 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[test]
+    fn on_load_progress_is_position_bound_and_revoked_before_a_late_reply() {
+        if isolated_cache("on_load_progress_is_position_bound_and_revoked_before_a_late_reply") {
+            super::on_load::exercise();
+        }
     }
 
     #[test]

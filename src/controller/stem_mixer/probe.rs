@@ -23,6 +23,21 @@ impl Drop for ProbeTask {
 }
 
 impl DeviceTest {
+    pub(super) fn allows_on_load(&self, engine: &Rc<DualDeckEngine>) -> bool {
+        // Only independently qualified profile keys belong here. The local
+        // synthetic test never grants permission to run model inference.
+        const QUALIFIED: &[&str] = &[];
+        cfg!(feature = "ml-import")
+            && self.current(engine)
+            && self.result.as_ref().is_some_and(|report| {
+                report.status == Status::EvidenceRequired
+                    && report
+                        .key
+                        .as_deref()
+                        .is_some_and(|key| QUALIFIED.contains(&key))
+            })
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.running.is_some()
     }
@@ -77,7 +92,7 @@ impl AudioController {
                 }
                 return;
             }
-            if !s.policy.mode.permits_prepare() || s.job.is_some() {
+            if !s.policy.mode.permits_prepare() || s.job.is_some() || s.on_load.busy() {
                 return;
             }
             let engine = c.engine.borrow();

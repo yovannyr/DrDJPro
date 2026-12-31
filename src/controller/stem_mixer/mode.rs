@@ -56,6 +56,7 @@ impl AudioController {
                     job.owner = std::sync::Weak::new();
                 }
             }
+            state.on_load.invalidate();
             state.preload = Default::default();
         }
         drop(state);

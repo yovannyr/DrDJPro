@@ -6,6 +6,7 @@ struct Probe {
     owner: Weak<Control>,
     generation: u64,
     bound: bool,
+    transport: Option<u64>,
     cancelled: bool,
     error: slint::SharedString,
 }
@@ -43,8 +44,32 @@ impl Preload {
         }
     }
 
-    fn failure(&mut self, index: usize, message: &str) {
+    pub(super) fn automatic(&self, index: usize, ctl: &Control, generation: u64) -> bool {
+        let p = &self.seen[index];
+        p.generation == generation && std::ptr::eq(p.owner.as_ptr(), ctl) && p.transport.is_some()
+    }
+
+    pub(super) fn candidate(
+        &mut self,
+        index: usize,
+        ctl: &Control,
+        generation: u64,
+    ) -> Option<u64> {
         let p = &mut self.seen[index];
+        if self.pending[index].is_some()
+            || p.generation != generation
+            || !std::ptr::eq(p.owner.as_ptr(), ctl)
+        {
+            return None;
+        }
+        p.transport
+            .take()
+            .filter(|&t| t == ctl.generation() && !ctl.has_samples())
+    }
+
+    pub(super) fn failure(&mut self, index: usize, message: &str) {
+        let p = &mut self.seen[index];
+        p.transport = None;
         p.cancelled = message == "Cancelled";
         if !p.cancelled {
             p.error = message.into();
@@ -65,6 +90,9 @@ impl Preload {
             if self.pending[index].is_some() {
                 return (StemPhase::Checking, Default::default());
             }
+            if p.transport.is_some() {
+                return (StemPhase::Preparing, Default::default());
+            }
             if !p.error.is_empty() {
                 return (StemPhase::Error, p.error.clone());
             }
@@ -73,8 +101,12 @@ impl Preload {
     }
 
     pub(super) fn cancel_lookup(&mut self, index: usize, owner: &Control, generation: u64) {
-        if self.lookup(index, owner, generation).0 == StemPhase::Checking {
+        if matches!(
+            self.lookup(index, owner, generation).0,
+            StemPhase::Checking | StemPhase::Preparing
+        ) {
             self.pending[index] = None;
+            self.seen[index].transport = None;
             self.seen[index].cancelled = true;
         }
     }
@@ -98,10 +130,20 @@ impl Preload {
 
     /// Probe each renderer once per catalog. A loaded deck can outlive its library.
     /// Returns true only if the visible mixer may need its plots refreshed.
-    pub(super) fn poll(&mut self, c: &AudioController) -> bool {
+    pub(super) fn poll(&mut self, c: &AudioController, eligible: bool) -> bool {
         let engine = c.engine.borrow();
         let generation = c.library_generation.get();
         let mut installed = false;
+        for (i, p) in self.seen.iter_mut().enumerate() {
+            if let Some(t) = p.transport {
+                if !eligible || p.owner.upgrade().is_none_or(|ctl| ctl.generation() != t) {
+                    p.transport = None;
+                    if self.pending[i].is_none() {
+                        p.cancelled = true;
+                    }
+                }
+            }
+        }
         // A slow cache miss on one deck must not hold up the other.
         for (index, slot) in self.pending.iter_mut().enumerate() {
             let Some(job) = slot else {
@@ -115,12 +157,19 @@ impl Preload {
                     Err(TryRecvError::Empty) => continue,
                     Ok(Ok(reply)) => {
                         self.seen[index].bound = reply.bound;
+                        if !eligible || !reply.cache_miss {
+                            self.seen[index].transport = None;
+                        }
                         if let Some(audio) = reply.audio {
                             installed |= control.install(audio);
                         }
                     }
-                    Ok(Err(message)) => self.seen[index].error = message.into(),
+                    Ok(Err(message)) => {
+                        self.seen[index].transport = None;
+                        self.seen[index].error = message.into();
+                    }
                     Err(TryRecvError::Disconnected) => {
+                        self.seen[index].transport = None;
                         self.seen[index].error = "Stem worker stopped.".into()
                     }
                 }
@@ -164,8 +213,14 @@ impl Preload {
                 preset: None,
                 picker: None,
             };
+            let transport = control.generation();
             match Job::spawn(work, generation, owner, None) {
-                Ok(job) => self.pending[index] = Some(job),
+                Ok(job) => {
+                    if eligible && engine.stem_channels_supported(id) && loaded.is_none() {
+                        self.seen[index].transport = Some(transport);
+                    }
+                    self.pending[index] = Some(job);
+                }
                 Err(message) => self.failure(index, &message),
             }
         }

@@ -219,6 +219,7 @@ impl Work {
                     completed += 1;
                 }
                 Err(_) if self.op == 9 => {
+                    reply.cache_miss = true;
                     reply.message = CACHE_MISS.into();
                     break;
                 }
@@ -267,6 +268,7 @@ impl Work {
                 .library_path
                 .as_deref()
                 .and_then(|db| drdjpro_ui_spike::prepared_stems::pinned_playlists(db).ok());
+            reply.cache_miss = true;
             reply.message = CACHE_MISS.into();
             return Ok(reply);
         }

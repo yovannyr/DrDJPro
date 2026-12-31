@@ -7,7 +7,7 @@ export struct StemQueueRow { index:int, title:string, status:int, priority:bool 
 export enum StemPhase { empty, disabled, unavailable, checking, preparing, cancelled, error, ready }
 export enum StemLane { off, on, muted, solo }
 export struct StemDeckState {
-    phase: StemPhase, progress: int, reason: string, edited: bool, can-open: bool,
+    phase: StemPhase, on-load: bool, progress: int, reason: string, edited: bool, can-open: bool,
     vocals: StemLane, drums: StemLane, bass: StemLane, other: StemLane,
 }
 export global StemDialog {
@@ -22,6 +22,8 @@ export global StemDialog {
     in property <string> probe-key;
     in property <StemDeckState> left-stems;
     in property <StemDeckState> right-stems;
+    out property <StemDeckState> selected-stems: self.deck == 0 ? self.left-stems : self.right-stems;
+    out property <bool> loading: (self.left-stems.on-load && self.left-stems.progress < 100) || (self.right-stems.on-load && self.right-stems.progress < 100);
     callback deck-action(int, int);
     in property <bool> mc-left;
     in property <bool> mc-right;
@@ -59,8 +61,10 @@ export component StemDeckBar inherits Rectangle {
     in property <StemDeckState> state;
     private property <string> deck-name: side == 0 ? @tr("Deck A") : @tr("Deck B");
     private property <bool> ready: state.phase == StemPhase.ready;
-    private property <bool> working: state.phase == StemPhase.checking || state.phase == StemPhase.preparing;
-    private property <string> status: root.ready ? "✓ " + @tr("Ready")
+    private property <bool> working: (state.on-load && state.progress < 100) || state.phase == StemPhase.checking || state.phase == StemPhase.preparing;
+    private property <string> status: root.state.on-load && root.state.progress < 100
+        ? (root.ready ? "✓ " : "… ") + @tr("Partial") + " " + root.state.progress + "%"
+        : root.ready ? "✓ " + @tr("Ready")
         : root.state.phase == StemPhase.disabled ? @tr("Stems off")
         : root.state.phase == StemPhase.checking ? "… " + @tr("Check cache")
         : root.state.phase == StemPhase.preparing ? "… " + root.state.progress + "% " + @tr("Prepare stems")
@@ -75,7 +79,7 @@ export component StemDeckBar inherits Rectangle {
         DjButton {
             horizontal-stretch: 1; preferred-width: 100px; flat: true;
             enabled: root.state.can-open;
-            text: root.deck-name + " · " + root.status + " · " + (root.state.edited ? @tr("Prepared stems") : @tr("Original")) + (root.state.reason == "" ? "" : " · " +
+            text: root.deck-name + " · " + root.status + " · " + (root.state.on-load ? @tr("On load") : root.state.edited ? @tr("Prepared stems") : @tr("Original")) + (root.state.reason == "" ? "" : " · " +
                     MessageText.display(root.state.reason.starts-with("Prepared stems unavailable (") ? "Extraction unavailable" : root.state.reason));
             accessible-description: MessageText.display(root.state.reason);
             clicked => { StemDialog.deck-action(root.side, 5); }
@@ -110,7 +114,7 @@ export component StemDeckBar inherits Rectangle {
             clicked => { StemDialog.deck-action(root.side, i); }
         }
         DjButton {
-            text: @tr("Original"); enabled: root.ready; primary: root.ready && !root.state.edited;
+            text: @tr("Original"); enabled: root.ready || root.state.on-load; primary: root.ready && !root.state.edited;
             accessible-label: root.deck-name + " · " + @tr("Original");
             clicked => { StemDialog.deck-action(root.side, 4); }
         }
@@ -213,7 +217,7 @@ export component StemPanel inherits Rectangle {
             }
             if StemDialog.may-prepare : DjButton {
                 text: StemDialog.probe-status == 1 ? @tr("Cancel") : @tr("Test device");
-                enabled: !StemDialog.busy || StemDialog.probe-status == 1;
+                enabled: (!StemDialog.busy && !StemDialog.loading) || StemDialog.probe-status == 1;
                 clicked => { StemDialog.check-device(); }
             }
             if StemDialog.mode-unsaved : DjButton {
@@ -239,19 +243,25 @@ export component StemPanel inherits Rectangle {
         }
         HorizontalLayout {spacing:4px;
             if StemDialog.mode-index != 1 && !StemDialog.ready && !StemDialog.queue-view : DjButton {
-                text: @tr("Check cache"); enabled: !StemDialog.busy && StemDialog.track != "";
+                text: @tr("Check cache"); enabled: !StemDialog.busy && !StemDialog.loading && StemDialog.track != "";
                 clicked => { StemDialog.action(9); }
             }
-            DjButton{text:@tr("Prepare stems");enabled:StemDialog.may-prepare && !StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
+            DjButton{text:@tr("Prepare stems");enabled:StemDialog.may-prepare && !StemDialog.busy && !StemDialog.loading && !StemDialog.selected-stems.on-load && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
             DjButton{text:StemDialog.queue-view ? @tr("Mixer") : @tr("Prepare queue")+" ("+StemDialog.marked+")";
                 primary:StemDialog.queue-view;
                 clicked=>{StemDialog.queue-view=!StemDialog.queue-view;}}
             DjButton{text:@tr("Use stems");checkable:true;checked:StemDialog.mixing;enabled:StemDialog.ready;clicked=>{StemDialog.action(8);}}
-            DjButton{text:@tr("Export WAV");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(2);}}
+            DjButton{text:@tr("Export WAV");enabled:!StemDialog.busy && !StemDialog.loading && StemDialog.track!="";clicked=>{StemDialog.action(2);}}
+            if StemDialog.selected-stems.on-load && StemDialog.selected-stems.progress < 100 : DjButton {
+                text: @tr("Cancel") + " · " + StemDialog.selected-stems.progress + "%";
+                clicked => { StemDialog.deck-action(StemDialog.deck, 6); }
+            }
             if StemDialog.busy:DjButton{text:@tr("Cancel")+" · "+StemDialog.progress+"%";clicked=>{StemDialog.action(7);}}
         }
         Text{
-            text:StemDialog.busy && (StemDialog.operation==0 || StemDialog.operation==1)
+            text:StemDialog.selected-stems.on-load && StemDialog.selected-stems.progress < 100
+                ? @tr("On load") + " · " + @tr("Partial") + " " + StemDialog.selected-stems.progress + "%"
+                : StemDialog.busy && (StemDialog.operation==0 || StemDialog.operation==1)
                 ? (StemDialog.operation==1 ? @tr("Prepare queue") : @tr("Prepare stems")) + " · " + StemDialog.progress + "%"
                     + (StemDialog.remaining>=0 ? " · " + @tr("Estimated time remaining") + " ≈ " + StemDialog.remaining + " s" : "")
                 : MessageText.display(StemDialog.estimate);
@@ -261,7 +271,7 @@ export component StemPanel inherits Rectangle {
             spacing: 4px;
             DjButton { text: @tr("Acapella"); enabled: StemDialog.ready; clicked => { StemDialog.action(14); } }
             DjButton { text: @tr("Instrumental"); enabled: StemDialog.ready; clicked => { StemDialog.action(15); } }
-            DjButton { text: @tr("Original"); enabled: StemDialog.ready; clicked => { StemDialog.action(16); } }
+            DjButton { text: @tr("Original"); enabled: StemDialog.ready || StemDialog.selected-stems.on-load; clicked => { StemDialog.action(16); } }
             Text {
                 text: @tr("Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B");
                 color: DjTheme.text-secondary; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center;
@@ -276,7 +286,7 @@ export component StemPanel inherits Rectangle {
                         Image{source:row.plot;image-fit:fill;height:34px;horizontal-stretch:1;}
                         VerticalLayout{width:205px;
                             Text{text:row.level;color:DjTheme.text-secondary;}
-                            if StemDialog.ready : Text{
+                            if StemDialog.ready && !StemDialog.selected-stems.on-load : Text{
                                 text:row.similar<0 ? @tr("No active signal") : @tr("High correlation") + " · " + row.similar + "%";
                                 color:DjTheme.text-secondary;
                             }
@@ -287,7 +297,7 @@ export component StemPanel inherits Rectangle {
                         Text{text:row.gain+"%";width:38px;color:DjTheme.text-secondary;}
                         DjButton{text:@tr("Mute");primary:row.mute;enabled:StemDialog.ready;clicked=>{StemDialog.adjust(i,1,row.mute?0:1);}}
                         DjButton{text:@tr("Solo");primary:row.solo;enabled:StemDialog.ready;clicked=>{StemDialog.adjust(i,2,row.solo?0:1);}}
-                        DjButton{text:@tr("Headphones");primary:row.pfl;enabled:StemDialog.mixing;clicked=>{StemDialog.adjust(i,3,row.pfl?0:1);}}
+                        DjButton{text:@tr("Headphones");primary:row.pfl;enabled:row.pfl || (StemDialog.ready && StemDialog.mixing);clicked=>{StemDialog.adjust(i,3,row.pfl?0:1);}}
                         ComboBox{enabled:StemDialog.ready;model:[@tr("Dry"),@tr("Delay"),@tr("Reverb")];current-index:row.effect;selected(v)=>{StemDialog.adjust(i,4,self.current-index);}}
                         SpinBox{enabled:StemDialog.ready && row.effect!=0;minimum:0;maximum:15;value:row.wet;accessible-label:@tr("Effect amount");edited(v)=>{StemDialog.adjust(i,5,v);}}
                     }
@@ -296,8 +306,8 @@ export component StemPanel inherits Rectangle {
         }
         if !StemDialog.queue-view : Text{text:@tr("High correlation shows how often an active passage resembles another stem. Separation accuracy requires reference audio.");color:DjTheme.text-secondary;wrap:word-wrap;}
         if !StemDialog.queue-view : HorizontalLayout{spacing:4px;LineEdit{text<=>StemDialog.name;placeholder-text:@tr("Preset name");}
-            DjButton{text:@tr("Save preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(4);}}
-            DjButton{text:@tr("Load preset");enabled:StemDialog.ready && !StemDialog.busy;clicked=>{StemDialog.action(5);}}
+            DjButton{text:@tr("Save preset");enabled:StemDialog.ready && !StemDialog.busy && !StemDialog.loading && !StemDialog.selected-stems.on-load;clicked=>{StemDialog.action(4);}}
+            DjButton{text:@tr("Load preset");enabled:StemDialog.ready && !StemDialog.busy && !StemDialog.loading && !StemDialog.selected-stems.on-load;clicked=>{StemDialog.action(5);}}
         }
         HorizontalLayout{spacing:4px;Text{text:StemDialog.usage;color:DjTheme.text-secondary;horizontal-stretch:1;}
             DjButton{text:root.confirm-clear?@tr("Confirm clear cache"):@tr("Clear cache");enabled:!StemDialog.busy;clicked=>{if root.confirm-clear {StemDialog.action(3);}root.confirm-clear=!root.confirm-clear;}}

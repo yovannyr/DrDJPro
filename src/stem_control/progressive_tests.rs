@@ -406,3 +406,16 @@ fn preview_cue_release_during_gap_and_retirement_of_ejected_or_replaced_deck() {
         assert_ne!(generation, c.generation());
     }
 }
+
+#[cfg(test)]
+pub(crate) fn attach_test_prefix(
+    control: &Control,
+    frames: usize,
+    cancel: Arc<AtomicBool>,
+) -> Arc<AtomicUsize> {
+    let n = Arc::new(AtomicUsize::new(0));
+    control
+        .attach_pages(control.generation(), frames, Feed::new(&n), cancel)
+        .unwrap();
+    n
+}

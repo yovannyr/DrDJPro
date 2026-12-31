@@ -32,6 +32,7 @@ impl State {
         control: &Control,
         generation: u64,
         supported: bool,
+        position: Option<(i32, bool)>,
     ) -> StemDeckState {
         let mut view = StemDeckState {
             can_open: self.job.is_none() || self.deck == index as i32,
@@ -52,6 +53,19 @@ impl State {
                 view.edited = mix.edited();
                 [view.vocals, view.drums, view.bass, view.other] = lanes(mix);
             }
+        } else if let Some((progress, ready)) = position {
+            view.on_load = true;
+            view.progress = progress;
+            view.phase = if ready {
+                StemPhase::Ready
+            } else {
+                StemPhase::Preparing
+            };
+            if ready {
+                let mix = control.mix();
+                view.edited = mix.edited();
+                [view.vocals, view.drums, view.bass, view.other] = lanes(mix);
+            }
         } else if let Some(job) = self
             .job
             .as_ref()
@@ -67,6 +81,7 @@ impl State {
             view.progress = i32::from(job.percent.load(Ordering::Relaxed));
         } else {
             (view.phase, view.reason) = self.preload.lookup(index, control, generation);
+            view.on_load = self.preload.automatic(index, control, generation);
         }
         view
     }
@@ -93,6 +108,7 @@ impl AudioController {
                         ctl,
                         self.library_generation.get(),
                         engine.stem_channels_supported(id),
+                        state.on_load.position(index, ctl, &engine),
                     )
                 })
                 .unwrap_or_default();
@@ -152,6 +168,12 @@ impl AudioController {
             return;
         }
         if command == 6 {
+            if state.on_load.cancel(index, &control) {
+                drop(state);
+                self.poll_stems();
+                self.refresh_stems();
+                return;
+            }
             if let Some(job) = state
                 .job
                 .as_ref()
@@ -165,8 +187,13 @@ impl AudioController {
             self.refresh_stem_bars();
             return;
         }
+        let preview = state
+            .on_load
+            .position(index, &control, &self.engine.borrow());
         drop(state);
-        if !control.audio.get().is_some_and(|a| !a.failed()) {
+        if !control.audio.get().is_some_and(|a| !a.failed())
+            && !preview.is_some_and(|(_, ready)| ready || command == 4)
+        {
             return;
         }
         let mut mix = control.mix();
