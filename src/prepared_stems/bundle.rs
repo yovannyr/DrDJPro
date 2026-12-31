@@ -1,12 +1,16 @@
 //! Lossless, aligned offline packages. All parsing, hashing and disk access is worker-only.
 mod index;
 mod pages;
+#[cfg(feature = "ml-import")]
+mod progressive;
 use super::{
     open_input, source_id, PackageKey, PreparedStems, Result, StemIdentity, StemProfile,
     StemSnapshot, MAX_FRAMES,
 };
 pub use index::{DeckIndex, IndexedDeck, Meter};
 pub use pages::{DeckPages, PAGE_FRAMES};
+#[cfg(feature = "ml-import")]
+pub use progressive::ProgressivePages;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -365,6 +369,7 @@ mod writer {
     struct Pending {
         root: PathBuf,
         active: bool,
+        preview: Option<progressive::Producer>,
     }
     impl Pending {
         fn path(&self) -> &Path {
@@ -374,6 +379,9 @@ mod writer {
     impl Drop for Pending {
         fn drop(&mut self) {
             if self.active {
+                if let Some(preview) = &self.preview {
+                    preview.revoke();
+                }
                 let _ = discard_pending(&self.root);
             }
         }
@@ -397,6 +405,7 @@ mod writer {
             let dir = Pending {
                 root: dir.keep(),
                 active: true,
+                preview: None,
             };
             let [a, b, c, d] = [0, 1, 2, 3].map(|i| File::create_new(dir.path().join(filename(i))));
             Ok(Self {
@@ -407,6 +416,18 @@ mod writer {
                 buf: Vec::with_capacity(BLOCK * 8),
                 budget,
             })
+        }
+
+        pub(in crate::prepared_stems) fn preview(
+            &mut self,
+            expected: u64,
+        ) -> Result<ProgressivePages> {
+            if self.frames != 0 || self.dir.preview.is_some() {
+                return Err("Preview must start before preparation".into());
+            }
+            let (producer, reader) = progressive::Producer::start(self.dir.path(), expected)?;
+            self.dir.preview = Some(producer);
+            Ok(reader)
         }
 
         pub(in crate::prepared_stems) fn push(
@@ -426,6 +447,7 @@ mod writer {
                 if cancel() {
                     return Err("cancelled".into());
                 }
+                let mut preview_hash = self.dir.preview.as_ref().map(|_| Sha256::new());
                 for (i, file) in self.files.iter_mut().enumerate() {
                     self.buf.clear();
                     for frame in chunk {
@@ -438,6 +460,12 @@ mod writer {
                     }
                     self.hashes[i].update(&self.buf);
                     file.write_all(&self.buf)?;
+                    if let Some(hash) = &mut preview_hash {
+                        hash.update(&self.buf);
+                    }
+                }
+                if let (Some(producer), Some(hash)) = (&self.dir.preview, preview_hash) {
+                    producer.append(chunk.len(), hash.finalize().into())?;
                 }
             }
             self.frames = next;
@@ -486,7 +514,11 @@ mod writer {
                 return Err("cancelled".into());
             }
             space.repair()?;
-            fs::rename(root, &target)?;
+            if let Some(preview) = &self.dir.preview {
+                preview.rename(root, &target)?;
+            } else {
+                fs::rename(root, &target)?;
+            }
             let mut pending = self.dir;
             pending.root = target;
             // The marker makes this directory invisible to normal lookups.
@@ -496,7 +528,11 @@ mod writer {
             if prepared.snapshot() != expected {
                 return Err("Stem package changed at publication".into());
             }
-            // The final payload scan can outlast a same-size source replacement.
+            if let Some(preview) = &pending.preview {
+                preview.pin(prepared.deck_lease())?;
+            }
+            // Both the final scan and a pending preview read can outlast
+            // cancellation or a same-size source replacement.
             identity.verify_path(source, cancel)?;
             if cancel() {
                 return Err("cancelled".into());

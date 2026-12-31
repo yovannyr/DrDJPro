@@ -70,17 +70,37 @@ impl DeckPages {
         let expected = self.digests.get(page).ok_or("Outside prepared stems")?;
         let start = page * BLOCK;
         let n = (self.bundle.manifest.frames as usize - start).min(BLOCK);
-        let mut digest = Sha256::new();
-        let data = &mut self.buffer[..n * 8];
-        for (i, file) in self.bundle.files.iter_mut().enumerate() {
-            file.seek(SeekFrom::Start((start * 8) as u64))?;
-            file.read_exact(data)?;
-            digest.update(&*data);
-            super::decode(i, data, &mut self.samples[..n])?;
-        }
-        if <[u8; 32]>::from(digest.finalize()) != *expected {
-            return Err("Stem page changed after validation".into());
-        }
+        read_page(
+            &mut self.bundle.files,
+            page,
+            n,
+            *expected,
+            &mut self.buffer,
+            &mut self.samples,
+        )?;
         Ok(&self.samples[..n])
     }
+}
+
+pub(super) fn read_page(
+    files: &mut [std::fs::File; 4],
+    page: usize,
+    n: usize,
+    expected: [u8; 32],
+    buffer: &mut [u8],
+    samples: &mut [[f32; 8]],
+) -> Result<()> {
+    let start = page * BLOCK;
+    let mut digest = Sha256::new();
+    let data = &mut buffer[..n * 8];
+    for (i, file) in files.iter_mut().enumerate() {
+        file.seek(SeekFrom::Start((start * 8) as u64))?;
+        file.read_exact(data)?;
+        digest.update(&*data);
+        super::decode(i, data, &mut samples[..n])?;
+    }
+    if <[u8; 32]>::from(digest.finalize()) != expected {
+        return Err("Stem page changed after validation".into());
+    }
+    Ok(())
 }

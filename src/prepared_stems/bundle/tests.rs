@@ -293,3 +293,150 @@ fn indexed_deck_requires_exact_snapshot_and_checks_pages_after_open() -> Result<
     assert!(open(&index.bytes).is_err());
     Ok(())
 }
+
+#[test]
+fn progressive_reads_aligned_pages_before_and_during_atomic_publication() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cache = dir.path();
+    let source = cache.join("source");
+    fs::write(&source, INPUT)?;
+    let mut writer = Writer::new(cache, BUDGET)?;
+    let mut reader = writer.preview((2 * BLOCK + 3) as u64)?;
+    assert_eq!(reader.available()?, 0);
+    assert!(reader.load(0)?.is_none());
+    assert!(writer.preview(3).is_err());
+    let first = vec![[0.125, -0.5, 0.25, 0.5, 0.01, -0.125, 0.3, -0.3]; BLOCK];
+    writer.push(&first, &|| false)?;
+    assert_eq!(reader.available()?, 1);
+    assert_eq!(reader.load(0)?.unwrap(), first);
+    assert!(reader.load(1)?.is_none());
+    assert!(reopen(cache).is_err());
+    let second = vec![[-0.25; 8]; BLOCK + 3];
+    writer.push(&second, &|| false)?;
+    assert_eq!(reader.available()?, 3);
+    assert_eq!(reader.load(2)?.unwrap(), &second[BLOCK..]);
+    assert!(reopen(cache).is_err());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let finished = stop.clone();
+    let task = std::thread::spawn(move || {
+        let mut once = true;
+        while !finished.load(std::sync::atomic::Ordering::Acquire) {
+            assert_eq!(reader.load(1).unwrap().unwrap(), &second[..BLOCK]);
+            if once {
+                tx.send(()).unwrap();
+                once = false;
+            }
+            std::thread::yield_now();
+        }
+        reader
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5))?;
+    let package = writer.publish(&source, Sha256::digest(INPUT).into(), &|| false);
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    let mut reader = task.join().unwrap();
+    let package = package?;
+    assert_eq!(package.snapshot(), reopen(cache)?.snapshot());
+    drop(package);
+    assert_eq!(reader.load(0)?.unwrap(), first);
+    assert_eq!(reader.load(2)?.unwrap().len(), 3);
+    assert!(reader.load(3)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn progressive_abandonment_length_mismatch_and_cancel_revoke_existing_reads() -> Result<()> {
+    for case in 0..4 {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        let source = cache.join("source");
+        fs::write(&source, INPUT)?;
+        let mut writer = Writer::new(cache, BUDGET)?;
+        let mut reader = writer.preview((BLOCK + 2) as u64)?;
+        writer.push(&vec![[0.1; 8]; BLOCK], &|| false)?;
+        assert!(reader.load(0)?.is_some());
+        match case {
+            0 => drop(writer),
+            1 => assert!(writer
+                .publish(&source, Sha256::digest(INPUT).into(), &|| false)
+                .is_err()),
+            2 => {
+                assert!(writer.push(&[[0.1; 8]; 3], &|| false).is_err());
+                drop(writer);
+            }
+            _ => {
+                writer.push(&[[0.1; 8]; 2], &|| false)?;
+                assert!(writer
+                    .publish(&source, Sha256::digest(INPUT).into(), &|| true)
+                    .is_err());
+            }
+        }
+        assert!(reader.available().is_err());
+        assert!(reader.load(0).is_err());
+        assert!(!cache.join(PARTIAL).exists());
+        assert!(reopen(cache).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn progressive_rejects_modified_lane_and_retains_offline_cache_priority() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cache = dir.path();
+    let source = cache.join("source");
+    fs::write(&source, INPUT)?;
+    let mut writer = Writer::new(cache, BUDGET)?;
+    let mut reader = writer.preview(8)?;
+    writer.push(&[[0.3; 8]; 8], &|| false)?;
+    fs::write(cache.join(PARTIAL).join(filename(2)), [0; 64])?;
+    assert!(reader.load(0).is_err());
+    let media = Sha256::digest(INPUT).into();
+    assert!(writer.publish(&source, media, &|| false).is_err());
+    assert!(reader.available().is_err());
+    let ready = publish(cache, &[[0.25; 8]; 8])?;
+    let mut never = |_| -> Result<()> { panic!("cache or invalid input cannot start preview") };
+    let hit = PreparedStems::preview_in(&source, cache, media, 8, &|| false, &mut never)?;
+    assert_eq!(hit.snapshot(), ready.snapshot());
+    assert!(PreparedStems::preview_in(&source, cache, media, 9, &|| false, &mut never).is_err());
+    assert!(PreparedStems::preview_in(&source, cache, [0; 32], 8, &|| false, &mut never).is_err());
+    assert!(PreparedStems::preview_in(&source, cache, media, 8, &|| true, &mut never).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires local FFmpeg with fd protocol"]
+fn progressive_decoder_reads_verified_handle_instead_of_a_reopened_path() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("input.wav");
+    let mut wav = b"RIFF".to_vec();
+    wav.extend(52_u32.to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16_u32.to_le_bytes());
+    wav.extend(1_u16.to_le_bytes());
+    wav.extend(2_u16.to_le_bytes());
+    wav.extend(44100_u32.to_le_bytes());
+    wav.extend(176400_u32.to_le_bytes());
+    wav.extend(4_u16.to_le_bytes());
+    wav.extend(16_u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend(16_u32.to_le_bytes());
+    for x in [16384_i16, -8192, 0, 0, 0, 0, 0, 0] {
+        wav.extend(x.to_le_bytes());
+    }
+    fs::write(&source, wav)?;
+    let run = |pinned: bool| -> Result<Vec<u8>> {
+        let child = if pinned {
+            super::super::decoder(&dir.path().join("nonexistent"), Some(File::open(&source)?))?
+        } else {
+            super::super::decoder(&source, None)?
+        };
+        let output = child.wait_with_output()?;
+        assert!(output.status.success());
+        Ok(output.stdout)
+    };
+    let expected = run(false)?;
+    assert_eq!(expected.len(), 32);
+    assert_eq!(expected[..4], 0.5f32.to_le_bytes());
+    assert_eq!(run(true)?, expected);
+    Ok(())
+}

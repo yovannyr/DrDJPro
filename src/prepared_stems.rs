@@ -1,6 +1,8 @@
 //! Worker-only content-addressed four-stem cache. Up to 100 completed sets
 //! share a byte budget. One staged set is bounded separately on the same drive.
 mod bundle;
+#[cfg(feature = "ml-import")]
+pub use bundle::ProgressivePages;
 pub use bundle::{DeckIndex, DeckPages, IndexedDeck, Meter as StemMeter, PAGE_FRAMES};
 mod catalog;
 mod maintenance;
@@ -753,16 +755,10 @@ impl PreparedStems {
         }
         #[cfg(feature = "ml-import")]
         {
-            let setting = |k| {
-                std::env::var_os(k)
-                    .map(std::path::PathBuf::from)
-                    .filter(|p| p.is_absolute())
-                    .ok_or_else(|| format!("Missing absolute {k}"))
-            };
             StemCache::prepare_file_progress(
                 source,
                 &cache_directory()?,
-                || Ok((setting("DRDJ_STEM_MODELS")?, setting("DRDJ_ORT_LIBRARY")?)),
+                installation,
                 cancel,
                 &mut progress,
             )
@@ -893,6 +889,131 @@ impl PreparedStems {
 }
 
 #[cfg(feature = "ml-import")]
+fn installation() -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let setting = |k| {
+        std::env::var_os(k)
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| format!("Missing absolute {k}"))
+    };
+
+    Ok((setting("DRDJ_STEM_MODELS")?, setting("DRDJ_ORT_LIBRARY")?))
+}
+
+#[cfg(feature = "ml-import")]
+struct PreviewRequest<'a> {
+    input: File,
+    frames: u64,
+    connect: &'a mut dyn FnMut(ProgressivePages) -> Result<()>,
+}
+
+#[cfg(feature = "ml-import")]
+impl PreparedStems {
+    /// Explicit local Prepare with a worker-only, revocable read-ahead feed.
+    /// The caller checks the selected mode and device grant before scheduling.
+    /// A valid cache hit returns immediately and never invokes the callback.
+    pub fn prepare_with_preview(
+        source: &Path,
+        media: [u8; 32],
+        frames: u64,
+        cancel: impl Fn() -> bool,
+        mut connect: impl FnMut(ProgressivePages) -> Result<()>,
+    ) -> Result<Self> {
+        Self::preview_in(
+            source,
+            &cache_directory()?,
+            media,
+            frames,
+            &cancel,
+            &mut connect,
+        )
+    }
+
+    fn preview_hit(self, frames: u64) -> Result<Self> {
+        if self.frame_count() != frames {
+            return Err("Stem preview does not match the deck clock".into());
+        }
+        Ok(self)
+    }
+
+    fn preview_in(
+        source: &Path,
+        cache: &Path,
+        media: [u8; 32],
+        frames: u64,
+        cancel: &dyn Fn() -> bool,
+        connect: &mut dyn FnMut(ProgressivePages) -> Result<()>,
+    ) -> Result<Self> {
+        if cancel() || !cache.is_absolute() || !(1..=MAX_FRAMES).contains(&frames) {
+            return Err("Invalid or cancelled stem preview".into());
+        }
+        // Hash and decode the same handle. On the currently supported
+        // Windows CPU target also exclude writers and replacement throughout.
+        #[cfg(windows)]
+        let mut input = {
+            use std::os::windows::fs::OpenOptionsExt;
+            File::options().read(true).share_mode(1).open(source)?
+        };
+        #[cfg(not(windows))]
+        let mut input = open_input(source)?;
+        let hashes = SourceHashes::read(&mut input, cancel)?;
+        if hashes.media != media {
+            return Err("Source differs from loaded deck".into());
+        }
+        if let Some(hit) = Self::lookup_path(source, cache, &hashes, cancel)? {
+            return hit.preview_hit(frames);
+        }
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        input.rewind()?;
+        let (models, runtime) = installation()?;
+        let preview = PreviewRequest {
+            input,
+            frames,
+            connect,
+        };
+        StemCache::prepare_cache_miss(
+            source,
+            cache,
+            &hashes,
+            (&models, &runtime),
+            cancel,
+            &mut |_| {},
+            Some(preview),
+        )
+    }
+}
+
+#[cfg(feature = "ml-import")]
+fn decoder(source: &Path, pinned: Option<File>) -> Result<std::process::Child> {
+    let mut command = Command::new("ffmpeg");
+    command.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-threads",
+        "1",
+        "-protocol_whitelist",
+    ]);
+    if let Some(input) = pinned {
+        // fd: keeps seekability for local containers and never reopens a path.
+        command
+            .args(["fd,pipe", "-fd", "0", "-i", "fd:"])
+            .stdin(Stdio::from(input));
+    } else {
+        command.args(["file,pipe", "-i"]).arg(source);
+    }
+    Ok(command
+        .args([
+            "-map", "0:a:0", "-ac", "2", "-ar", "44100", "-f", "f32le", "-",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()?)
+}
+
+#[cfg(feature = "ml-import")]
 impl StemCache {
     /// Prepare from the original file. A hit opens its existing snapshot before
     /// loading any model. Publish only after EOF, decoder success and a final
@@ -929,10 +1050,10 @@ impl StemCache {
             source,
             cache,
             &hashes,
-            models.as_ref(),
-            runtime.as_ref(),
+            (models.as_ref(), runtime.as_ref()),
             &cancel,
             &mut progress,
+            None,
         )
     }
 
@@ -941,10 +1062,10 @@ impl StemCache {
         source: &Path,
         cache: &Path,
         hashes: &SourceHashes,
-        models: &Path,
-        runtime: &Path,
+        (models, runtime): (&Path, &Path),
         cancel: &dyn Fn() -> bool,
         progress: &mut dyn FnMut(u64),
+        preview: Option<PreviewRequest<'_>>,
     ) -> Result<PreparedStems> {
         std::fs::create_dir_all(cache)?;
         let original = source.canonicalize()?;
@@ -956,7 +1077,10 @@ impl StemCache {
         }
         let _reservation = reserve_writer(cache)?;
         if let Some(hit) = PreparedStems::lookup_path(source, cache, hashes, cancel)? {
-            return Ok(hit);
+            return match preview {
+                Some(request) => hit.preview_hit(request.frames),
+                None => Ok(hit),
+            };
         }
         if cancel() {
             return Err("cancelled".into());
@@ -969,24 +1093,17 @@ impl StemCache {
         if cancel() {
             return Err("cancelled".into());
         }
-        let mut child = Command::new("ffmpeg")
-            .args([
-                "-nostdin",
-                "-v",
-                "error",
-                "-xerror",
-                "-protocol_whitelist",
-                "file,pipe",
-                "-threads",
-                "1",
-                "-i",
-            ])
-            .arg(source)
-            .args([
-                "-map", "0:a:0", "-ac", "2", "-ar", "44100", "-f", "f32le", "-",
-            ])
-            .stdout(Stdio::piped())
-            .spawn()?;
+        let pinned = if let Some(request) = preview {
+            let pages = writer.preview(request.frames)?;
+            (request.connect)(pages)?;
+            if cancel() {
+                return Err("cancelled".into());
+            }
+            Some(request.input)
+        } else {
+            None
+        };
+        let mut child = decoder(source, pinned)?;
         let mut frames = 0u64;
         let result = separator.stream(
             child.stdout.take().expect("piped stdout"),
