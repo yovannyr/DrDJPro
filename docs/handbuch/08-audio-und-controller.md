@@ -68,6 +68,24 @@ Bewege bei pausierten Decks einen Kanalfader am Controller. Kontrolliere am Bild
 
 Setze am Übungstitel den ersten Hot Cue und lade einen kurzen Klang in den Sampler. Spiele dasselbe Hardware-Pad einmal in jedem Modus. Beobachte die Abspielposition des Decks. Beim Sampler-Einsatz spielt der Track weiter, beim Sprung zum Hot Cue verändert sich seine Position.
 
+## Vorbereitete Stems auf Deck A und B steuern
+
+Lade einen Titel mit [geprüftem Paket](06-vorbereitung.md#vorbereitete-stems-auf-dem-intel-mac-nutzen). Die Stem-Leiste zeigt für jedes Deck den Zustand. Deck C und D spielen bei vier Decks reguläres Audio. Zum Üben beginnst du mit einem leisen Kopfhörersignal und heruntergeregelter PA.
+
+| Spur | Deck A | Deck B | Denon im Stem-Modus |
+|---|---|---|---|
+| Gesang | F5 | Umschalt+F5 | Pad 1 |
+| Schlagzeug | F6 | Umschalt+F6 | Pad 2 |
+| Bass | F7 | Umschalt+F7 | Pad 3 |
+| Übrige | F8 | Umschalt+F8 | Pad 4 |
+| Original | F9 | Umschalt+F9 | **Original** am Bildschirm |
+
+Außerhalb des Mixerdialogs schaltest du mit der jeweiligen Taste eine Spur stumm oder wieder zu. Bei aktivem Solo änderst du damit die Solo-Gruppe. Im **Stem-Mixer** wählst du Deck A oder B, regelst die Lautstärke der einzelnen Spuren und kannst **Solo**, **A cappella** oder **Instrumental** wählen. Über **Original** hörst du wieder die normale Aufnahme. Zum Vorhören einer einzelnen Spur aktivierst du **Stems verwenden** und den Kopfhörer der Spur. Kontrolliere den Kopfhörerweg getrennt vom Master.
+
+Beim verbundenen DN-MC4000 lässt du alle Pads los und wählst **MC** in der Stem-Leiste des gewünschten Decks. **MC ✓** zeigt die aktive Belegung an. Drücke die vier Pads ohne SHIFT. Über **MC ✓** kehrst du zur vorherigen Belegung zurück. Eine neue Umschaltgeste am Controller ist noch nicht bestätigt. Prüfe vor dem Auftritt beide Decks, LEDs, SHIFT, Wiederverbindung und die getrennten Ausgänge am realen Gerät. Die physische Abnahme steht aus.
+
+**Automatisch** bevorzugt vorhandene Pakete. **Beim Laden** und **Auf Knopfdruck** benötigen eine gesonderte Freigabe für das konkrete Gerät und Audiosetup. Die Auswahl im Menü und **Gerät testen** allein schalten diese Modi nicht frei. Derzeit liegt keine solche Freigabe vor. Nutze bei ungeklärter Leistung **Nur vorbereitet** oder **Stems aus**.
+
 ## USB-Gerät identifizieren und HID-Profil laden
 
 Öffne Einstellungen → MIDI-Controller…. Drücke im USB-GERÄTEFINDER auf AKTUALISIEREN und suche das Gerät anhand der Hersteller- und Produktkennung sowie der Busadresse. GERÄTEZEICHEN KLEINLESEN fragt zusätzliche Angaben ab. Damit kannst du etwa zwei ähnlich benannte Geräte unterscheiden.

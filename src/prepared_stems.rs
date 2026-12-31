@@ -710,7 +710,7 @@ impl PreparedStems {
             pcm.clear();
             for frame in block {
                 let mut bytes = [0; 16];
-                for (pair, x) in bytes.chunks_exact_mut(2).zip(frame) {
+                for (pair, x) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(frame) {
                     pair.copy_from_slice(&((x * 32768.).round() as i16).to_le_bytes());
                 }
                 pcm.push(bytes);

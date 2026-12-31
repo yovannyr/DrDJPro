@@ -61,11 +61,11 @@ fn stem_controls_on_four_and_eight_pad_profiles() {
         );
         let device = settings.devices.entry(name.into()).or_default();
         for deck in [0, 1] {
-            for i in 0..pads {
+            for (i, &cue) in CUE_PADS[..pads].iter().enumerate() {
                 // Explicitly reassign only the selected performance row.
                 let key = defaults
                     .iter()
-                    .find(|b| b.target == CUE_PADS[i] && b.deck == deck)
+                    .find(|b| b.target == cue && b.deck == deck)
                     .unwrap()
                     .key;
                 device.custom.push(Binding {

@@ -7337,3 +7337,12 @@ msgstr "Live verified · On load locked"
 
 msgid "On load and live verified"
 msgstr "On load and live verified"
+
+msgid "Include all originals"
+msgstr "Include all originals"
+
+msgid "Toggle full original"
+msgstr "Toggle full original"
+
+msgid "Include prepared stems (local only)"
+msgstr "Include prepared stems (local only)"

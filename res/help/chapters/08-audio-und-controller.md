@@ -32,6 +32,10 @@ Wähle bei Verbindungsproblemen MIDI NEU VERBINDEN. Meldet die App mehrere gleic
 - Pads. In Classic zeigt die Schaltfläche MC: HOT CUES oder MC: SAMPLER den Modus der vier Hardware-Pads für jedes Deck. Drücke sie, um zu wechseln. Im Hot-Cue-Modus setzen oder spielen die Pads die Cues 1 bis 4. Mit SHIFT löschst du den jeweiligen Punkt. Im Sampler-Modus starten die Pads die vier Samples der gemeinsamen Bank. Mit SHIFT stoppst du den betreffenden Clip.
 - Effekte. Die drei FX-Tasten schalten die Effektplätze des Decks. Solange in FX die Option Legacy knobs: Wet / Feedback / Time aktiv ist, regeln die drei Knöpfe die Delay-Parameter des ersten Platzes. Schalte die Option aus, damit jeder Regler die Intensität seines eigenen Effektplatzes ändert.
 
+## Vorbereitete Stems auf Deck A und B
+Außerhalb des Mixerdialogs schalten F5 bis F8 Gesang, Schlagzeug, Bass und Übrige auf Deck A um. Bei aktivem Solo änderst du die Gruppe. F9 stellt das Original wieder her. Halte für Deck B die Umschalttaste. Deck C und D spielen reguläres Audio.
+Lasse am DN-MC4000 alle Pads los. Wähle MC in der Stem-Leiste eines Decks. Pad 1 bis 4 folgen derselben Reihenfolge. Über MC ✓ kommst du zur vorherigen Belegung zurück. Prüfe SHIFT, LEDs, Wiederverbindung, Kopfhörer und PA am Gerät. Die Hardwareabnahme steht aus. Beim Laden und Auf Knopfdruck sind ohne Gerätefreigabe gesperrt.
+
 ## USB-Gerät identifizieren und HID-Profil laden
 
 Öffne Einstellungen → MIDI-Controller…. Drücke im USB-GERÄTEFINDER auf AKTUALISIEREN und suche das Gerät anhand der Hersteller- und Produktkennung sowie der Busadresse. GERÄTEZEICHEN KLEINLESEN fragt zusätzliche Angaben ab. Damit kannst du etwa zwei ähnlich benannte Geräte unterscheiden.

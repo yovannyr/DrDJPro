@@ -20,7 +20,8 @@ Open Clip check in Prepare for the selected track. After the scan, you can selec
 
 ## Use Optional Beat Models and Stems
 A build with ml-import can suggest a model-based beat grid during import or analysis. For this, FFmpeg, the ONNX runtime under DRDJ_ORT_LIBRARY, and the beat models under DRDJ_BEAT_MODELS must be configured. If Neural grid BPM proposal appears, check the suggestion in the Deck's Grid Editor and save the grid if the downbeats are correct.
-For vocals, drums, bass, and other instruments, stem separation additionally requires the models under DRDJ_STEM_MODELS and a writable folder under DRDJ_STEM_CACHE. Analyze the recording to prepare the separated tracks for supported tools. On the command line, --stem-mix accepts the source file and four proportions between 0 and 1 in this order. With 1 0 0 0 you get only vocals. The stereo output in f32le format at 44.1 kHz can be saved as WAV with FFmpeg. The decks use the regular music file.
+Mark tracks in Prepare before opening Tools → Stem mixer. Select Prepared only, then Prepare queue → Marked tracks → Check cache. Playback requires the unchanged original and a matching package. The desktop installer includes no AI model. Routine analysis and import do not create stems.
+Creating stems requires a reviewed ML build, approved models, runtime and FFmpeg. Load a track on deck A or B, select that deck and Automatic, then choose Prepare stems. For a batch, choose Prepare all in the queue. Approval for the weights is pending.
 
 ## Find next tracks with the local assistant
 Once the library assistant is set up, the Similar and Transition actions appear in Prepare. Select an analyzed track and choose Similar for a similar track or Transition for a transition suggestion. Read the reasoning in the status bar and load your favorite for preview.

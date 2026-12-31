@@ -2593,7 +2593,7 @@ msgid "Measure loudness"
 msgstr "Lautstärke messen"
 
 msgid "Measure size"
-msgstr "Taktgröße"
+msgstr "Paketgröße ermitteln"
 
 msgid "Melody"
 msgstr "Melodie"
@@ -7337,3 +7337,12 @@ msgstr "Live geprüft · Beim Laden gesperrt"
 
 msgid "On load and live verified"
 msgstr "Beim Laden und Live geprüft"
+
+msgid "Include all originals"
+msgstr "Alle Originale einbeziehen"
+
+msgid "Toggle full original"
+msgstr "Original ein- oder ausschließen"
+
+msgid "Include prepared stems (local only)"
+msgstr "Vorbereitete Stems einbeziehen (nur lokal)"

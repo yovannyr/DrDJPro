@@ -32,6 +32,10 @@ En caso de problemas de conexión, selecciona RECONECTAR MIDI. Si la app informa
 - Pads. En Classic, el botón MC: HOT CUES o MC: SAMPLER muestra el modo de los cuatro pads de hardware para cada deck. Presiónalo para cambiar. En el modo Hot-Cue, los pads establecen o reproducen los Cues 1 a 4. Con SHIFT borras el punto respectivo. En el modo Sampler, los pads inician las cuatro muestras de la banca compartida. Con SHIFT detienes el clip correspondiente.
 - Efectos. Las tres teclas FX activan los espacios de efectos del deck. Mientras en FX la opción Legacy knobs: Wet / Feedback / Time está activa, los tres botones regulan los parámetros de Delay del primer espacio. Desactiva la opción para que cada control cambie la intensidad de su propio espacio de efectos.
 
+## Stems preparados en los decks A y B
+Fuera del mezclador, F5 a F8 activan o silencian la voz, la batería, el bajo y el resto en el deck A. Con Solo activo cambian el grupo. F9 recupera el original. Mantén pulsada Mayús para el deck B. Los decks C y D reproducen audio normal.
+Suelta todos los pads del DN-MC4000. Selecciona MC en la barra de stems del deck. Los pads 1 a 4 siguen el mismo orden. Pulsa MC ✓ para volver al banco anterior. Comprueba SHIFT, los LED, la reconexión, los auriculares y la salida de PA en el equipo. Sigue pendiente la validación física. Los modos de separación al cargar o bajo demanda requieren autorización del dispositivo.
+
 ## Identificar dispositivo USB y cargar perfil HID
 
 Abre Configuración → Controlador MIDI…. En BUSCADOR DE DISPOSITIVOS USB, pulsa ACTUALIZAR y busca el dispositivo mediante la identificación del fabricante y del producto, así como la dirección del bus. LEER CADENAS DEL DISPOSITIVO solicita información adicional. Con ello puedes distinguir, por ejemplo, dos dispositivos con nombres similares.

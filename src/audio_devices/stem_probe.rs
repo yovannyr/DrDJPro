@@ -289,7 +289,7 @@ fn stress(setup: &Setup, stop: &AtomicBool) -> Option<Duration> {
         }
         for deck in 0..usize::from(setup.decks) {
             let sample = std::hint::black_box(impulse[(frame + deck * 17) % 4096]);
-            for lane in sample.chunks_exact(2) {
+            for lane in sample.as_chunks::<2>().0 {
                 for i in 0..2 {
                     sum[i] = sum[i] * 0.98 + lane[i];
                 }

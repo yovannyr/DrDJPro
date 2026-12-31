@@ -1052,3 +1052,18 @@ test('Hardware: fast relative timing never compensates for blocked original play
     assert.equal(checkHardware(d).status, 2);
   }
 });
+
+test('Stem controls and local package labels have all three bundled translations', () => {
+  const read = path => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
+  const keys = new Set();
+  for (const file of ['ui/stem-control.slint', 'ui/portable-set.slint']) {
+    for (const match of read(file).matchAll(/@tr\(("(?:[^"\\]|\\.)*")\)/g)) keys.add(match[1]);
+  }
+  assert.ok(keys.has('"Include prepared stems (local only)"'));
+  for (const lang of ['de', 'en', 'es']) {
+    const po = read('translations/x-drdj-' + lang + '/LC_MESSAGES/drdjpro-ui-spike.po');
+    const entries = new Map(Array.from(po.matchAll(/^msgid (".+")\r?\nmsgstr "(.+)"\r?$/gm),
+      ([, key, value]) => [key, value]));
+    for (const key of keys) assert.ok(entries.get(key)?.trim(), lang + ' ' + key);
+  }
+});
