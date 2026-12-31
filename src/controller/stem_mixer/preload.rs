@@ -6,6 +6,8 @@ struct Probe {
     owner: Weak<Control>,
     generation: u64,
     bound: bool,
+    cancelled: bool,
+    error: slint::SharedString,
 }
 
 #[derive(Default)]
@@ -31,7 +33,50 @@ impl Preload {
             owner,
             generation,
             bound,
+            ..Default::default()
         };
+    }
+
+    pub(super) fn finish(&mut self, index: usize, result: &Result<Reply, String>) {
+        if let Err(message) = result {
+            self.failure(index, message);
+        }
+    }
+
+    fn failure(&mut self, index: usize, message: &str) {
+        let p = &mut self.seen[index];
+        p.cancelled = message == "Cancelled";
+        if !p.cancelled {
+            p.error = message.into();
+        }
+    }
+
+    pub(super) fn lookup(
+        &self,
+        index: usize,
+        owner: &Control,
+        generation: u64,
+    ) -> (StemPhase, slint::SharedString) {
+        let p = &self.seen[index];
+        if p.generation == generation && std::ptr::eq(p.owner.as_ptr(), owner) {
+            if p.cancelled {
+                return (StemPhase::Cancelled, Default::default());
+            }
+            if self.pending[index].is_some() {
+                return (StemPhase::Checking, Default::default());
+            }
+            if !p.error.is_empty() {
+                return (StemPhase::Error, p.error.clone());
+            }
+        }
+        (StemPhase::Unavailable, Default::default())
+    }
+
+    pub(super) fn cancel_lookup(&mut self, index: usize, owner: &Control, generation: u64) {
+        if self.lookup(index, owner, generation).0 == StemPhase::Checking {
+            self.pending[index] = None;
+            self.seen[index].cancelled = true;
+        }
     }
 
     /// An explicit cache lookup can take over an already running background job.
@@ -74,7 +119,10 @@ impl Preload {
                             installed |= control.audio.set(audio).is_ok();
                         }
                     }
-                    _ => {}
+                    Ok(Err(message)) => self.seen[index].error = message.into(),
+                    Err(TryRecvError::Disconnected) => {
+                        self.seen[index].error = "Stem worker stopped.".into()
+                    }
                 }
             } else {
                 self.seen[index] = Probe::default();
@@ -92,6 +140,7 @@ impl Preload {
             let owner = Arc::downgrade(&control);
             self.record(index, owner.clone(), generation, false);
             let Some(stamp) = engine.stem_disk_stamp(id) else {
+                self.failure(index, "Reload the deck.");
                 continue;
             };
             let snap = engine.snapshot(id);
@@ -115,8 +164,9 @@ impl Preload {
                 preset: None,
                 picker: None,
             };
-            if let Ok(job) = Job::spawn(work, generation, owner, None) {
-                self.pending[index] = Some(job);
+            match Job::spawn(work, generation, owner, None) {
+                Ok(job) => self.pending[index] = Some(job),
+                Err(message) => self.failure(index, &message),
             }
         }
         installed

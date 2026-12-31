@@ -1,15 +1,17 @@
 use super::*;
 use crate::{
     stem_control::{Audio, Control, Mix, Strip, NAMES, RATE},
-    DialogPage, StemDialog, StemRow,
+    DialogPage, StemDeckState, StemDialog, StemLane, StemPhase, StemRow,
 };
 use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, StemCatalog};
 use std::sync::{atomic::AtomicBool, Weak};
+mod deck_bar;
 mod files;
 mod preload;
 mod queue;
 mod worker;
 
+const CHANNEL_ERROR: &str = "Stem mixing supports mono and stereo source tracks.";
 const READ_ERROR: &str =
     "Stem read failed. Using the original. Check the cache and reload the deck.";
 
@@ -115,6 +117,7 @@ impl Drop for Job {
 }
 #[derive(Default)]
 pub(super) struct State {
+    displayed: [Weak<Control>; 2],
     deck: i32,
     open: bool,
     detached: bool,
@@ -159,6 +162,12 @@ impl AudioController {
         let d = ui.global::<StemDialog>();
         let weak = Rc::downgrade(self);
         self.wire_batch(&d);
+        let bar = Rc::downgrade(self);
+        d.on_deck_action(move |side, command| {
+            if let Some(c) = bar.upgrade() {
+                c.stem_deck_action(side, command);
+            }
+        });
         d.on_open_editor(move || {
             let Some(c) = weak.upgrade() else { return };
             let Some(ui) = c.ui.upgrade() else { return };
@@ -191,15 +200,7 @@ impl AudioController {
                 .set_rows(c.stems.borrow().rows.clone().into());
             c.refresh_stems();
             if c.stems.borrow().job.is_none() {
-                c.stem_action(
-                    if ui.global::<StemDialog>().get_track().is_empty()
-                        || ui.global::<StemDialog>().get_ready()
-                    {
-                        6
-                    } else {
-                        9
-                    },
-                );
+                c.stem_editor_lookup();
             }
         });
         let weak = Rc::downgrade(self);
@@ -208,9 +209,7 @@ impl AudioController {
                 if c.stems.borrow().job.is_none() {
                     c.stems.borrow_mut().deck = i.clamp(0, 1);
                     c.refresh_stems();
-                    if c.engine.borrow().snapshot(deck(i)).loaded {
-                        c.stem_action(9);
-                    }
+                    c.stem_editor_lookup();
                 }
             }
         });
@@ -264,12 +263,31 @@ impl AudioController {
             c.refresh_stems();
         });
     }
+    // Opening the mixer after a failure or cancellation must preserve
+    // the reason. Only an explicit Check cache or Prepare retries that deck.
+    fn stem_editor_lookup(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<StemDialog>();
+        let view = if d.get_deck() == 0 {
+            d.get_left_stems()
+        } else {
+            d.get_right_stems()
+        };
+        match view.phase {
+            StemPhase::Error => d.set_status(view.reason),
+            StemPhase::Cancelled => d.set_status("Cancelled".into()),
+            StemPhase::Empty | StemPhase::Ready => self.stem_action(6),
+            _ => self.stem_action(9),
+        }
+    }
+
     fn stem_status(&self, s: &str) {
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<StemDialog>().set_status(s.into());
         }
     }
     pub(super) fn refresh_stems(&self) {
+        self.refresh_stem_bars();
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<StemDialog>();
         let mut state = self.stems.borrow_mut();
@@ -282,7 +300,8 @@ impl AudioController {
         let control = e.stem_control(id);
         let audio = control.as_ref().and_then(|c| c.audio.get());
         let current = control.as_ref().map(Arc::downgrade).unwrap_or_default();
-        if !state.owner.ptr_eq(&current) || (audio.is_some() && state.plots.is_empty()) {
+        let changed = !state.owner.ptr_eq(&current);
+        if changed || (audio.is_some() && state.plots.is_empty()) {
             state.plots.clear();
             if let Some(a) = audio {
                 state.plots = a.peaks.iter().map(plot).collect();
@@ -292,13 +311,23 @@ impl AudioController {
         let mix = control.as_ref().map(|c| c.mix()).unwrap_or_default();
         d.set_deck(state.deck);
         let failed = audio.is_some_and(|a| a.failed());
-        d.set_ready(audio.is_some() && !failed);
-        if failed {
-            d.set_status(READ_ERROR.into());
-        } else if d.get_status().as_str() == READ_ERROR {
-            d.set_status("".into());
+        let supported = e.stem_channels_supported(id);
+        let newly_failed = d.get_ready() && failed;
+        d.set_ready(audio.is_some() && !failed && supported);
+        // Keep job outcomes visible. A permanent deck restriction must not
+        // overwrite a subsequent export, queue or cache operation's result.
+        let status = d.get_status();
+        let deck_status = matches!(status.as_str(), READ_ERROR | CHANNEL_ERROR);
+        if changed || newly_failed || status.is_empty() || deck_status {
+            if control.is_some() && !supported {
+                d.set_status(CHANNEL_ERROR.into());
+            } else if failed {
+                d.set_status(READ_ERROR.into());
+            } else if deck_status {
+                d.set_status("".into());
+            }
         }
-        d.set_mixing(mix.enabled && !failed);
+        d.set_mixing(mix.enabled && !failed && supported);
         d.set_busy(state.job.is_some());
         d.set_marked(self.analysis_marks.borrow().len().min(i32::MAX as usize) as i32);
         d.set_track(if snap.loaded {
@@ -311,9 +340,9 @@ impl AudioController {
         } else {
             let secs = (snap.duration.as_secs_f64() * state.ratio.unwrap_or(1.)).ceil() as u64;
             if state.ratio.is_some() {
-                format!("≈ {secs} s · measured extraction rate")
+                format!("Estimated {secs} s · measured extraction rate")
             } else {
-                format!("≈ {secs} s at 1× playback speed · uncalibrated")
+                format!("Estimated {secs} s at 1× playback speed · uncalibrated")
             }
         };
         d.set_estimate(estimate.into());
@@ -522,6 +551,10 @@ impl AudioController {
         Ok(())
     }
     pub(super) fn poll_stems(&self) {
+        self.collect_stem_jobs();
+        self.refresh_stem_bars();
+    }
+    fn collect_stem_jobs(&self) {
         self.engine.borrow().release_failed_stems();
         {
             let mut s = self.stems.borrow_mut();
@@ -619,6 +652,7 @@ impl AudioController {
                 generation,
                 reply.as_ref().is_ok_and(|r| r.bound),
             );
+            s.preload.finish(index, &reply);
         }
         s.job = None;
         let detached = std::mem::take(&mut s.detached);
@@ -816,6 +850,253 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[test]
+    fn deck_bar_keyboard_mouse_status_and_translation_without_hardware() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::{Key, WindowEvent};
+        if !isolated_cache("deck_bar_keyboard_mouse_status_and_translation_without_hardware") {
+            return;
+        }
+        let cache = cache_directory().unwrap();
+        let files = [
+            crate::test_support::wav_file(8100, 4800),
+            crate::test_support::wav_file(8200, 4800),
+        ];
+        let paths = files.each_ref().map(|f| f.path().canonicalize().unwrap());
+        for path in &paths {
+            crate::portable_set::fixture_frames(&cache, path, 4410);
+        }
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(2, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        ui.show().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(850., 600.));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let d = ui.global::<StemDialog>();
+        engine.load_a(&paths[0]).unwrap();
+        engine.load_b(&paths[1]).unwrap();
+        c.poll_stems();
+        assert_eq!(d.get_left_stems().phase, StemPhase::Checking);
+        d.invoke_deck_action(0, 6);
+        wait(&c, || d.get_right_stems().phase == StemPhase::Ready);
+        assert_eq!(d.get_left_stems().phase, StemPhase::Cancelled);
+        engine.load_a(&paths[0]).unwrap();
+        wait(&c, || d.get_left_stems().phase == StemPhase::Ready);
+        let key = |k: Key, shift: bool| {
+            let press = |key: Key| {
+                ui.window()
+                    .dispatch_event(WindowEvent::KeyPressed { text: key.into() })
+            };
+            let release = |key: Key| {
+                ui.window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: key.into() })
+            };
+            if shift {
+                press(Key::Shift)
+            }
+            press(k);
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressRepeated { text: k.into() });
+            release(k);
+            if shift {
+                release(Key::Shift)
+            }
+        };
+        let button = |label: &str| {
+            let mut matches = ElementHandle::find_by_accessible_label(&ui, label);
+            let b = matches.next().unwrap_or_else(|| panic!("missing {label}"));
+            assert!(matches.next().is_none(), "{label}");
+            b
+        };
+        for layout in [
+            crate::LayoutMode::Classic,
+            crate::LayoutMode::Modern,
+            crate::LayoutMode::Performance,
+            crate::LayoutMode::Fluid,
+        ] {
+            ui.set_view_mode(layout);
+            for (locale, deck_name, names) in [
+                (
+                    "x-drdj-de",
+                    "Deck",
+                    ["Gesang", "Schlagzeug", "Bass", "Übrige"],
+                ),
+                ("x-drdj-es", "Mesa", ["Voz", "Batería", "Bajo", "Otros"]),
+                ("x-drdj-en", "Deck", ["Vocals", "Drums", "Bass", "Other"]),
+            ] {
+                slint::select_bundled_translation(locale).unwrap();
+                let mut right = 0.;
+                for side in ["A", "B"] {
+                    for name in names.into_iter().chain(["Original"]) {
+                        let label = format!("{deck_name} {side} · {name}");
+                        let b = button(&label);
+                        let pos = b.absolute_position();
+                        let size = b.size();
+                        assert!(
+                            pos.x >= right - 0.5
+                                && pos.y >= 0.
+                                && pos.y + size.height <= 601.
+                                && size.width >= 24.
+                                && size.height >= 26.
+                                && pos.x + size.width <= 851.,
+                            "{label} {pos:?} {size:?} {right}"
+                        );
+                        right = pos.x + size.width;
+                    }
+                }
+            }
+            ui.invoke_focus_library_tracks();
+            for k in [Key::F5, Key::F6, Key::F7, Key::F8] {
+                key(k, false);
+            }
+            let left = d.get_left_stems();
+            assert_eq!(
+                [left.vocals, left.drums, left.bass, left.other],
+                [StemLane::Muted; 4]
+            );
+            assert!(left.edited && !d.get_right_stems().edited);
+            key(Key::F9, false);
+            assert!(!d.get_left_stems().edited);
+            key(Key::F6, true);
+            assert_eq!(d.get_right_stems().drums, StemLane::Muted);
+            assert!(!d.get_left_stems().edited);
+            key(Key::F9, true);
+            button("Deck A · Vocals").mock_single_click(slint::platform::PointerEventButton::Left);
+            assert_eq!(d.get_left_stems().vocals, StemLane::Muted);
+            assert_eq!(d.get_left_stems().drums, StemLane::On);
+            button("Deck A · Original").invoke_accessible_default_action();
+            assert!(!d.get_left_stems().edited);
+        }
+        ui.set_view_mode(crate::LayoutMode::Classic);
+        for tab in [2, 3, 4] {
+            ui.set_library_tab(tab);
+            assert!(button("Track library area").size().height >= 245.);
+        }
+        ui.set_library_tab(0);
+        ui.set_view_mode(crate::LayoutMode::Fluid);
+        ui.window().set_size(slint::LogicalSize::new(1366., 900.));
+        ui.set_four_decks(true);
+        slint::platform::update_timers_and_animations();
+        let strip = button("Deck A · Vocals");
+        let library = button("Track library area");
+        let rail = ElementHandle::find_by_accessible_label(&ui, "Crossfader")
+            .find(|b| b.size().width >= 279. && b.size().height >= 31.)
+            .expect("four-deck crossfader");
+        assert!(
+            rail.absolute_position().y + rail.size().height <= library.absolute_position().y
+                && library.absolute_position().y + library.size().height
+                    <= strip.absolute_position().y,
+            "crossfader at {:?}, stem controls at {:?}",
+            rail.absolute_position(),
+            strip.absolute_position()
+        );
+        ui.set_four_decks(false);
+        d.invoke_deck_action(1, 5);
+        wait(&c, || c.stems.borrow().job.is_none());
+        assert_eq!(d.get_deck(), 1);
+        d.invoke_action(14);
+        assert_eq!(d.get_right_stems().vocals, StemLane::Solo);
+        key(Key::F9, true);
+        assert!(d.get_right_stems().edited, "mixer blocks deck shortcuts");
+        d.invoke_dismiss();
+        ui.invoke_focus_library_tracks();
+        key(Key::F5, true);
+        // F9 bypassed B's drum mute without destroying it. Clearing
+        // the final solo must restore exactly that previous mix.
+        assert!(d.get_right_stems().edited);
+        assert_eq!(d.get_right_stems().vocals, StemLane::On);
+        assert_eq!(d.get_right_stems().drums, StemLane::Muted);
+        d.invoke_deck_action(1, 5);
+        wait(&c, || c.stems.borrow().job.is_none());
+        d.invoke_action(15);
+        assert_eq!(d.get_right_stems().vocals, StemLane::Muted);
+        assert_eq!(d.get_right_stems().bass, StemLane::Solo);
+        d.invoke_action(16);
+        d.invoke_dismiss();
+        assert!(!d.get_right_stems().edited);
+
+        // A foreground request stays bound to its renderer, even with the editor closed.
+        let missing = crate::test_support::wav_file(8300, 4800);
+        engine.load_a(missing.path()).unwrap();
+        d.invoke_deck_action(0, 0);
+        assert!(!engine.stem_control(DeckId::A).unwrap().active());
+        c.poll_stems();
+        wait(&c, || d.get_left_stems().phase == StemPhase::Unavailable);
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        c.stems.borrow_mut().job = Some(Job {
+            batch: None,
+            rx,
+            cancel: cancel.clone(),
+            percent: Arc::new(AtomicU8::new(42)),
+            owner: Arc::downgrade(&engine.stem_control(DeckId::A).unwrap()),
+            generation: c.library_generation.get(),
+            op: 0,
+            started: Instant::now(),
+            estimate: None,
+        });
+        c.stems.borrow_mut().deck = 0;
+        c.poll_stems();
+        assert_eq!(d.get_left_stems().progress, 42);
+        assert_eq!(d.get_left_stems().phase, StemPhase::Preparing);
+        d.invoke_deck_action(1, 6);
+        assert!(!cancel.load(Ordering::Acquire));
+        let failure = "Prepared stems unavailable (cache). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models.";
+        tx.send(Err(failure.into())).unwrap();
+        c.poll_stems();
+        assert_eq!(d.get_left_stems().phase, StemPhase::Error);
+        assert_eq!(d.get_left_stems().reason.as_str(), failure);
+        d.invoke_deck_action(0, 5);
+        assert_eq!(d.get_status().as_str(), failure);
+        assert!(!d.get_busy());
+        crate::message_text::wire(&ui);
+        for (locale, prefix) in [
+            ("de", "Keine vorbereiteten Stems"),
+            ("es", "No hay stems preparados"),
+        ] {
+            let text = ui
+                .global::<crate::MessageText>()
+                .invoke_lookup(d.get_status(), locale.into());
+            assert!(
+                text.starts_with(prefix) && text.contains("(cache)"),
+                "{text}"
+            );
+        }
+        d.invoke_dismiss();
+        let multi = crate::test_support::wav_samples(&vec![4096; 4800 * 4], 48000, 4);
+        engine.load_a(multi.path()).unwrap();
+        let audio = engine
+            .stem_control(DeckId::B)
+            .unwrap()
+            .audio
+            .get()
+            .unwrap()
+            .clone();
+        assert!(engine
+            .stem_control(DeckId::A)
+            .unwrap()
+            .audio
+            .set(audio)
+            .is_ok());
+        c.poll_stems();
+        assert_eq!(d.get_left_stems().phase, StemPhase::Error);
+        d.invoke_deck_action(0, 5);
+        assert!(!d.get_ready());
+        assert_eq!(d.get_status().as_str(), CHANNEL_ERROR);
+        d.set_status("Stem cache cleared.".into());
+        c.refresh_stems();
+        assert_eq!(d.get_status().as_str(), "Stem cache cleared.");
+        assert!(!d.get_ready());
+        d.invoke_dismiss();
+        assert!(engine.eject(DeckId::A));
+        c.poll_stems();
+        assert_eq!(d.get_left_stems().phase, StemPhase::Empty);
+        assert_eq!(d.get_right_stems().phase, StemPhase::Ready);
     }
 
     #[test]

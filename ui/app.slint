@@ -47,7 +47,8 @@ export { PrepareTimeline, PrepareCue } from "prepare-timeline.slint";
 export { CamelotWheelDialog, WheelKey } from "camelot-wheel.slint";
 export { HarmonyViews, KeyBin } from "harmony-views.slint";
 export { RecordingDialog, RecordingRow } from "recording.slint";
-export { StemDialog, StemRow, StemQueueRow } from "stem-control.slint";
+import { StemDeckBar, StemDialog, StemPhase } from "stem-control.slint";
+export { StemDialog, StemRow, StemQueueRow, StemDeckState, StemPhase, StemLane } from "stem-control.slint";
 export { RemixDialog, RemixRow } from "live-remix.slint";
 import { RecordingDialog } from "recording.slint";
 import { HarmonyViews } from "harmony-views.slint";
@@ -505,9 +506,13 @@ export component AppWindow inherits Window {
     private property <bool> fluid-studio: root.view-mode == LayoutMode.Fluid && !root.four-decks && root.fluid-roomy;
     private property <bool> fluid-roomy: root.fluid-window-width >= (root.four-decks ? 1366px : 1330px);
     private property <length> fluid-pair-extra: root.fluid-roomy ? 0px : 104px;
+    private property <bool> stems-visible: StemDialog.left-stems.phase != StemPhase.empty || StemDialog.right-stems.phase != StemPhase.empty;
+    private property <bool> inline-stems: root.fluid-window-width >= 1330px;
+    private property <length> stem-height: root.inline-stems ? 26px : 54px;
+    private property <length> fluid-available: root.fluid-window-height - (root.stems-visible ? root.stem-height + 4px : 0px);
     private property <length> fluid-height: root.four-decks
-        ? clamp(root.fluid-window-height - 273px, 595px, 623px) + 2 * root.fluid-pair-extra
-        : root.fluid-roomy ? clamp(root.fluid-window-height - 310px, 495px, 582px) : 528px + root.fluid-pair-extra;
+        ? clamp(root.fluid-available - 273px, 595px, 623px) + 2 * root.fluid-pair-extra
+        : root.fluid-roomy ? clamp(root.fluid-available - 310px, 495px, 582px) : 528px + root.fluid-pair-extra;
     private property <length> modern-deck-height: root.view-mode == LayoutMode.Classic ? 0px
         : root.view-mode == LayoutMode.Fluid ? root.fluid-height
         : (root.four-decks ? 920px : 550px);
@@ -1447,6 +1452,16 @@ export component AppWindow inherits Window {
                 return reject;
             }
             if event.text == Key.Escape && root.samp-preview-open { root.close-sample-browser(); return accept; }
+            if !root.shortcuts-blocked && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                let cmd = event.text == Key.F5 ? 0 : event.text == Key.F6 ? 1 : event.text == Key.F7 ? 2
+                    : event.text == Key.F8 ? 3 : event.text == Key.F9 ? 4 : -1;
+                let side = event.modifiers.shift ? 1 : 0;
+                let data = side == 0 ? StemDialog.left-stems : StemDialog.right-stems;
+                if cmd >= 0 && data.phase == StemPhase.ready {
+                    if !event.repeat { StemDialog.deck-action(side, cmd); }
+                    return accept;
+                }
+            }
             if root.sampler-open && !root.samp-preview-open && root.sampler-ready
                 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
                 let pad = root.hot-cue-key-index(event.text);
@@ -2146,7 +2161,12 @@ Rectangle {
         Rectangle {
             visible: root.view-mode == LayoutMode.Classic || root.modern-library-open;
             accessible-role: groupbox; accessible-label: @tr("Track library area"); vertical-stretch: 1;
-            min-height: root.library-expanded ? 360px : root.view-mode == LayoutMode.Fluid ? (root.four-decks && root.fluid-roomy ? 140px : 190px) : 245px;
+            // Keep transport and waveform hit areas stable when a deck is loaded.
+            // Fluid already budgets the strip in its responsive deck height.
+            min-height: root.library-expanded ? 360px : root.view-mode == LayoutMode.Fluid
+                ? (root.four-decks && root.fluid-roomy ? 140px : 190px)
+                : 245px - (root.stems-visible && (root.library-tab == 0 || root.library-tab == 1 || root.library-tab == 5)
+                    ? root.stem-height + 4px : 0px);
             HorizontalLayout { spacing: 6px;
                 crate-panel := CratePanel {
                     studio: root.fluid-studio;
@@ -2389,6 +2409,13 @@ Rectangle {
             retry-save => { root.retry-library-save(); }
         }
             }
+        }
+        // A fixed performance strip above the footer leaves the scroll target
+        // beside the library and the first track's drag origin unchanged.
+        if root.stems-visible : HorizontalLayout {
+            height: root.stem-height; spacing: 8px;
+            StemDeckBar { inline-bar: root.inline-stems; side: 0; state: StemDialog.left-stems; }
+            StemDeckBar { inline-bar: root.inline-stems; side: 1; state: StemDialog.right-stems; }
         }
         HorizontalLayout { height: 24px; spacing: 6px;
             if root.view-mode == LayoutMode.Classic || root.modern-library-open : CrateFooter {

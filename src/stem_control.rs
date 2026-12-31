@@ -217,7 +217,7 @@ impl Mix {
     }
 
     // Monitoring and dry effect settings never replace the program signal.
-    fn edited(self) -> bool {
+    pub(crate) fn edited(self) -> bool {
         self.enabled
             && (self.gains() != [1.; 4] || self.strips.iter().any(|s| s.effect != 0 && s.wet != 0))
     }

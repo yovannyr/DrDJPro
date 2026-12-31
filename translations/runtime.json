@@ -3358,5 +3358,17 @@
   ["{0}; saved monitor profile preserved, session only", "{0}; gespeichertes Monitorprofil beibehalten, nur für die Sitzung", "{0}; perfil de monitor guardado preservado, solo para la sesión", "{0}; saved monitor profile preserved, session only"],
   ["{0}; saved output profiles preserved, routing is session only", "{0}; gespeicherte Ausgabeprofile beibehalten, Routing nur für die Sitzung", "{0}; perfiles de salida guardados preservados, enrutamiento solo para la sesión", "{0}; saved output profiles preserved, routing is session only"],
   ["{0}; session only", "{0}; nur für die Sitzung", "{0}; solo para la sesión", "{0}; session only"],
-  ["{0}–{1} s · {2}{3} · source {4} s", "{0}–{1} s · {2}{3} · Quelle {4} s", "{0}–{1} s · {2}{3} · fuente {4} s", "{0}–{1} s · {2}{3} · source {4} s"]
+  ["{0}–{1} s · {2}{3} · source {4} s", "{0}–{1} s · {2}{3} · Quelle {4} s", "{0}–{1} s · {2}{3} · fuente {4} s", "{0}–{1} s · {2}{3} · source {4} s"],
+  ["Stem read failed. Using the original. Check the cache and reload the deck.", "Stem-Lesefehler. Das Original läuft. Cache prüfen und Deck neu laden.", "Error de lectura de stems. Se reproduce el original. Verifica la caché y vuelve a cargar el deck.", "Stem read failed. Using the original. Check the cache and reload the deck."],
+  ["Prepared stems loaded from verified pages.", "Vorbereitete Stems aus geprüften Blöcken geladen.", "Stems preparados cargados desde bloques verificados.", "Prepared stems loaded from verified pages."],
+  ["Stem source or package changed. Reload the deck before using prepared stems.", "Quelldatei oder Stem-Paket geändert. Deck neu laden.", "Cambió el archivo original o el paquete de stems. Vuelve a cargar el deck.", "Stem source or package changed. Reload the deck before using prepared stems."],
+  ["Stem worker stopped.", "Stem-Verarbeitung gestoppt.", "Se detuvo el procesamiento de stems.", "Stem worker stopped."],
+  ["Cancelled", "Abgebrochen", "Cancelado", "Cancelled"],
+  ["Reload the deck.", "Deck neu laden.", "Vuelve a cargar el deck.", "Reload the deck."],
+  ["Estimated {0} s at 1× playback speed · uncalibrated", "Geschätzt {0} s bei 1× · unkalibriert", "Estimación de {0} s a 1× · sin calibrar", "Estimated {0} s at 1× playback speed · uncalibrated"],
+  ["Estimated {0} s · measured extraction rate", "Geschätzt {0} s · gemessene Trennrate", "Estimación de {0} s · velocidad de separación medida", "Estimated {0} s · measured extraction rate"],
+  ["Prepared stems unavailable ({0}). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models.", "Keine vorbereiteten Stems ({0}). Die Trennung erfordert einen Build mit ml-import, eine lokale ONNX Runtime und vier Spleeter-Modelle.", "No hay stems preparados ({0}). La separación requiere una compilación con ml-import, ONNX Runtime local y cuatro modelos de Spleeter.", "Prepared stems unavailable ({0}). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models."],
+  ["Missing absolute {0}", "Absoluter Pfad für {0} fehlt", "Falta la ruta absoluta de {0}", "Missing absolute {0}"],
+  ["Extraction unavailable", "Trennung nicht verfügbar", "Separación no disponible", "Extraction unavailable"],
+  ["Stem source changed during preparation", "Quelldatei während der Vorbereitung geändert", "El archivo original cambió durante la preparación", "Stem source changed during preparation"]
 ]

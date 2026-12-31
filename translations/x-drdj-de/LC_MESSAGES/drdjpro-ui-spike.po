@@ -7184,3 +7184,75 @@ msgstr "Browser-Link"
 
 msgid "Select TV above, then Send live"
 msgstr "Oben TV wählen, dann Live senden"
+
+msgid "All"
+msgstr "Alle"
+
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+msgid "Check cache"
+msgstr "Cache prüfen"
+
+msgid "Error"
+msgstr "Fehler"
+
+msgid "Filtered crate"
+msgstr "Gefilterte Crate"
+
+msgid "Marked tracks"
+msgstr "Markierte Titel"
+
+msgid "Not prepared"
+msgstr "Nicht vorbereitet"
+
+msgid "Open playlist"
+msgstr "Geöffnete Playlist"
+
+msgid "Partial"
+msgstr "Unvollständig"
+
+msgid "Pause after track"
+msgstr "Nach Titel pausieren"
+
+msgid "Pin"
+msgstr "Schützen"
+
+msgid "Prepare all"
+msgstr "Alle vorbereiten"
+
+msgid "Protected playlists"
+msgstr "Geschützte Playlists"
+
+msgid "Queued"
+msgstr "Eingereiht"
+
+msgid "Release selected pin"
+msgstr "Ausgewählten Schutz aufheben"
+
+msgid "Run next"
+msgstr "Als Nächstes"
+
+msgid "Stale"
+msgstr "Veraltet"
+
+msgid "Unpin"
+msgstr "Schutz aufheben"
+
+msgid "Working"
+msgstr "In Arbeit"
+
+msgid "Empty deck"
+msgstr "Leeres Deck"
+
+msgid "Prepared stems"
+msgstr "Vorbereitete Stems"
+
+msgid "Muted"
+msgstr "Stumm"
+
+msgid "Acapella"
+msgstr "A cappella"
+
+msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+msgstr "Außerhalb des Mixers: F5–F8 stumm oder aktive Sologruppe ändern · F9 Original · Umschalt für Deck B"

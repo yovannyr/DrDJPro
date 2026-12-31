@@ -7184,3 +7184,75 @@ msgstr "Browser link"
 
 msgid "Select TV above, then Send live"
 msgstr "Select TV above, then Send live"
+
+msgid "All"
+msgstr "All"
+
+msgid "Cancelled"
+msgstr "Cancelled"
+
+msgid "Check cache"
+msgstr "Check cache"
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Filtered crate"
+msgstr "Filtered crate"
+
+msgid "Marked tracks"
+msgstr "Marked tracks"
+
+msgid "Not prepared"
+msgstr "Not prepared"
+
+msgid "Open playlist"
+msgstr "Open playlist"
+
+msgid "Partial"
+msgstr "Partial"
+
+msgid "Pause after track"
+msgstr "Pause after track"
+
+msgid "Pin"
+msgstr "Pin"
+
+msgid "Prepare all"
+msgstr "Prepare all"
+
+msgid "Protected playlists"
+msgstr "Protected playlists"
+
+msgid "Queued"
+msgstr "Queued"
+
+msgid "Release selected pin"
+msgstr "Release selected pin"
+
+msgid "Run next"
+msgstr "Run next"
+
+msgid "Stale"
+msgstr "Stale"
+
+msgid "Unpin"
+msgstr "Unpin"
+
+msgid "Working"
+msgstr "Working"
+
+msgid "Empty deck"
+msgstr "Empty deck"
+
+msgid "Prepared stems"
+msgstr "Prepared stems"
+
+msgid "Muted"
+msgstr "Muted"
+
+msgid "Acapella"
+msgstr "Acapella"
+
+msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+msgstr "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"

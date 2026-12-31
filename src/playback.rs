@@ -2892,6 +2892,13 @@ impl DualDeckEngine {
     pub fn monitor_settings(&self) -> crate::output_routing::MonitorSettings {
         self.monitor_settings.get()
     }
+    pub(crate) fn stem_channels_supported(&self, id: DeckId) -> bool {
+        self.decks[id.index()]
+            .borrow()
+            .track
+            .as_ref()
+            .is_some_and(|t| t.samples.channels() <= 2)
+    }
     pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<crate::stem_control::DeckSource> {
         self.decks[id.index()].borrow().track.as_ref()?.disk_stamp
     }
@@ -2934,13 +2941,7 @@ impl DualDeckEngine {
         if !mix.valid() {
             return Err("Invalid stem settings.".into());
         }
-        if mix.enabled
-            && self.decks[id.index()]
-                .borrow()
-                .track
-                .as_ref()
-                .is_some_and(|t| t.samples.channels() > 2)
-        {
+        if mix.enabled && !self.stem_channels_supported(id) {
             return Err("Stem mixing supports mono and stereo source tracks.".into());
         }
         if mix.enabled && control.audio.get().is_some_and(|a| a.failed()) {
