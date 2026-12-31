@@ -624,6 +624,12 @@ impl AudioController {
             self.refresh_stems();
             return;
         }
+        // A foreground request may take over an indexed preload. Publish
+        // the audio first and fetch capacity and playlist pins separately.
+        let refresh_inventory = s.open
+            && reply
+                .as_ref()
+                .is_ok_and(|r| r.audio.is_some() && r.usage.is_none() && r.pins.is_none());
         match reply {
             Ok(r) => {
                 if let Some(ratio) = r.ratio {
@@ -675,7 +681,11 @@ impl AudioController {
                 d.set_status(format!("Previous selection · {}", d.get_status()).into());
             }
         }
-        self.refresh_stems();
+        if refresh_inventory {
+            self.stem_action(6);
+        } else {
+            self.refresh_stems();
+        }
     }
 }
 
@@ -800,6 +810,92 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[test]
+    fn prepared_window_migrates_rebuilds_and_preloads_both_decks_offline() {
+        if !isolated_cache("prepared_window_migrates_rebuilds_and_preloads_both_decks_offline") {
+            return;
+        }
+        let cache = cache_directory().unwrap();
+        let db = cache.join("preload.sqlite3");
+        let files = [
+            crate::test_support::wav_file(8100, 4800),
+            crate::test_support::wav_file(8200, 4800),
+        ];
+        let paths = files.each_ref().map(|f| f.path().canonicalize().unwrap());
+        let (worker, library) = open_catalog("preload.sqlite3", paths.clone());
+        drop(library);
+        worker.close(None).unwrap();
+        let sql = |query: &str| {
+            rusqlite::Connection::open(&db)
+                .unwrap()
+                .execute_batch(query)
+                .unwrap()
+        };
+        sql("DROP TABLE stem_page_indexes;PRAGMA user_version=50;");
+        let (worker, library) = load_catalog("preload.sqlite3");
+        let lookup = |path: &Path| {
+            let media_sha256 = Sha256::digest(fs::read(path).unwrap()).into();
+            let reply = worker::Work {
+                library_path: Some(db.clone()),
+                pin: None,
+                op: 9,
+                sources: vec![Source::new(&library, path.to_path_buf(), 0.1)],
+                loaded: None,
+                stamp: Some(crate::stem_control::DeckSource {
+                    stamp: crate::stem_control::disk_stamp(path).unwrap(),
+                    media_sha256,
+                }),
+                preset: None,
+                picker: None,
+            }
+            .run(&Arc::default(), &AtomicU8::default(), None)
+            .unwrap();
+            assert!(reply.bound, "{}", reply.message);
+            assert_eq!(reply.audio.unwrap().frames(), 4410);
+            reply.message.contains("verified pages")
+        };
+        for path in &paths {
+            crate::portable_set::fixture_frames(&cache, path, 4410);
+            assert!(!lookup(path));
+            assert!(lookup(path));
+        }
+        sql("UPDATE stem_page_indexes SET data=x'ff';");
+        for path in &paths {
+            assert!(!lookup(path));
+            assert!(lookup(path));
+        }
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48_000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        *c.library.borrow_mut() = library;
+        *c.assistant_library.borrow_mut() = Some(db);
+        let pause = worker.pause_storage(true);
+        engine.load_a(&paths[0]).unwrap();
+        engine.load_b(&paths[1]).unwrap();
+        wait(&c, || {
+            [DeckId::A, DeckId::B]
+                .iter()
+                .all(|&id| engine.stem_control(id).unwrap().audio.get().is_some())
+        });
+        drop(pause);
+        // The dialog takes over A's in-flight indexed preload and must
+        // still update capacity and pins after publishing the audio.
+        engine.load_a(&paths[1]).unwrap();
+        c.poll_stems();
+        ui.global::<StemDialog>().invoke_open_editor();
+        wait(&c, || c.stems.borrow().job.is_none());
+        assert!(engine
+            .stem_control(DeckId::A)
+            .unwrap()
+            .audio
+            .get()
+            .is_some());
+        assert!(c.stems.borrow().capacity.is_some());
+        worker.close(None).unwrap();
     }
 
     #[test]

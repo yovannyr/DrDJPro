@@ -278,7 +278,7 @@ fn d08_cancel_during_real_media_copy_removes_the_partial_staging_directory() {
 fn fixture(cache: &Path, recording: &Path) -> PathBuf {
     fixture_frames(cache, recording, 44100)
 }
-fn fixture_frames(cache: &Path, recording: &Path, frames: u64) -> PathBuf {
+pub(crate) fn fixture_frames(cache: &Path, recording: &Path, frames: u64) -> PathBuf {
     use drdjpro_ui_spike::prepared_stems::StemProfile;
     let profile = StemProfile::LOSSLESS;
     let media: [u8; 32] = Sha256::digest(fs::read(recording).unwrap()).into();
@@ -667,6 +667,20 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
     for path in [&selected, &other] {
         let cached = PreparedStems::cached_path(path, || false).unwrap();
         assert_eq!(cached.frame_count(), 44100);
+        let media = cached.identity().media_sha256;
+        let bytes =
+            crate::library_store::stem_pages::read(&db.with_extension("json"), &media, None)
+                .expect("local index");
+        let indexed = drdjpro_ui_spike::prepared_stems::IndexedDeck::open(
+            &cache_directory().unwrap(),
+            media,
+            &bytes,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(indexed.snapshot, cached.snapshot());
+        let fast = crate::stem_control::Audio::indexed(indexed, &|| false).unwrap();
+        assert_eq!(fast.frames(), 44100);
         assert_eq!(
             catalog.find(path).unwrap().unwrap().last_verified,
             Some(cached.identity())
@@ -798,6 +812,7 @@ fn long_prepared_track_exceeds_old_full_pcm_limit() {
     )
     .unwrap();
     let validated = start.elapsed();
+    let proof = hit.proof();
     let control = Control::default();
     let audio = Audio::load(hit, || false).unwrap();
     assert_eq!(audio.frames(), n);
@@ -829,6 +844,35 @@ fn long_prepared_track_exceeds_old_full_pcm_limit() {
     }
     assert_eq!(reader.frame, [0., 0.0000001]);
     eprintln!("synthetic frames={n}, full verification={validated:?}, buffer ready including verification={ready:?}, 100k pulls={render_time:?}, seek to end={:?}, render allocations={allocations}",seek.elapsed());
+    let build = Instant::now();
+    let index = proof.catalog_index(&|| false).unwrap().unwrap();
+    let indexing = build.elapsed();
+    let mut warm = Vec::new();
+    for _ in 0..30 {
+        let start = Instant::now();
+        let prepared = drdjpro_ui_spike::prepared_stems::IndexedDeck::open(
+            temp.path(),
+            index.media,
+            &index.bytes,
+            &|| false,
+        )
+        .unwrap();
+        let audio = Audio::indexed(prepared, &|| false).unwrap();
+        proof
+            .identity()
+            .verify_path(track.path(), &|| false)
+            .unwrap();
+        warm.push(start.elapsed());
+        let reference = control.audio.get().unwrap();
+        assert_eq!(audio.snapshot, reference.snapshot);
+        assert_eq!(audio.frames(), n);
+        assert_eq!(audio.peaks, reference.peaks);
+        assert_eq!(audio.db, reference.db);
+        assert_eq!(audio.similar, reference.similar);
+        assert_eq!(audio.clipped, reference.clipped);
+    }
+    warm.sort_unstable();
+    eprintln!("index build={indexing:?}, bytes={}, 30 warm indexed opens including source verification (no SQL or UI) p50={:?} p95={:?} max={:?}",index.bytes.len(),warm[14],warm[28],warm[29]);
 }
 
 #[cfg(windows)]

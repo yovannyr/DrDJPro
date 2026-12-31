@@ -1,7 +1,7 @@
 //! Worker-only content-addressed four-stem cache. Up to 100 completed sets
 //! share a byte budget. One staged set is bounded separately on the same drive.
 mod bundle;
-pub use bundle::{DeckPages, PAGE_FRAMES};
+pub use bundle::{DeckIndex, DeckPages, IndexedDeck, Meter as StemMeter, PAGE_FRAMES};
 mod catalog;
 mod maintenance;
 pub use maintenance::{pin_playlist, pinned_playlists, CacheLease};
@@ -231,6 +231,20 @@ fn hash_remaining(
     mut legacy: Option<&mut Sha256>,
     cancel: &dyn Fn() -> bool,
 ) -> Result<[u8; 32]> {
+    visit_remaining(file, cancel, |bytes| {
+        hash.update(bytes);
+        if let Some(other) = &mut legacy {
+            other.update(bytes);
+        }
+    })?;
+    Ok(hash.finalize().into())
+}
+
+fn visit_remaining(
+    file: &mut File,
+    cancel: &dyn Fn() -> bool,
+    mut consume: impl FnMut(&[u8]),
+) -> Result<()> {
     let mut chunk = [0; 65536];
     let end = file.metadata()?.len();
     let mut remaining = end
@@ -246,15 +260,12 @@ fn hash_remaining(
         let n = remaining.min(chunk.len() as u64) as usize;
         file.read_exact(&mut chunk[..n])?;
         remaining -= n as u64;
-        hash.update(&chunk[..n]);
-        if let Some(other) = &mut legacy {
-            other.update(&chunk[..n]);
-        }
+        consume(&chunk[..n]);
     }
     if file.metadata()?.len() != end {
         return Err("Stem input changed during hashing".into());
     }
-    Ok(hash.finalize().into())
+    Ok(())
 }
 
 // Hash exactly the compressed bytes passed to the decoder. Check the entire
@@ -338,7 +349,11 @@ impl StemIdentity {
     }
 
     fn verify_source(&self, source: &mut File, cancel: &dyn Fn() -> bool) -> Result<()> {
-        if hash_remaining(source, Sha256::new(), None, cancel)? != self.media_sha256 {
+        // This is on the deck startup path. Use the existing native SHA-256
+        // implementation while still verifying the entire original.
+        let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+        visit_remaining(source, cancel, |bytes| digest.update(bytes))?;
+        if digest.finish().as_ref() != self.media_sha256 {
             return Err("Stem source changed during preparation".into());
         }
         Ok(())
@@ -365,6 +380,27 @@ impl PackageProof {
     /// Media and profile verified by the preparation worker.
     pub fn identity(&self) -> StemIdentity {
         self.snapshot.identity
+    }
+
+    /// True for a four-file lossless package with independent pages.
+    pub fn is_lossless(&self) -> bool {
+        self.planar
+    }
+
+    /// Recheck the package, deriving seek data in the same validation pass.
+    pub fn catalog_index(&self, cancel: &dyn Fn() -> bool) -> Result<Option<DeckIndex>> {
+        if self.planar {
+            return DeckIndex::build(
+                &self.path,
+                self.identity(),
+                self.snapshot.checksum,
+                false,
+                cancel,
+            )
+            .map(Some);
+        }
+        self.verify(cancel)?;
+        Ok(None)
     }
 
     /// Hash the bytes at the current path, including the legacy header checks.
@@ -573,12 +609,7 @@ impl PreparedStems {
                 return Err("cancelled".into());
             }
             if hit.is_ok() {
-                if let Ok(file) = File::options()
-                    .write(true)
-                    .open(path.join(bundle::MANIFEST))
-                {
-                    let _ = file.set_modified(std::time::SystemTime::now());
-                }
+                bundle::touch(&path);
             }
             return Ok(hit.ok());
         }

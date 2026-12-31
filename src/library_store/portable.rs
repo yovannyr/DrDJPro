@@ -6,6 +6,7 @@ use crate::{
 use drdjpro_ui_spike::prepared_stems::{PackageKey, StemIdentity};
 
 pub(super) struct Import {
+    indexes: Vec<drdjpro_ui_spike::prepared_stems::DeckIndex>,
     bindings: std::collections::HashMap<PathBuf, (Option<i32>, StemIdentity)>,
     cancel: Cancellation,
 }
@@ -89,7 +90,7 @@ impl Sets {
             }
         }
         batch
-            .publish(&|| cancel.is_cancelled(), || {
+            .publish_indexed(&|| cancel.is_cancelled(), |indexes| {
                 // File scans stay on the portable I/O worker, outside SQLite.
                 verify_paths(set, cancel)?;
                 for (path, (_, identity)) in &bindings {
@@ -100,6 +101,7 @@ impl Sets {
                     name,
                     set,
                     Some(Box::new(Import {
+                        indexes,
                         bindings,
                         cancel: cancel.clone(),
                     })),
@@ -188,7 +190,15 @@ impl Request {
                         return Err("This set name already exists. Choose a new name to keep both versions.".into());
                     }
                     if let Some(import) = import {
-                        let Import { bindings, cancel } = *import;
+                        let Import {
+                            indexes,
+                            bindings,
+                            cancel,
+                        } = *import;
+                        for index in &indexes {
+                            cancel.check()?;
+                            super::stem_pages::save(&transaction, index)?;
+                        }
                         for (path, (expected, identity)) in bindings {
                             cancel.check()?;
                             let PackageKey::Versioned(key) = identity.key else {

@@ -44,17 +44,21 @@ impl PreparedStems {
             },
             Some(&mut digests),
         )?;
-        Ok(DeckPages {
+        Ok(DeckPages::new(bundle, lease, digests))
+    }
+}
+
+impl DeckPages {
+    pub(super) fn new(bundle: Box<Bundle>, lease: CacheLease, digests: Vec<[u8; 32]>) -> Self {
+        Self {
             bundle,
             _lease: lease,
             digests,
             buffer: vec![0; BLOCK * 8],
             samples: vec![[0.; 8]; BLOCK],
-        })
+        }
     }
-}
 
-impl DeckPages {
     /// Number of pages including a possibly short last page.
     pub fn count(&self) -> usize {
         self.digests.len()

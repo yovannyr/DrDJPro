@@ -96,6 +96,11 @@ pub trait StemCatalog: Send + Sync {
         path: &Path,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<CatalogTrack>>;
+    /// Return a local seek index only for this exact catalog binding.
+    /// This hint cannot replace original and page verification.
+    fn seek_index(&self, _id: i32, _path: &Path, _identity: StemIdentity) -> Option<Vec<u8>> {
+        None
+    }
     /// Recheck the source after queueing, even for an already recorded identity.
     fn bind(
         &self,

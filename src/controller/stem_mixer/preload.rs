@@ -11,7 +11,7 @@ struct Probe {
 #[derive(Default)]
 pub(super) struct Preload {
     seen: [Probe; 2],
-    pending: Option<(usize, Job)>,
+    pending: [Option<Job>; 2],
 }
 
 impl Preload {
@@ -36,20 +36,18 @@ impl Preload {
 
     /// An explicit cache lookup can take over an already running background job.
     pub(super) fn take(&mut self, owner: &Weak<Control>, generation: u64) -> Option<Job> {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|(_, job)| job.generation == generation && job.owner.ptr_eq(owner))
-        {
-            self.pending.take().map(|(_, job)| job)
-        } else {
-            None
-        }
+        let slot = self.pending.iter_mut().find(|slot| {
+            slot.as_ref()
+                .is_some_and(|job| job.generation == generation && job.owner.ptr_eq(owner))
+        })?;
+        slot.take()
     }
 
     pub(super) fn cancel(&mut self) {
-        if let Some((index, _)) = self.pending.take() {
-            self.seen[index] = Probe::default();
+        for (index, slot) in self.pending.iter_mut().enumerate() {
+            if slot.take().is_some() {
+                self.seen[index] = Probe::default();
+            }
         }
     }
 
@@ -59,25 +57,29 @@ impl Preload {
         let engine = c.engine.borrow();
         let generation = c.library_generation.get();
         let mut installed = false;
-        if let Some((index, job)) = &self.pending {
-            let current = engine.stem_control(deck(*index as i32)).filter(|ctl| {
+        // A slow cache miss on one deck must not hold up the other.
+        for (index, slot) in self.pending.iter_mut().enumerate() {
+            let Some(job) = slot else {
+                continue;
+            };
+            let current = engine.stem_control(deck(index as i32)).filter(|ctl| {
                 job.owner.ptr_eq(&Arc::downgrade(ctl)) && job.generation == generation
             });
             if let Some(control) = current {
                 match job.rx.try_recv() {
-                    Err(TryRecvError::Empty) => return false,
+                    Err(TryRecvError::Empty) => continue,
                     Ok(Ok(reply)) => {
-                        self.seen[*index].bound = reply.bound;
+                        self.seen[index].bound = reply.bound;
                         if let Some(audio) = reply.audio {
-                            installed = control.audio.set(audio).is_ok();
+                            installed |= control.audio.set(audio).is_ok();
                         }
                     }
                     _ => {}
                 }
-                self.pending = None;
             } else {
-                self.cancel();
+                self.seen[index] = Probe::default();
             }
+            *slot = None;
         }
         for (index, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
             let Some(control) = engine.stem_control(id) else {
@@ -114,8 +116,7 @@ impl Preload {
                 picker: None,
             };
             if let Ok(job) = Job::spawn(work, generation, owner, None) {
-                self.pending = Some((index, job));
-                break;
+                self.pending[index] = Some(job);
             }
         }
         installed

@@ -260,3 +260,36 @@ fn deck_pages_keep_exact_signal_and_reject_late_damage_at_random_offsets() -> Re
     assert_eq!(pages.load(0)?, &frames[..BLOCK]);
     Ok(())
 }
+
+#[test]
+fn indexed_deck_requires_exact_snapshot_and_checks_pages_after_open() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let frames = vec![[0.25; 8]; BLOCK * 2 + 1];
+    let prepared = publish(dir.path(), &frames)?;
+    let proof = prepared.proof();
+    assert!(proof.catalog_index(&|| true).is_err());
+    let index = proof.catalog_index(&|| false)?.unwrap();
+    let open = |bytes: &[u8]| IndexedDeck::open(dir.path(), index.media, bytes, &|| false);
+    assert!(open(&[]).is_err());
+    assert!(open(&index.bytes[1..]).is_err());
+    let mut broken = index.bytes.clone();
+    broken[300] ^= 1;
+    assert!(open(&broken).is_err());
+    assert!(IndexedDeck::open(dir.path(), [1; 32], &index.bytes, &|| false).is_err());
+    assert!(IndexedDeck::open(dir.path(), index.media, &index.bytes, &|| true).is_err());
+    let mut deck = open(&index.bytes)?;
+    assert_eq!(deck.frames, frames.len() as u64);
+    assert_eq!(deck.levels.peaks[0], [0.25; 192]);
+    assert_eq!(deck.snapshot, prepared.snapshot());
+    assert_eq!(deck.pages.load(2)?, &frames[BLOCK * 2..]);
+    let file = prepared.path.join(filename(3));
+    let mut payload = fs::read(&file)?;
+    payload[BLOCK * 8] ^= 1;
+    fs::write(&file, payload)?;
+    assert_eq!(deck.pages.load(0)?, &frames[..BLOCK]);
+    assert!(deck.pages.load(1).is_err());
+    assert!(proof.catalog_index(&|| false).is_err());
+    fs::write(&file, [0; 8])?;
+    assert!(open(&index.bytes).is_err());
+    Ok(())
+}

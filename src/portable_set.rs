@@ -664,3 +664,5 @@ fn export_with_media(
 
 #[cfg(test)]
 mod acceptance;
+#[cfg(test)]
+pub(crate) use acceptance::fixture_frames;

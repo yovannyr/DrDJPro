@@ -356,6 +356,41 @@ mod tests {
     }
 
     #[test]
+    fn indexed_plays_update_lru_after_deck_release() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        let played = put(cache, "played")?;
+        let index = played.proof().catalog_index(&|| false)?.unwrap();
+        let recent = played.path;
+        drop(played.data);
+        let older = put(cache, "idle")?.path;
+        for (root, seconds) in [(&recent, 1_600_000_000), (&older, 1_700_000_000)] {
+            File::options()
+                .write(true)
+                .open(root.join(bundle::MANIFEST))?
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))?;
+        }
+        let total = catalog::entries(cache)?.iter().map(|e| e.2).sum();
+        drop(bundle::IndexedDeck::open(
+            cache,
+            index.media,
+            &index.bytes,
+            &|| false,
+        )?);
+        Space::plan(
+            cache,
+            &cache.join("future"),
+            1,
+            total,
+            true,
+            &cache.join("idle"),
+        )?
+        .finish()?;
+        assert!(recent.exists() && !older.exists());
+        Ok(())
+    }
+
+    #[test]
     fn protected_sets_survive_pressure_clear_and_overlapping_playlists() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let cache = dir.path();

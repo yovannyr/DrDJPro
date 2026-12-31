@@ -1,8 +1,7 @@
 //! Prepared stereo stems use the deck's existing source position and one atomic
 //! control word per deck. Samples are installed on the control plane, never decoded on render.
-mod quality;
 mod window;
-use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemSnapshot};
+use drdjpro_ui_spike::prepared_stems::{IndexedDeck, PreparedStems, StemMeter, StemSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -45,30 +44,12 @@ impl Audio {
         let lease = file.deck_lease();
         let snapshot = file.snapshot();
         let n = file.frame_count();
-        let mut peaks = [[0_f32; 192]; 4];
-        let mut sum = [0_f64; 4];
-        let mut clipped = [0u64; 4];
-        let mut similarity = quality::Similarity::default();
-        let mut position = 0usize;
-        let mut observe = |frame: &[f32; 8]| {
-            if position % 16 == 0 {
-                similarity.observe(&frame.map(|x| (x * 32768.).round() as i16));
-            }
-            let bin = (position as u64 * 192 / n) as usize;
-            for i in 0..4 {
-                for &f in &frame[i * 2..i * 2 + 2] {
-                    peaks[i][bin] = peaks[i][bin].max(f.abs());
-                    sum[i] += f64::from(f) * f64::from(f);
-                    clipped[i] += u64::from(f >= 32767. / 32768. || f <= -1.);
-                }
-            }
-            position += 1;
-        };
+        let mut meter = StemMeter::new(n);
         let pcm = if file.paged() {
             let pages = file
                 .deck_pages(&cancel, |block| {
                     for frame in block {
-                        observe(frame);
+                        meter.observe(frame);
                     }
                 })
                 .map_err(|e| e.to_string())?;
@@ -88,7 +69,7 @@ impl Audio {
                     let frame: [i16; 8] = std::array::from_fn(|i| {
                         i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]])
                     });
-                    observe(&frame.map(|v| f32::from(v) / 32768.));
+                    meter.observe(&frame.map(|v| f32::from(v) / 32768.));
                     pcm.push(frame);
                 }
                 Ok(())
@@ -96,20 +77,42 @@ impl Audio {
             .map_err(|e| e.to_string())?;
             Samples::Legacy(pcm)
         };
-        if position as u64 != n || cancel() {
-            return Err("Incomplete prepared track".into());
+        if cancel() {
+            return Err("Cancelled".into());
         }
+        let levels = meter.finish().map_err(|e| e.to_string())?;
         Ok(Self {
             _lease: lease,
             snapshot,
             pcm,
-            frames: position,
-            peaks,
-            db: sum.map(|s| (10. * (s / (2. * n as f64)).max(1e-12).log10()) as f32),
-            clipped: clipped.map(|c| 100. * c as f32 / (2. * n as f32)),
-            similar: similarity.finish(),
+            frames: n as usize,
+            peaks: levels.peaks,
+            db: levels.db,
+            clipped: levels.clipped,
+            similar: levels.similar,
         })
     }
+
+    pub(crate) fn indexed(deck: IndexedDeck, cancel: &dyn Fn() -> bool) -> Result<Self, String> {
+        let IndexedDeck {
+            pages,
+            lease,
+            snapshot,
+            frames,
+            levels,
+        } = deck;
+        Ok(Self {
+            _lease: lease,
+            snapshot,
+            pcm: Samples::Window(window::Window::start(pages, cancel)?),
+            frames: frames as usize,
+            peaks: levels.peaks,
+            db: levels.db,
+            clipped: levels.clipped,
+            similar: levels.similar,
+        })
+    }
+
     pub fn frames(&self) -> usize {
         self.frames
     }

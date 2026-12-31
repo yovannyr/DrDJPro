@@ -15,6 +15,7 @@ mod prepare_grid;
 mod prepare_tags;
 mod sampler_patterns;
 pub(crate) mod smart_playlists;
+pub(crate) mod stem_pages;
 pub(crate) mod track_structure;
 use crate::library::{self, Catalog, Library, SavedTrack};
 use crate::output_preferences::{OutputRoute, OutputRoutes, MAX_ROUTES_BYTES};
@@ -42,7 +43,7 @@ use std::{
     time::{Duration, Instant},
 };
 const APPLICATION_ID: i32 = 0x4452444a;
-const SCHEMA_VERSION: i32 = 50;
+const SCHEMA_VERSION: i32 = 51;
 
 /// Read and upgrade the saved presentation for both desktop startup and cloud capture.
 pub(crate) fn read_library_columns(
@@ -1217,6 +1218,10 @@ fn create_stem_schema(connection: &Connection) -> Result<(), String> {
             media_sha256 BLOB NOT NULL CHECK(length(media_sha256)=32),
             package_key BLOB NOT NULL CHECK(length(package_key)=32),
             legacy INTEGER NOT NULL CHECK(legacy IN (0,1))
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS stem_page_indexes(
+          media BLOB NOT NULL UNIQUE CHECK(length(media)=32),
+          data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 1300000)
         ) STRICT;",
         )
         .map_err(|e| e.to_string())
@@ -1380,9 +1385,9 @@ impl Store {
                 .filter(|t| t.id == id)
                 .ok_or("Stem source or library changed during preparation")?;
             guard.check()?;
-            // Finish waiting for the queue, lookup and any competing writer
-            // before the final source check. Unchanged bindings stay read-only.
-            let tx = if track.last_verified == Some(identity) {
+            // Wait for earlier writers before the final source and package
+            // checks. Rebuild stale/missing page indexes even for the same key.
+            let tx = if track.last_verified == Some(identity) && !proof.is_lossless() {
                 None
             } else {
                 Some(
@@ -1391,8 +1396,8 @@ impl Store {
                         .map_err(|e| e.to_string())?,
                 )
             };
-            proof
-                .verify(&|| guard.check().is_err())
+            let index = proof
+                .catalog_index(&|| guard.check().is_err())
                 .map_err(|e| e.to_string())?;
             identity
                 .verify_path(path, &|| guard.check().is_err())
@@ -1401,6 +1406,12 @@ impl Store {
             let Some(tx) = tx else {
                 return Ok(Some(track));
             };
+            if let Some(index) = &index {
+                if track.last_verified == Some(identity) && stem_pages::matches(&tx, index) {
+                    return Ok(Some(track));
+                }
+                stem_pages::save(&tx, index)?;
+            }
             let path = path.to_str().ok_or("Invalid stem source path")?;
             let (key, legacy) = match &identity.key {
                 PackageKey::Versioned(key) => (key, false),
@@ -2456,6 +2467,7 @@ pub(crate) enum StemQueueEvent {
 }
 
 struct StemBindings {
+    path: PathBuf,
     tx: SyncSender<Command>,
     generation: Weak<()>,
     #[cfg(test)]
@@ -2549,6 +2561,16 @@ impl StemCatalog for StemBindings {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<CatalogTrack>, Box<dyn std::error::Error>> {
         self.request(path, None, cancel.clone())
+    }
+
+    fn seek_index(&self, id: i32, path: &Path, identity: StemIdentity) -> Option<Vec<u8>> {
+        let _active = self.generation.upgrade()?;
+        let key = drdjpro_ui_spike::prepared_stems::StemProfile::LOSSLESS
+            .package_key(&identity.media_sha256);
+        if identity.key != PackageKey::Versioned(key) {
+            return None;
+        }
+        stem_pages::read(&self.path, &identity.media_sha256, Some((id, path)))
     }
 
     fn bind(
@@ -2652,6 +2674,7 @@ impl Worker {
                     };
                 let deck_session = store.read_deck_session(&library);
                 library.stem_catalog = Some(Arc::new(StemBindings {
+                    path: store.path.clone(),
                     tx: stem_tx,
                     generation: Arc::downgrade(&library.stem_generation),
                     #[cfg(test)]

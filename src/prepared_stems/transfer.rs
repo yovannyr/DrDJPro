@@ -202,28 +202,44 @@ impl StemImport {
     /// catalog change. A single unlink makes the whole group visible. A crash
     /// before it leaves no ready group, even after a durable catalog commit.
     pub fn publish(
-        mut self,
+        self,
         cancel: &dyn Fn() -> bool,
         commit: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        for (root, item) in &self.reused {
-            item.check(root, false, cancel)?;
-        }
-        for (root, item) in &self.added {
-            item.check(root, true, cancel)?;
+        self.publish_indexed(cancel, |_| commit())
+    }
+
+    /// Derive the target library's indexes from the verified destination
+    /// files. The portable manifest itself cannot supply an index.
+    pub fn publish_indexed(
+        mut self,
+        cancel: &dyn Fn() -> bool,
+        commit: impl FnOnce(Vec<super::DeckIndex>) -> Result<()>,
+    ) -> Result<()> {
+        let mut indexes = Vec::new();
+        for (items, pending) in [(&self.reused, false), (&self.added, true)] {
+            for (root, item) in items {
+                indexes.push(super::DeckIndex::build(
+                    root,
+                    item.identity(),
+                    item.manifest_sha256,
+                    pending,
+                    cancel,
+                )?);
+            }
         }
         if cancel() {
             return Err("cancelled".into());
         }
         if self.added.is_empty() {
-            return commit();
+            return commit(indexes);
         }
         let gate = self.cache.join(bundle::IMPORTING);
         File::create_new(&gate)?.sync_all()?;
         for (root, _) in &self.added {
             fs::rename(root.join(bundle::PENDING), root.join(bundle::IMPORTED))?;
         }
-        commit()?;
+        commit(indexes)?;
         fs::remove_file(&gate).map_err(|e| {
             format!("Catalog saved but stem cache unavailable. Import again under a new name: {e}")
         })?;

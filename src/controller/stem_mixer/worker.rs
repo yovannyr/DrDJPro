@@ -24,6 +24,58 @@ impl Work {
         Ok(())
     }
 
+    /// Reuse only a locally built index of this exact recording and profile.
+    /// A miss falls back to full inspection. Never create a catalog binding
+    /// on the strength of the index, or wait for the UI or audio thread.
+    fn indexed_preload(&self, signal: &Arc<AtomicBool>) -> Option<Reply> {
+        use drdjpro_ui_spike::prepared_stems::{
+            cache_directory, IndexedDeck, PackageKey, StemIdentity, StemProfile,
+        };
+        if self.op != 9 || self.loaded.is_some() || self.sources.len() != 1 {
+            return None;
+        }
+        let source = &self.sources[0];
+        let media = self.stamp?.media_sha256;
+        let cancel = || signal.load(Ordering::Acquire);
+        self.check_source(&source.path).ok()?;
+        let identity = StemIdentity {
+            media_sha256: media,
+            key: PackageKey::Versioned(StemProfile::LOSSLESS.package_key(&media)),
+        };
+        let index = match &source.binding {
+            Some((id, catalog)) => catalog.upgrade()?.seek_index(*id, &source.path, identity)?,
+            None => {
+                crate::library_store::stem_pages::read(self.library_path.as_deref()?, &media, None)?
+            }
+        };
+        let deck = IndexedDeck::open(&cache_directory().ok()?, media, &index, &cancel).ok()?;
+        if deck
+            .frames
+            .abs_diff((source.seconds * f64::from(RATE)).round() as u64)
+            > 44
+        {
+            return None;
+        }
+        let audio = Audio::indexed(deck, &cancel).ok()?;
+        identity.verify_path(&source.path, &cancel).ok()?;
+        self.check_source(&source.path).ok()?;
+        if cancel()
+            || audio.failed()
+            || source
+                .binding
+                .as_ref()
+                .is_some_and(|(_, catalog)| catalog.strong_count() == 0)
+        {
+            return None;
+        }
+        Some(Reply {
+            audio: Some(Arc::new(audio)),
+            bound: source.binding.is_some(),
+            message: "Prepared stems loaded from verified pages.".into(),
+            ..Reply::default()
+        })
+    }
+
     fn prepare(
         &self,
         signal: &Arc<AtomicBool>,
@@ -201,6 +253,10 @@ impl Work {
             return Err("Cancelled".into());
         }
         let mut reply = Reply::default();
+        if let Some(hit) = self.indexed_preload(cancel) {
+            percent.store(99, Ordering::Relaxed);
+            return Ok(hit);
+        }
         // Most libraries have no prepared stems. Avoid even opening a source
         // for its content hash when no cache entry could possibly match.
         if self.op == 9 && matches!(cache_usage(), Ok((0, _))) {

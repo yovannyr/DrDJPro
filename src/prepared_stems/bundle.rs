@@ -1,9 +1,11 @@
 //! Lossless, aligned offline packages. All parsing, hashing and disk access is worker-only.
+mod index;
 mod pages;
 use super::{
     open_input, source_id, PackageKey, PreparedStems, Result, StemIdentity, StemProfile,
     StemSnapshot, MAX_FRAMES,
 };
+pub use index::{DeckIndex, IndexedDeck, Meter};
 pub use pages::{DeckPages, PAGE_FRAMES};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -91,6 +93,14 @@ impl Manifest {
                 sha256: hashes[i],
             }),
         })
+    }
+}
+
+// Keep the LRU stamp separate from payload times used for fast opens.
+// Read-only media are usable even when updating the stamp is impossible.
+pub(super) fn touch(root: &Path) {
+    if let Ok(file) = File::options().write(true).open(root.join(MANIFEST)) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
 }
 
@@ -218,6 +228,27 @@ impl Bundle {
         cancel: &dyn Fn() -> bool,
         pending: bool,
     ) -> Result<PreparedStems> {
+        let (bundle, lease, snapshot, ()) =
+            Self::inspect_at(root, identity, cancel, pending, |bundle, _| {
+                bundle.read(cancel, |_| Ok(()))
+            })?;
+        Ok(PreparedStems {
+            path: root.to_owned(),
+            frames: bundle.manifest.frames,
+            data: super::Data::Planar(Box::new(bundle), lease),
+            snapshot,
+        })
+    }
+
+    // Common manifest, lease and replacement checks. Only the full scan
+    // above constructs PreparedStems. The index path returns a page reader.
+    fn inspect_at<T>(
+        root: &Path,
+        identity: StemIdentity,
+        cancel: &dyn Fn() -> bool,
+        pending: bool,
+        verify: impl FnOnce(&mut Self, StemSnapshot) -> Result<T>,
+    ) -> Result<(Self, super::CacheLease, StemSnapshot, T)> {
         if cancel() {
             return Err("cancelled".into());
         }
@@ -239,7 +270,14 @@ impl Bundle {
             files: [a?, b?, c?, d?],
             manifest,
         };
-        bundle.read(cancel, |_| Ok(()))?;
+        let snapshot = StemSnapshot {
+            identity,
+            checksum: Sha256::digest(&bytes).into(),
+        };
+        let result = verify(&mut bundle, snapshot)?;
+        if cancel() {
+            return Err("cancelled".into());
+        }
         for (i, file) in bundle.files.iter().enumerate() {
             if source_id(file)? != source_id(&open_input(&root.join(filename(i)))?)? {
                 return Err("Stem file replaced".into());
@@ -251,13 +289,7 @@ impl Bundle {
         if manifest_bytes(root)? != bytes {
             return Err("Stem manifest changed during validation".into());
         }
-        let checksum = Sha256::digest(&bytes).into();
-        Ok(PreparedStems {
-            path: root.to_owned(),
-            frames: bundle.manifest.frames,
-            data: super::Data::Planar(Box::new(bundle), lease),
-            snapshot: StemSnapshot { identity, checksum },
-        })
+        Ok((bundle, lease, snapshot, result))
     }
 
     pub(super) fn read(

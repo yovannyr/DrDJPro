@@ -114,3 +114,13 @@ Ein Deck hält bis zu 48 Seiten mit insgesamt 6 MiB reinen Abtastwerten. Bei ein
 Die Ausgabe liest pro Stereopaar atomar und vergleicht Seiten-ID und Schreibgeneration vor und nach dem Lesen. Bei einem Konflikt wartet sie nicht. Fehlt bei einem Sprung eine benötigte Seite, bleibt das Original hörbar und Stem-PFL stumm. Nach der Prüfung blendet das Deck den aktuellen Abschnitt wieder ein. Bei einem Lesefehler wechselt es zum Original. Die Steuerung gibt den Kopfhörerausgang wieder frei, sofern keine weitere Abhöranforderung vorliegt. Ein erneuter Versuch erfordert das Neuladen des Decks.
 
 Auf exFAT kann Windows die 128-Bit-Dateikennung mit Fehler 87 ablehnen. Nur für ein über den offenen Handle erkanntes exFAT-Volume kann der Worker stattdessen Volume-Seriennummer und 64-Bit-Dateiindex vergleichen. Die Handles bleiben für den Vergleich geöffnet. Keiner dieser Werte ersetzt die Inhaltsprüfung. NTFS und ReFS behalten die native Kennung.
+
+## H2-01 B · Start mit lokalem Seitenindex
+
+Beim Binden eines v4-Pakets und beim Import berechnet der Worker während der vollständigen Inhaltsprüfung einen lokalen Index. Die Bibliothek speichert ihn ab Schema 51 zusammen mit der Titelzuordnung. Sie hält höchstens 100 Einträge zu je maximal 1.300.000 Bytes. Vier Minuten bei 44,1 kHz benötigen rund 84 KiB. Ein übertragenes Set liefert keine solchen Indexdaten.
+
+Jedes Deck kann die bereits bestätigte Zuordnung und den Index in einer eigenen schreibgeschützten SQLite-Abfrage prüfen. Das funktioniert auch bei belegter Schreibwarteschlange. Der Worker prüft die Originaldatei erneut vollständig, vergleicht Manifest, Profil, Dateilängen und Änderungszeiten und lädt zunächst bis zu vier Seiten. Jede Seite durchläuft vor der Übergabe an den Leser ihre eigene Inhaltsprüfung. Geänderte Daten können deshalb beim späteren Zugriff einen Rückfall auf das Original auslösen. Fehlt der Index oder passt er nicht, bleibt die vollständige Paketprüfung verfügbar. Ältere komprimierte Pakete behalten ihren bisherigen Ladeweg.
+
+Die lokale Prüfsumme schützt vor beschädigten Metadaten. Eine absichtlich manipulierte Bibliothek zusammen mit passend manipulierten Paketen liegt außerhalb dieses Vertrauensmodells. Ein gültiger Index ist kein Ersatz für die vollständige Prüfung einer Auftritts-Playlist.
+
+Der automatisierte Langtiteltest misst 30 warme Öffnungen des Readers einschließlich erneuter Originalprüfung. Er erfasst weder SQL- und UI-Latenz noch die Audioausgabe des Zielgeräts. SC-H04 bleibt bis zur Ende-zu-Ende-Messung am Intel-Mac offen.
