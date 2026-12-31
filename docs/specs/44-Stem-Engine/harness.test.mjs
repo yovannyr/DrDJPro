@@ -685,3 +685,133 @@ test('SC-H07: idle-only activity cannot qualify or hide audio errors', () => {
   assert.deepEqual(synthetic(d).violations, ['minute/2/wrongDeck', 'activity/pads',
     'activity/loops', 'activity/seeks', 'activity/backgroundJobs', 'activity/changes']);
 });
+
+// Schema fixtures only. No native captures, listening or rights assertions.
+function onLoadReview() {
+  const quality = dossier();
+  const c = quality.measurement.context;
+  c.mode = 'on-load';
+  c.deviceKey = fingerprint('test key');
+  quality.evidence.measurementSha256 = fingerprint(quality.measurement);
+  for (const item of Object.values(quality.evidence.components)) item.scope = 'local-on-load';
+  for (const item of Object.values(quality.evidence.recordings)) item.rights.scope = 'local-on-load';
+  const latency = inferenceCapture('SC-H05');
+  latency.context = { ...c, runId: 'timing-test', corpus: 'timing-corpus' };
+  const burn = soak();
+  Object.assign(burn, { kind: 'measurement', captureSha256: fingerprint('test soak'),
+    context: { ...c, runId: 'soak-test', corpus: 'soak-corpus' } });
+  for (const row of burn.series.minutes) row.source = 'playback';
+  const deviceKey = fingerprint('test key');
+  const denied = ['negativeProbe', 'missingBackend', 'missingModel', 'failedBenchmark', 'overrideAttempt'];
+  const faults = Object.fromEntries([...denied, 'outOfMemory', 'workerFailure', 'suspend', 'deviceChange',
+    'underrun', 'modeChange', 'overload', 'seek', 'unload'].map(name => [name, {
+    deviceKey, traceSha256: fingerprint(name), originalAvailable: true, reasonShown: true,
+    noLateAction: true, noAutomaticRetry: true,
+  }]));
+  for (const name of denied) faults[name].inferencePrevented = true;
+  faults.overload.batchPausedFirst = true;
+  faults.overload.throttledOrAborted = true;
+  return { version: 1, deviceKey, quality, latency, soak: burn, faults };
+}
+
+const checkOnLoad = data => run(['--on-load-review', '-'], () => JSON.stringify(data));
+
+test('On Load: separate quality, timing, soak and fault index never grants a release', () => {
+  const data = onLoadReview();
+  const result = checkOnLoad(data);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.scope, 'local-on-load');
+  assert.equal(report.release, false);
+  assert.equal(report.requiresManualReview, true);
+  assert.equal(report.dossierSha256, fingerprint(data));
+  assert.equal(checkDossier(data.quality).status, 2);
+  assert.equal(checkOnLoad({ ...data, quality: dossier() }).status, 2);
+  assert.equal(run(['--on-load-review']).status, 2);
+});
+
+test('On Load: reject changed devices, modes, workloads, scope or shared evidence', () => {
+  for (const mutate of [
+    d => { d.latency.context.bufferFrames *= 2; },
+    d => { delete d.soak.context.deviceKey; },
+    d => { d.latency.context.deviceKey = fingerprint('other'); },
+    d => { d.soak.context.driver += '-new'; },
+    d => { d.soak.context.mode = 'on-demand'; },
+    d => { d.latency.context.weightsSha256 = fingerprint('other'); },
+    d => { d.latency.context.jobs++; },
+    d => { d.latency.context.runId = d.soak.context.runId; },
+    d => { d.latency.captureSha256 = d.soak.captureSha256; },
+    d => { d.faults.underrun.traceSha256 = d.faults.deviceChange.traceSha256; },
+    d => { d.faults.workerFailure.deviceKey = fingerprint('other'); },
+    d => { delete d.faults.suspend; },
+    d => { d.quality.evidence.components.weights.scope = 'local-prepare'; },
+    d => { d.quality.evidence.recordings[Object.keys(d.quality.evidence.recordings)[0]].rights.scope = 'local-on-demand'; },
+    d => { d.latency.series.warm[0].cacheHit = true; },
+    d => { d.latency.series.cold[0].modelLoaded = true; },
+  ]) {
+    const data = onLoadReview();
+    mutate(data);
+    assert.equal(checkOnLoad(data).status, 2, String(mutate));
+  }
+});
+
+test('On Load: cold results stay separate and each failed criterion remains visible', () => {
+  const data = onLoadReview();
+  for (const row of data.latency.series.cold) {
+    row.windowMs = 10000;
+    row.completeMs = 120000;
+  }
+  assert.equal(checkOnLoad(data).status, 0);
+  data.latency.series.warm[0].completeMs++;
+  data.latency.series.warm[0].windowMs++;
+  data.latency.series.warm[1].windowMs++;
+  data.soak.series.minutes[3].dropouts = 1;
+  data.quality.evidence.components.runtime.allowed = false;
+  data.faults.seek.noLateAction = false;
+  data.faults.overload.batchPausedFirst = false;
+  const result = checkOnLoad(data);
+  assert.equal(result.status, 1, result.stderr);
+  const { violations } = JSON.parse(result.stdout);
+  for (const sc of ['SC-H11', 'SC-H05', 'SC-H07', 'SC-H10']) {
+    assert.ok(violations.some(v => v.startsWith(sc + '/')));
+  }
+  assert.equal(violations.length, 6);
+});
+
+test('On Load: missing proof, forced inference and continued overload each block review', () => {
+  for (const name of ['negativeProbe', 'missingBackend', 'missingModel', 'failedBenchmark',
+    'overrideAttempt', 'overload']) {
+    const data = onLoadReview();
+    const flag = name === 'overload' ? 'throttledOrAborted' : 'inferencePrevented';
+    data.faults[name][flag] = false;
+    const result = checkOnLoad(data);
+    assert.equal(result.status, 1);
+    assert.deepEqual(JSON.parse(result.stdout).violations, ['SC-H10/' + name + '/' + flag]);
+    delete data.faults[name][flag];
+    assert.equal(checkOnLoad(data).status, 2);
+    delete data.faults[name];
+    assert.equal(checkOnLoad(data).status, 2);
+  }
+});
+
+test('On Load: a performance trace supplements a separate baseline on the same setup', () => {
+  const d = onLoadReview();
+  const performance = soak(true);
+  performance.context = { ...d.soak.context, runId: 'test-performance' };
+  performance.captureSha256 = fingerprint('test performance');
+  performance.kind = 'measurement';
+  for (const row of performance.series.minutes) row.source = 'playback';
+  assert.equal(checkOnLoad({ ...d, soak: performance }).status, 2);
+  assert.equal(checkOnLoad({ ...d, performance: d.soak }).status, 2);
+  const review = () => checkOnLoad({ ...d, performance });
+  const result = review();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).performance.metrics.run, 'performance');
+  performance.series.minutes[86].underruns = 1;
+  assert.equal(review().status, 1);
+  performance.captureSha256 = d.soak.captureSha256;
+  assert.equal(review().status, 2);
+  performance.captureSha256 = fingerprint('test performance');
+  performance.context.driver += '-new';
+  assert.equal(review().status, 2);
+});

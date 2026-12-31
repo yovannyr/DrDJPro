@@ -38,6 +38,10 @@ const fromUnits = value => Number(`${value}e-${decimalPlaces}`);
 function validateContext(c, measured) {
   const labels = ['runId', 'build', 'os', 'arch', 'cpu', 'simd', 'gpu', 'driver', 'runtime',
     'interface', 'model', 'backend', 'profile', 'corpus', 'mode'];
+  if (measured && c?.mode === 'on-load' && Object.hasOwn(c, 'deviceKey')) {
+    check(proof(c.deviceKey), 'deviceKey');
+    labels.push('deviceKey');
+  }
   const numbers = ['cores', 'ramMiB', 'sampleRate', 'bufferFrames', 'decks', 'jobs', 'vramMiB'];
   fields(c, [...labels, ...numbers, 'weightsSha256'], 'context');
   for (const key of labels) check(text(c[key]), key);
@@ -316,9 +320,9 @@ const roles = ['weights', 'runtime', 'decoder', 'application'];
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const proof = value => hash(value) && !/^0+$/.test(value);
 
-function rights(record, key, violations) {
+function rights(record, key, violations, scope) {
   fields(record, ['reviewer', 'date', 'scope', 'evidenceSha256', 'allowed'], key);
-  check(text(record.reviewer) && record.scope === 'local-prepare'
+  check(text(record.reviewer) && record.scope === scope
     && typeof record.allowed === 'boolean' && proof(record.evidenceSha256), key);
   const date = Date.parse(record.date);
   check(text(record.date) && /^\d{4}-\d\d-\d\d$/.test(record.date) && Number.isFinite(date)
@@ -364,20 +368,20 @@ function listening(rows, id, panel, violations) {
   }
 }
 
-/** Validate the recorded evidence for one Prepare candidate. Never grant a release. */
-export function reviewPrepare(data) {
-  fields(data, ['version', 'measurement', 'evidence'], 'prepare');
+function reviewProfile(data, mode) {
+  const scope = 'local-' + mode;
+  fields(data, ['version', 'measurement', 'evidence'], mode);
   check(data.version === 1 && data.measurement?.sc === 'SC-H11', 'SC-H11');
   const report = evaluate(data.measurement, 'measurement');
   const { context: c, tracks, violations } = report;
-  check(c.mode === 'prepare' && c.jobs > 0 && c.backend.toLowerCase() !== 'none'
-    && c.runtime.toLowerCase() !== 'none' && proof(c.weightsSha256) && proof(report.captureSha256), 'prepare');
+  check(c.mode === mode && c.jobs > 0 && c.backend.toLowerCase() !== 'none'
+    && c.runtime.toLowerCase() !== 'none' && proof(c.weightsSha256) && proof(report.captureSha256), mode);
   const e = data.evidence;
   fields(e, ['measurementSha256', 'components', 'panel', 'seedSha256', 'keySha256',
     'protocolSha256', 'recordings'], 'evidence');
   check(e.measurementSha256 === digest(data.measurement), 'measurementSha256');
   fields(e.components, roles, 'components');
-  for (const key of roles) rights(e.components[key], 'rights/' + key, violations);
+  for (const key of roles) rights(e.components[key], 'rights/' + key, violations, scope);
   check(Array.isArray(e.panel) && e.panel.length === 3
     && e.panel.every(p => text(p) && /^[a-z0-9_-]+$/.test(p))
     && new Set(e.panel).size === 3, 'panel');
@@ -396,11 +400,66 @@ export function reviewPrepare(data) {
     const recording = refs.sort().join(':');
     check(!recordings.has(recording), 'duplicate reference recording');
     recordings.add(recording);
-    rights(r.rights, 'rights/track/' + id, violations);
+    rights(r.rights, 'rights/track/' + id, violations, scope);
     listening(r.listening, id, e.panel, violations);
   }
-  return { ...report, evidenceSha256: digest(e), scope: 'local-prepare',
+  return { ...report, evidenceSha256: digest(e), scope,
     requiresManualReview: true, release: false };
+}
+
+/** Validate profiles separately. Device grants require separate human review. */
+export function reviewPrepare(data) {
+  return reviewProfile(data, 'prepare');
+}
+
+const deniedCases = ['negativeProbe', 'missingBackend', 'missingModel', 'failedBenchmark', 'overrideAttempt'];
+const faultCases = [...deniedCases, 'outOfMemory', 'workerFailure', 'suspend', 'deviceChange',
+  'underrun', 'modeChange', 'overload', 'seek', 'unload'];
+
+function reviewOnLoad(data) {
+  const keys = ['version', 'deviceKey', 'quality', 'latency', 'soak', 'faults'];
+  const hasPerformance = Object.hasOwn(data, 'performance');
+  if (hasPerformance) keys.push('performance');
+  fields(data, keys, 'on-load');
+  check(data.version === 1 && proof(data.deviceKey), 'deviceKey');
+  const quality = reviewProfile(data.quality, 'on-load');
+  const latency = evaluate(data.latency, 'measurement');
+  const soak = evaluate(data.soak, 'measurement');
+  check(latency.sc === 'SC-H05' && soak.sc === 'SC-H07' && soak.metrics.run === 'baseline', 'SC-H05/07');
+  const performance = hasPerformance ? evaluate(data.performance, 'measurement') : null;
+  if (performance) check(performance.sc === 'SC-H07' && performance.metrics.run === 'performance', 'performance');
+  const context = quality.context;
+  check(context.jobs === 1, 'jobs');
+  check(context.deviceKey === data.deviceKey, 'deviceKey');
+  const captures = [quality, latency, soak];
+  if (performance) captures.push(performance);
+  for (const { context: other } of captures.slice(1)) {
+    // Different test material and run identifiers, identical system under test.
+    for (const key of Object.keys(context)) {
+      if (!['runId', 'corpus'].includes(key)) check(other[key] === context[key], key);
+    }
+  }
+  check(new Set(captures.map(r => r.context.runId)).size === captures.length, 'runId');
+  const evidence = new Set(captures.map(r => r.captureSha256));
+  check(evidence.size === captures.length && [...evidence].every(proof), 'captures');
+  const violations = captures.flatMap(r => r.violations.map(v => r.sc + '/' + v));
+  fields(data.faults, faultCases, 'faults');
+  for (const name of faultCases) {
+    const row = data.faults[name];
+    const flags = ['originalAvailable', 'reasonShown', 'noLateAction', 'noAutomaticRetry'];
+    if (deniedCases.includes(name)) flags.push('inferencePrevented');
+    if (name === 'overload') flags.push('batchPausedFirst', 'throttledOrAborted');
+    fields(row, ['deviceKey', 'traceSha256', ...flags], name);
+    check(row.deviceKey === data.deviceKey && proof(row.traceSha256)
+      && !evidence.has(row.traceSha256), name);
+    evidence.add(row.traceSha256);
+    for (const k of flags) {
+      check(typeof row[k] === 'boolean', name + '/' + k);
+      if (!row[k]) violations.push('SC-H10/' + name + '/' + k);
+    }
+  }
+  return { scope: quality.scope, deviceKey: data.deviceKey, dossierSha256: digest(data),
+    quality, latency, soak, performance, violations, requiresManualReview: true, release: false };
 }
 
 /** Provide a reproducible synthetic input for the demo and tests. */
@@ -461,11 +520,12 @@ function parseCapture(json) {
 export function run(args, read = readFileSync) {
   try {
     const [flag, file, ...extra] = args;
-    if (!['--fixture', '--measure', '--prepare-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
-      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json');
+    if (!['--fixture', '--measure', '--prepare-review', '--on-load-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
+      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json | --on-load-review datei.json');
     }
     const data = file ? parseCapture(read(file === '-' ? 0 : file, 'utf8')) : example();
     const report = flag === '--prepare-review' ? reviewPrepare(data)
+      : flag === '--on-load-review' ? reviewOnLoad(data)
       : evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
     return { status: report.violations.length ? 1 : 0, stdout: JSON.stringify(report, null, 2) };
   } catch (error) {

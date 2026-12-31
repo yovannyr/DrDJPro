@@ -126,3 +126,30 @@ Pro Aufnahme die Felder `rights` (Rechtevermerk), `genre` (wie im Messlauf), `mi
 - `verdict` ist `usable`, `open` oder `unusable`. Nur `usable` besteht die Vorprüfung. `recheckSha256` ist ohne Gegenprobe `null`. Jede 1 verlangt den Hash der dokumentierten Gegenprobe.
 
 Exit 2 bezeichnet einen unvollständigen oder ungültigen Index. Exit 1 meldet fachliche Einwände oder Grenzverletzungen. Exit 0 erlaubt die manuelle Prüfung der Belege. Der Bericht enthält den Hash von `JSON.stringify(evidence)`, `requiresManualReview=true` und immer `release=false`. Synthetische Daten aus den Tests dürfen nie als Messung eingereicht werden.
+
+## H3-03 · On Load separat prüfen
+
+```sh
+node docs/specs/44-Stem-Engine/harness.mjs --on-load-review on-load.json
+```
+
+Der lokale Prüfindex fasst vier Nachweise für genau eine Geräte- und Lastkonfiguration zusammen. Version 1 enthält die folgenden Pflichtfelder und für ein Auftrittsprofil zusätzlich den gesonderten Dauerlauf.
+
+| Feld | Erforderlicher Inhalt |
+|---|---|
+| `version` | Ganzzahl 1 |
+| `deviceKey` | Vollständiger SHA-256-Schlüssel der Geräteprobe als 64 kleine Hexzeichen |
+| `quality` | Aufbau wie unter H1-09 mit eigenem On-Load-Lauf, vier getrennten SI-SDR-Reihen und blindem, pegelgleichem Hörtest. Für alle Komponenten und Aufnahmen gilt der eigene Nutzungsumfang `local-on-load`. |
+| `latency` | SC-H05 als Messung mit getrennten Kalt- und Warmläufen ohne Cache. Ab dem Ladebefehl bis zum ersten bedienbaren synchronen Fenster messen. Eine fertige Datei oder die erste vom Worker gemeldete Seite genügt dafür nicht. |
+| `soak` | SC-H07 als mindestens einstündiger Basistest der tatsächlich laufenden Konfiguration. |
+| `faults` | Einzelnachweise zu SC-H10 gemäß nächstem Absatz |
+
+Das zusätzliche Feld `performance` enthält für ein Auftrittsprofil den vierstündigen SC-H07-Lauf. Dieser braucht eine eigene Kennung und Aufnahme. Er ersetzt den Basistest nicht. Fehlt der zusätzliche Lauf, bleibt das Auftrittsprofil offen.
+
+Alle Messungen enthalten im `context` den vollständigen `deviceKey`, `mode` gleich `on-load` und `jobs` gleich 1. Außer Laufkennung und Korpus müssen alle Kontextfelder identisch sein. Getrennte Laufkennungen und eigene Rohdaten-Hashes verwenden. Auch bei einer manuellen Wahl des Modus gelten dieselben Grenzen. Der Kaltstart fließt nicht in das warme p95 ein.
+
+Unter `faults` je einen Datensatz für `outOfMemory`, `workerFailure`, `suspend`, `deviceChange`, `underrun`, `modeChange`, `overload`, `seek` und `unload` erfassen. Jeder enthält den `deviceKey`, einen eigenen `traceSha256` und die Wahrheitswerte `originalAvailable`, `reasonShown`, `noLateAction` und `noAutomaticRetry`. Bei `unload` gelten die Aussagen zur Verfügbarkeit für das weiterlaufende Deck und die ordnungsgemäße Stille des entladenen Decks. Bei `overload` zusätzlich `batchPausedFirst` und `throttledOrAborted` prüfen. Der Zeitverlauf muss zeigen, dass nach dem Pausieren die Trennung gedrosselt oder abgebrochen wurde.
+
+Unter `faults` zusätzlich `negativeProbe`, `missingBackend`, `missingModel`, `failedBenchmark` und `overrideAttempt` mit denselben Grundfeldern und `inferencePrevented` erfassen. Für diese Negativtests die Ausgangskonfiguration über den Geräteschlüssel binden und den gezielt hergestellten Fehler im Trace festhalten. Der Versuch einer manuellen Wahl oder eines Deck-Overrides muss bei gesperrtem Profil ohne Modellberechnung bleiben. Ein falscher Wert verletzt das Kriterium. Messungen und Traces mit dem tatsächlich getesteten Build und der Hardware abgleichen.
+
+Der Bericht liefert den Hash `dossierSha256` über `JSON.stringify` der vollständigen Eingabe in UTF-8. Die technische Prüfung bestätigt weder die Echtheit der Messungen noch Nutzungsrechte. Auch ohne Grenzwertverletzung bleibt `release` falsch. Vor einer Freigabe müssen die Originalbelege, die Eignung des Ausgabewegs, die Rechte und der Hörtest von Menschen geprüft werden. Der Lauf erzeugt keinen Geräteeintrag.
