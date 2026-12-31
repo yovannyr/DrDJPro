@@ -196,3 +196,43 @@ Der Test begrenzt die SQLite-Seitenzahl einer isolierten Verbindung und löst be
 | Linux → Windows | Offen |
 
 Je Richtung dasselbe exportierte Verzeichnis offline auf das andere Gerät übertragen. Vor dem Export und nach dem Import die tatsächlichen Original-Hashes, die vier Nutzdaten-Hashes und den Manifest-Hash im lokalen Prüfbericht festhalten. Zusätzlich Build, Architektur, OS, Datenträger, Dateisystem und Netzwerkzustand protokollieren. Mit verschobenem Original und Duplikat erneut öffnen und ohne Modell abspielen. An getrennten Kopien Original und Paket beschädigen und die Ablehnung prüfen. Einen realen Stromausfall und Schreibfehler am vollen Datenträger nur auf einem entbehrlichen Testmedium erproben. SQLite-Seitenlimit und Prozessende decken diese beiden Ausfälle nicht vollständig ab.
+
+## H5-03 · Physische Abnahme je Kombination
+
+```sh
+node docs/specs/44-Stem-Engine/harness.mjs --hardware-review geraet.json
+```
+
+Je Zeile, konkretem Gerät, Ausgang, Puffer, Treiber und Build eine eigene Datei führen. Bei geändertem Gerät oder Setup die Messungen wiederholen. Die Auftrittsprüfung verlangt **beide** Läufe mit mindestens einer bzw. vier Stunden tatsächlicher Wiedergabe. Die Tabelle enthält den Stand vor der manuellen Abnahme.
+
+| Modus | Last | Basismessung | Auftritt | Controller, PA und Kopfhörer |
+|---|---|---|---|---|
+| Prepare, zuerst Intel 2014 | 2 Decks | offen | offen | offen |
+| Prepare | 4 Decks | offen | offen | offen |
+| On Load | 2 Decks | gesperrt | gesperrt | offen |
+| On Load | 4 Decks | gesperrt | gesperrt | offen |
+| On Demand | 2 Decks | gesperrt | gesperrt | offen |
+| On Demand | 4 Decks | gesperrt | gesperrt | offen |
+
+### Eingabe
+
+- Das Objekt enthält genau `version` 1, `mode` aus `prepare`, `on-load`, `on-demand`, `purpose` aus `baseline` oder `performance`, `dossier`, `transport` und `physical`. Unter `transport` gehört eine SC-H02-Messung am Zielgerät mit allen fünf Transportfällen.
+- Bei Prepare enthält `dossier` das vollständige H1-09-Dossier unter `quality`, SC-H03 unter `pad`, SC-H04 unter `load` und SC-H07 unter `soak`. Der Produzent darf abweichen. Modell, Gewichte und Qualitätsprofil müssen übereinstimmen. Am Player sind `jobs` gleich 0 und `backend` und `runtime` gleich `none`. Die Hintergrundlast für SC-H07 kommt dort aus anderen Aufgaben. Denon und Tastatur müssen getrennt die Grenzwerte von SC-H03 einhalten.
+- Für On Load und On Demand das jeweilige H3-03- bzw. H4-03-Dossier einsetzen. Für alle drei Modi bei `purpose` gleich `performance` zusätzlich eine eigene SC-H07-Auftrittsmessung unter `dossier.performance` erfassen. Jedes Messergebnis braucht eine eigene Lauf-ID und einen eigenen Hash der Rohdaten. Am Player müssen alle Kontextfelder bis auf `runId` und `corpus` übereinstimmen.
+- `physical` enthält `bindingSha256`, `controller` gleich `Denon DN-MC4000`, die gemessene `firmware`, den Namen des zweiten MIDI-Profils unter `secondProfile` und die folgenden sechs Objekte. Für die Bindung SHA-256 der UTF-8-Bytes von `JSON.stringify([mode, purpose, dossier, transport])` in genau dieser Reihenfolge verwenden. Die Rohdaten der einzelnen Prüfungen lokal unter ihrem eigenen `traceSha256` archivieren. Der Index enthält keine Aufnahmen, Musikdateien oder Zugangsdaten.
+
+### Physischer Ablauf
+
+Jede Prüfzeile enthält neben ihrem jeweils eigenen `traceSha256` genau die genannten booleschen Ergebnisse. Ein nicht bestandener Versuch bekommt `false`. Fehlende Versuche offen lassen. Unter `pads` sind es acht Zeilen. Die übrigen Objekte sind jeweils eine Zeile.
+
+| Objekt | Vor Ort prüfen | Ergebnisfelder |
+|---|---|---|
+| `pads.A` und `pads.B` je `vocals`, `drums`, `bass`, `other` | Pads 1–4 in dieser Reihenfolge. Mute, Solo über die Bedienoberfläche, Loslassen, LEDs und unbeeinflusstes Gegendeck getrennt beobachten. | `correctPad mute solo release led otherDeckUnchanged` |
+| `routing` | PFL je Deck über Kopfhörer und getrennt davon Master über PA hören. Auf Übersprechen prüfen. Zurück zum Original. | `pflA pflB headphones master pa noCueLeak originalRestored` |
+| `switching` | Modus über die UI wechseln, Shift und gehaltene Pads testen. Gerät trennen, wieder anschließen und vorherige Bank aufrufen. | `mode shift noHotCue noSampler hotplug bankRestored noStuckPad` |
+| `generic` | Zweites MIDI-Profil mit Learn, Mute und Solo prüfen. Vorhandene Zuweisungen kontrollieren. | `learn mute solo noCollision` |
+| `playback` | Ohne Fehler am Audioausgang mit einem Vergleichslauf ohne Stems prüfen, dass Play sofort startet. Bei noch fehlenden Stems muss bis zur Bereitschaft das Original laufen. Den Play-Befehl, den ersten Ausgangsframe und den Übergang aufzeichnen. Eine kleine Differenz zwischen Deck- und Stem-Bereitschaft reicht nicht. | `playWithoutWaiting originalUntilReady noDropout` |
+| `fallback` | Fehler unter Wiedergabe auslösen. Original, Meldung, keine verspätete Aktion und keine erzwungene Inferenz prüfen. | `originalContinuous reasonShown noLateAction noForcedInference` |
+| zusätzlich in `fallback` bei Prepare | Netzwerk trennen, ohne Modell starten, fehlendes und beschädigtes Paket sowie verändertes Original und Override prüfen. | `networkDisconnected noModelStart missingPackage damagedPackage changedOriginal overrideDenied` |
+
+Status 2 zeigt eine unvollständige oder inkonsistente Eingabe an. Status 1 nennt verletzte Kriterien. Status 0 erlaubt die manuelle Sichtung. Prüfer müssen die Datei-Hashes nachrechnen, Gerätebindung, tatsächliche Last und Aufnahmen kontrollieren sowie Rechte, Hörqualität und alle gesonderten Abnahmen verifizieren. Das Werkzeug prüft die Angaben im Index und hält `release` immer auf `false`. Es kann weder echte Geräte erkennen noch die Echtheit der Messungen oder die physische Trennung der Ausgänge aus den Angaben ableiten.

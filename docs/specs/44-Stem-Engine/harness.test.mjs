@@ -896,3 +896,159 @@ test('On Demand: one slow segment, a late mute or a broken boundary veto the rev
     assert.ok(violations.some(v => v.includes(label)), label);
   }
 });
+
+// Test-only structural examples. No actual controller, audio or approval.
+function hardware(mode = 'prepare', decks = 2, purpose = 'baseline') {
+  const offline = mode === 'prepare';
+  const d = offline ? { quality: dossier() }
+    : mode === 'on-load' ? onLoadReview() : demandReview();
+  if (!offline && decks === 4) {
+    const key = fingerprint('four decks');
+    d.deviceKey = key;
+    for (const part of [d.quality.measurement, d.latency, d.soak]) {
+      Object.assign(part.context, { decks, deviceKey: key });
+    }
+    d.quality.evidence.measurementSha256 = fingerprint(d.quality.measurement);
+    for (const row of d.soak.series.minutes) row.decks.push('a', 'b');
+    for (const row of Object.values(d.faults)) row.deviceKey = key;
+    if (d.sustained) Object.assign(d.sustained, { decks, deviceKey: key });
+  }
+  const c = offline ? { ...context, decks } : d.soak.context;
+  const capture = (data, id, type) => {
+    Object.assign(data, { kind: 'measurement', captureSha256: fingerprint(id),
+      context: { ...c, runId: id, corpus: 'unit-test' } });
+    if (type === 'playback') {
+      for (const row of data.series.minutes) {
+        row.source = type;
+        if (decks === 4) row.decks.push('a', 'b');
+      }
+    } else {
+      for (const rows of Object.values(data.series)) for (const row of rows) row.source = type;
+    }
+    return data;
+  };
+  if (offline) {
+    d.pad = capture(pad(), 'pad', 'loopback');
+    d.load = capture(example(), 'load', 'monotonic');
+    d.soak = capture(soak(), 'burn', 'playback');
+  }
+  if (purpose === 'performance') d.performance = capture(soak(true), 'show', 'playback');
+  const transport = capture(impulse(), 'transport', 'impulse');
+  const row = (key, flags) => ({ traceSha256: fingerprint(key),
+    ...Object.fromEntries(flags.split(' ').map(flag => [flag, true])) });
+  const pads = {};
+  for (const deck of ['A', 'B']) {
+    pads[deck] = {};
+    for (const role of ['vocals', 'drums', 'bass', 'other']) {
+      pads[deck][role] = row(deck + role, 'correctPad mute solo release led otherDeckUnchanged');
+    }
+  }
+  const physical = { controller: 'Denon DN-MC4000', firmware: 'test-fw', secondProfile: 'test-midi',
+    bindingSha256: fingerprint([mode, purpose, d, transport]), pads,
+    playback: row('playback', 'playWithoutWaiting originalUntilReady noDropout'),
+    routing: row('routing', 'pflA pflB headphones master pa noCueLeak originalRestored'),
+    switching: row('switching', 'mode shift noHotCue noSampler hotplug bankRestored noStuckPad'),
+    generic: row('generic', 'learn mute solo noCollision'),
+    fallback: row('fallback', 'originalContinuous reasonShown noLateAction noForcedInference'
+      + (offline ? ' networkDisconnected noModelStart missingPackage damagedPackage changedOriginal overrideDenied' : '')),
+  };
+  return { version: 1, mode, purpose, dossier: d, transport, physical };
+}
+
+function checkHardware(data, rebind = true) {
+  if (rebind) data.physical.bindingSha256 = fingerprint([data.mode, data.purpose, data.dossier, data.transport]);
+  return run(['--hardware-review', '-'], () => JSON.stringify(data));
+}
+
+test('Hardware: separate cache-only player and producer, live dossiers and show coverage', () => {
+  for (const [mode, decks, purpose] of [
+    ['prepare', 2], ['prepare', 4, 'performance'], ['on-load', 2], ['on-load', 4, 'performance'],
+    ['on-demand', 2, 'performance'], ['on-demand', 4], ['on-demand', 4, 'performance'],
+  ]) {
+    const data = hardware(mode, decks, purpose);
+    const result = checkHardware(data, false);
+    assert.equal(result.status, 0, result.stderr ?? result.stdout);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.release, false);
+    assert.equal(report.requiresManualReview, true);
+    assert.equal(report.player.decks, decks);
+    assert.equal(report.hardwareSha256, fingerprint(data));
+  }
+});
+
+test('Hardware: reject missing decks, modes, physical evidence and cross-run substitutions', () => {
+  for (const mutate of [
+    d => { delete d.physical.pads.B; },
+    d => { delete d.physical.pads.A.vocals.led; },
+    d => { d.physical.pads.A.drums.traceSha256 = d.physical.routing.traceSha256; },
+    d => { d.physical.fallback.traceSha256 = d.dossier.pad.captureSha256; },
+    d => { d.physical.controller = 'virtual'; },
+    d => { d.physical.firmware = 'unknown'; },
+    d => { d.physical.secondProfile = 'none'; },
+    d => { d.physical.secondProfile = 'Denon MC4000'; },
+    d => { d.dossier.load.context.decks = 4; },
+    d => { d.dossier.pad.context.runtime = 'cpu'; },
+    d => { d.dossier.load.context.bufferFrames *= 2; },
+    d => { d.transport.context.runId = d.dossier.soak.context.runId; },
+    d => { d.dossier.pad.context.model = 'other'; },
+    d => { d.purpose = 'performance'; },
+    d => { d.mode = 'on-demand'; },
+  ]) {
+    const data = hardware();
+    mutate(data);
+    assert.equal(checkHardware(data).status, 2, String(mutate));
+  }
+  const changed = hardware();
+  changed.dossier.pad.captureSha256 = fingerprint('replacement');
+  assert.equal(checkHardware(changed, false).status, 2);
+});
+
+test('Hardware: timing, dropout, drift, Denon and fallback failures accumulate without approval', () => {
+  const d = hardware();
+  d.dossier.pad.series['cache-hit/mc4000'][0].audibleFrame = 53000;
+  d.dossier.load.series['cache-hit'].forEach(r => { r.stemReadyMs = 351; });
+  d.dossier.soak.series.minutes[20].dropouts = 1;
+  d.transport.series.keylock[8].drums = 2;
+  d.physical.pads.B.bass.solo = false;
+  d.physical.routing.noCueLeak = false;
+  d.physical.switching.noSampler = false;
+  d.physical.generic.learn = false;
+  d.physical.fallback.noModelStart = false;
+  const result = checkHardware(d);
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.release, false);
+  for (const field of ['SC-H02', 'SC-H03', 'SC-H04', 'dropouts', 'B/bass/solo', 'noCueLeak',
+    'noSampler', 'generic/learn', 'noModelStart']) {
+    assert.ok(report.violations.some(v => v.includes(field)), field);
+  }
+});
+
+test('Hardware: never credit duplicated live traces, optional show runs or changed devices', () => {
+  for (const mutate of [
+    d => { d.physical.generic.traceSha256 = d.dossier.faults.overload.traceSha256; },
+    d => { d.transport.captureSha256 = d.dossier.sustained.traceSha256; },
+    d => { d.transport.context.deviceKey = fingerprint('other'); },
+    d => { delete d.dossier.performance; },
+    d => { d.purpose = 'baseline'; },
+  ]) {
+    const d = hardware('on-demand', 2, 'performance');
+    mutate(d);
+    assert.equal(checkHardware(d).status, 2, String(mutate));
+  }
+});
+
+test('Hardware: fast relative timing never compensates for blocked original playback', () => {
+  for (const [mode, sc] of [['prepare', 'SC-H04'], ['on-load', 'SC-H05'], ['on-demand', 'SC-H06']]) {
+    const d = hardware(mode);
+    if (mode === 'prepare') {
+      for (const row of d.dossier.load.series['cache-hit']) row.deckReadyMs = row.stemReadyMs = 2000;
+    }
+    d.physical.playback.playWithoutWaiting = false;
+    const result = checkHardware(d);
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).violations, [sc + '/playback/playWithoutWaiting']);
+    delete d.physical.playback;
+    assert.equal(checkHardware(d).status, 2);
+  }
+});

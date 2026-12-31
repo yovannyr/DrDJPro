@@ -498,6 +498,101 @@ function reviewInference(data, mode) {
     quality, latency, soak, performance, ...extra, violations, requiresManualReview: true, release: false };
 }
 
+// The producing workstation may differ from the cache-only player. Bind
+// model identity across hosts, then bind all playback runs to the player.
+function preparedPlayback(data, performance) {
+  const keys = ['quality', 'pad', 'load', 'soak'];
+  if (performance) keys.push('performance');
+  fields(data, keys, 'prepared playback');
+  const quality = reviewPrepare(data.quality);
+  const pad = evaluate(data.pad, 'measurement');
+  const load = evaluate(data.load, 'measurement');
+  const soak = evaluate(data.soak, 'measurement');
+  check(pad.sc === 'SC-H03' && load.sc === 'SC-H04'
+    && soak.sc === 'SC-H07' && soak.metrics.run === 'baseline', 'prepared captures');
+  const extra = performance ? evaluate(data.performance, 'measurement') : null;
+  if (extra) check(extra.sc === 'SC-H07' && extra.metrics.run === 'performance', 'performance');
+  const c = pad.context;
+  check(c.jobs === 0 && c.runtime === 'none' && c.backend === 'none', 'offline player');
+  for (const k of ['model', 'weightsSha256', 'profile']) check(c[k] === quality.context[k], k);
+  return { quality, pad, load, soak, performance: extra };
+}
+
+function hardwareReview(data) {
+  fields(data, ['version', 'mode', 'purpose', 'dossier', 'transport', 'physical'], 'hardware');
+  const { mode, purpose, dossier, physical } = data;
+  check(data.version === 1 && modes.includes(mode)
+    && ['baseline', 'performance'].includes(purpose), 'scope');
+  const show = purpose === 'performance';
+  const offline = mode === 'prepare';
+  const report = offline ? preparedPlayback(dossier, show) : reviewInference(dossier, mode);
+  check(Boolean(report.performance) === show, 'performance coverage');
+  const transport = evaluate(data.transport, 'measurement');
+  check(transport.sc === 'SC-H02', 'transport');
+  const player = report.soak.context;
+  check(player.mode === mode, 'playback mode');
+  const runs = [report.soak, transport, ...(offline ? [report.pad, report.load] : [report.latency])];
+  if (show) runs.push(report.performance);
+  for (const { context: other } of runs) {
+    for (const k of Object.keys(player)) {
+      if (!['runId', 'corpus'].includes(k)) check(other[k] === player[k], k);
+    }
+  }
+  runs.push(report.quality);
+  check(new Set(runs.map(r => r.context.runId)).size === runs.length, 'runId');
+  const used = new Set();
+  function evidence(value, name) {
+    check(proof(value) && !used.has(value), name);
+    used.add(value);
+  }
+  for (const r of runs) evidence(r.captureSha256, r.sc);
+  if (!offline) {
+    for (const r of Object.values(dossier.faults)) evidence(r.traceSha256, 'fault trace');
+    if (mode === 'on-demand') evidence(dossier.sustained.traceSha256, 'segment trace');
+  }
+  const violations = offline
+    ? runs.flatMap(r => r.violations.map(v => r.sc + '/' + v))
+    : [...report.violations, ...transport.violations.map(v => 'SC-H02/' + v)];
+  fields(physical, ['bindingSha256', 'controller', 'firmware', 'secondProfile',
+    'pads', 'routing', 'switching', 'generic', 'fallback', 'playback'], 'physical');
+  const binding = digest([mode, purpose, dossier, data.transport]);
+  check(physical.bindingSha256 === binding, 'hardware binding');
+  const identified = v => text(v) && !/^(?:none|unknown|n\/a|unbekannt|-)$/i.test(v);
+  check(physical.controller === 'Denon DN-MC4000' && identified(physical.firmware)
+    && identified(physical.secondProfile) && !/mc[ -]?4000/i.test(physical.secondProfile), 'controllers');
+  function row(name, value, flags) {
+    fields(value, ['traceSha256', ...flags], name);
+    evidence(value.traceSha256, name);
+    for (const flag of flags) {
+      check(typeof value[flag] === 'boolean', name + '/' + flag);
+      if (!value[flag]) violations.push(name + '/' + flag);
+    }
+  }
+  // C and D add simultaneous playback load, not two extra Denon pad banks.
+  fields(physical.pads, ['A', 'B'], 'pad decks');
+  for (const deck of ['A', 'B']) {
+    fields(physical.pads[deck], stems, 'pad roles');
+    for (const stem of stems) {
+      row('SC-H08/' + deck + '/' + stem, physical.pads[deck][stem],
+        ['correctPad', 'mute', 'solo', 'release', 'led', 'otherDeckUnchanged']);
+    }
+  }
+  row('SC-H08/routing', physical.routing,
+    ['pflA', 'pflB', 'headphones', 'master', 'pa', 'noCueLeak', 'originalRestored']);
+  row('SC-H08/switching', physical.switching,
+    ['mode', 'shift', 'noHotCue', 'noSampler', 'hotplug', 'bankRestored', 'noStuckPad']);
+  row('SC-H08/generic', physical.generic, ['learn', 'mute', 'solo', 'noCollision']);
+  const timing = offline ? 'SC-H04' : mode === 'on-load' ? 'SC-H05' : 'SC-H06';
+  row(timing + '/playback', physical.playback,
+    ['playWithoutWaiting', 'originalUntilReady', 'noDropout']);
+  const fallback = ['originalContinuous', 'reasonShown', 'noLateAction', 'noForcedInference'];
+  if (offline) fallback.push('networkDisconnected', 'noModelStart', 'missingPackage',
+    'damagedPackage', 'changedOriginal', 'overrideDenied');
+  row('SC-H10/fallback', physical.fallback, fallback);
+  return { mode, purpose, player, report, transport, bindingSha256: binding,
+    hardwareSha256: digest(data), violations, requiresManualReview: true, release: false };
+}
+
 /** Provide a reproducible synthetic input for the demo and tests. */
 export function example() {
   const rows = Array.from({ length: 30 }, (_, i) => ({
@@ -556,11 +651,12 @@ function parseCapture(json) {
 export function run(args, read = readFileSync) {
   try {
     const [flag, file, ...extra] = args;
-    if (!['--fixture', '--measure', '--prepare-review', '--on-load-review', '--on-demand-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
-      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json | --on-load-review datei.json | --on-demand-review datei.json');
+    if (!['--fixture', '--measure', '--prepare-review', '--on-load-review', '--on-demand-review', '--hardware-review'].includes(flag) || (flag !== '--fixture' && !file) || extra.length) {
+      throw new Error('node harness.mjs --fixture [datei.json] | --measure datei.json | --prepare-review datei.json | --on-load-review datei.json | --on-demand-review datei.json | --hardware-review datei.json');
     }
     const data = file ? parseCapture(read(file === '-' ? 0 : file, 'utf8')) : example();
-    const report = flag === '--prepare-review' ? reviewPrepare(data)
+    const report = flag === '--hardware-review' ? hardwareReview(data)
+      : flag === '--prepare-review' ? reviewPrepare(data)
       : flag === '--on-load-review' ? reviewInference(data, 'on-load')
       : flag === '--on-demand-review' ? reviewInference(data, 'on-demand')
       : evaluate(data, flag === '--fixture' ? 'synthetic' : 'measurement');
