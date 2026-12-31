@@ -143,6 +143,15 @@ pub(super) enum Target {
     PerformancePad7,
     PerformancePad8,
     NextPerformanceMode,
+    StemVocals,
+    StemDrums,
+    StemBass,
+    StemOther,
+    StemOriginal,
+    StemSoloVocals,
+    StemSoloDrums,
+    StemSoloBass,
+    StemSoloOther,
 }
 pub(super) const TARGETS: &[(Target, &str)] = &[
     (Target::Play, "Play / pause"),
@@ -228,6 +237,15 @@ pub(super) const TARGETS: &[(Target, &str)] = &[
     (Target::PerformancePad7, "Performance pad 7"),
     (Target::PerformancePad8, "Performance pad 8"),
     (Target::NextPerformanceMode, "Next performance pad mode"),
+    (Target::StemVocals, "Stem pad · Vocals"),
+    (Target::StemDrums, "Stem pad · Drums"),
+    (Target::StemBass, "Stem pad · Bass"),
+    (Target::StemOther, "Stem pad · Other"),
+    (Target::StemOriginal, "Stem mixer · Original"),
+    (Target::StemSoloVocals, "Stem solo · Vocals"),
+    (Target::StemSoloDrums, "Stem solo · Drums"),
+    (Target::StemSoloBass, "Stem solo · Bass"),
+    (Target::StemSoloOther, "Stem solo · Other"),
 ];
 
 pub(super) const PERFORMANCE_PADS: [Target; 8] = [
@@ -241,7 +259,25 @@ pub(super) const PERFORMANCE_PADS: [Target; 8] = [
     Target::PerformancePad8,
 ];
 
+// Appended targets preserve the existing MIDI editor indices. The command
+// numbers are shared with StemDialog; 5 and 6 are reserved for open/cancel.
+pub(super) const STEM_TARGETS: [Target; 9] = [
+    Target::StemVocals,
+    Target::StemDrums,
+    Target::StemBass,
+    Target::StemOther,
+    Target::StemOriginal,
+    Target::StemSoloVocals,
+    Target::StemSoloDrums,
+    Target::StemSoloBass,
+    Target::StemSoloOther,
+];
+
 impl Target {
+    pub(super) fn stem_command(self) -> Option<i32> {
+        let i = STEM_TARGETS.iter().position(|&t| t == self)? as i32;
+        Some(if i <= 4 { i } else { i + 2 })
+    }
     pub(super) fn performance_control(self) -> bool {
         self == Self::NextPerformanceMode || PERFORMANCE_PADS.contains(&self)
     }
@@ -484,6 +520,9 @@ pub(super) fn bindings(name: &str, dev: Option<&Device>) -> Vec<Binding> {
             // A pad may switch into a hold mode at any time, including on imported profiles.
             if binding.target.performance_control() {
                 binding.mode = Mode::Momentary;
+            } else if binding.target.stem_command().is_some() {
+                binding.mode = Mode::Toggle;
+                binding.curve = Curve::Linear;
             }
             binding
         }));
@@ -503,7 +542,13 @@ impl Settings {
                     || n.is_empty()
                     || d.custom.len() > 256
                     || d.removed.len() > 256
-                    || d.custom.iter().any(|b| b.deck > 1 || !valid(b.key))
+                    || d.custom.iter().any(|b| {
+                        b.deck > 1
+                            || !valid(b.key)
+                            || b.target.stem_command().is_some()
+                                && (b.key.status >> 4 == 14
+                                    || d.custom.iter().filter(|x| x.key == b.key).count() != 1)
+                    })
                     || d.removed.iter().any(|k| !valid(*k))
             })
         {

@@ -11,6 +11,7 @@ pub(super) struct Edge {
     pub down: bool,
     pub on: bool,
     last_position: Option<u16>,
+    stem_released: bool,
 }
 fn current(ui: &AppWindow, b: Binding) -> f32 {
     target_value(ui, b.deck, b.target)
@@ -189,6 +190,18 @@ pub(super) fn apply(ui: &AppWindow, b: Binding, p: Packet, edge: &mut Edge, hold
     } else {
         v >= 0.5
     };
+    if let Some(command) = b.target.stem_command() {
+        // A newly connected device may report a held button. Re-arm only
+        // after an observed release, including after overflow and relearn.
+        if !down {
+            edge.stem_released = true;
+        } else if std::mem::take(&mut edge.stem_released) {
+            use slint::ComponentHandle;
+            ui.global::<crate::StemDialog>()
+                .invoke_deck_action(i32::from(b.deck), command);
+        }
+        return;
+    }
     if matches!(b.target, Target::Jog | Target::Browse) {
         let steps = encoder_step(b, p, edge, down);
         edge.down = down;

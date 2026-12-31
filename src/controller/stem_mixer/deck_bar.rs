@@ -78,7 +78,11 @@ impl AudioController {
         let engine = self.engine.borrow();
         for (index, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
             let control = engine.stem_control(id);
-            state.displayed[index] = control.as_ref().map(Arc::downgrade).unwrap_or_default();
+            let owner = control.as_ref().map(Arc::downgrade).unwrap_or_default();
+            if !state.displayed[index].ptr_eq(&owner) {
+                state.ready_since[index] = None;
+                state.displayed[index] = owner;
+            }
             let view = control
                 .as_ref()
                 .map(|ctl| {
@@ -90,6 +94,11 @@ impl AudioController {
                     )
                 })
                 .unwrap_or_default();
+            if view.phase == StemPhase::Ready {
+                state.ready_since[index].get_or_insert_with(std::time::Instant::now);
+            } else {
+                state.ready_since[index] = None;
+            }
             match index {
                 0 if d.get_left_stems() != view => d.set_left_stems(view),
                 1 if d.get_right_stems() != view => d.set_right_stems(view),
@@ -112,6 +121,15 @@ impl AudioController {
         };
         let mut state = self.stems.borrow_mut();
         if !std::ptr::eq(state.displayed[index].as_ptr(), Arc::as_ptr(&control)) {
+            return;
+        }
+        // An event queued while the previous title was playing, or while
+        // lookup was pending, cannot change a newly ready mix.
+        if self
+            .midi_onset
+            .get()
+            .is_some_and(|at| state.ready_since[index].is_none_or(|ready| at < ready))
+        {
             return;
         }
         let generation = self.library_generation.get();
@@ -167,6 +185,16 @@ impl AudioController {
                 mix.enabled = true;
             }
             4 => mix = mix.quick(QuickMix::Original),
+            7..=10 => {
+                if !mix.enabled {
+                    for strip in &mut mix.strips {
+                        strip.solo = false;
+                    }
+                }
+                let strip = &mut mix.strips[(command - 7) as usize];
+                strip.solo = !strip.solo;
+                mix.enabled = true;
+            }
             _ => return,
         }
         if let Err(message) = self.engine.borrow().set_stem_mix(id, mix) {

@@ -118,6 +118,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct State {
     displayed: [Weak<Control>; 2],
+    ready_since: [Option<std::time::Instant>; 2],
     deck: i32,
     open: bool,
     detached: bool,

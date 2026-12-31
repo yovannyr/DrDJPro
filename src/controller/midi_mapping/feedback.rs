@@ -4,7 +4,8 @@ use super::{
     profile::{self, Binding, Target},
 };
 use crate::AppWindow;
-use slint::Model;
+use crate::{StemDialog, StemLane, StemPhase};
+use slint::{ComponentHandle, Model};
 
 const SWITCHES: [Target; 16] = [
     Target::Play,
@@ -26,16 +27,40 @@ const SWITCHES: [Target; 16] = [
 ];
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Lights([u32; 2]);
+pub(super) struct Lights([u64; 2]);
 
 impl Lights {
     pub fn capture(ui: &AppWindow, holds: &dispatch::Holds) -> Self {
         let mut lights = Self::default();
         let samples = ui.get_sampler_slots();
+        let dialog = ui.global::<StemDialog>();
         for (deck, cues) in [ui.get_left_hot_cues(), ui.get_right_hot_cues()]
             .into_iter()
             .enumerate()
         {
+            // Generic feedback is binary, just like the mapped note outputs.
+            // Solo indicators are independently assignable on larger surfaces.
+            let stems = if deck == 0 {
+                dialog.get_left_stems()
+            } else {
+                dialog.get_right_stems()
+            };
+            if stems.phase == StemPhase::Ready {
+                let lanes = [stems.vocals, stems.drums, stems.bass, stems.other];
+                let base =
+                    SWITCHES.len() + profile::CUE_PADS.len() + profile::PERFORMANCE_PADS.len();
+                for (i, lane) in lanes.into_iter().enumerate() {
+                    if matches!(lane, StemLane::On | StemLane::Solo) {
+                        lights.0[deck] |= 1 << (base + i);
+                    }
+                    if lane == StemLane::Solo {
+                        lights.0[deck] |= 1 << (base + 5 + i);
+                    }
+                }
+                if !stems.edited {
+                    lights.0[deck] |= 1 << (base + 4);
+                }
+            }
             let at_cue = if deck == 0 {
                 ui.get_left_loaded() && !ui.get_left_playing()
             } else {
@@ -100,6 +125,7 @@ impl Lights {
             .iter()
             .chain(&profile::CUE_PADS)
             .chain(&profile::PERFORMANCE_PADS)
+            .chain(&profile::STEM_TARGETS)
             .position(|t| *t == binding.target)?;
         Some(self.0[usize::from(binding.deck)] & (1 << bit) != 0)
     }

@@ -7256,3 +7256,6 @@ msgstr "A cappella"
 
 msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
 msgstr "Außerhalb des Mixers: F5–F8 stumm oder aktive Sologruppe ändern · F9 Original · Umschalt für Deck B"
+
+msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+msgstr "Stem-Tasten nutzen Noten oder CC (unter 64 aus). Nach Zuordnung oder Neuverbindung einmal loslassen. Noten-LEDs zeigen aktive Pads, Solos und Originalwiedergabe."
