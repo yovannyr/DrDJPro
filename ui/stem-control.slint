@@ -16,6 +16,10 @@ export global StemDialog {
     in property <bool> mode-unsaved;
     out property <bool> may-prepare: self.mode-index != 1 && self.mode-index != 2;
     callback choose-mode(int);
+    callback check-device();
+    in property <int> probe-status;
+    in property <string> probe-details;
+    in property <string> probe-key;
     in property <StemDeckState> left-stems;
     in property <StemDeckState> right-stems;
     callback deck-action(int, int);
@@ -207,6 +211,11 @@ export component StemPanel inherits Rectangle {
                 current-index: StemDialog.mode-index;
                 selected(v) => { StemDialog.choose-mode(self.current-index); }
             }
+            if StemDialog.may-prepare : DjButton {
+                text: StemDialog.probe-status == 1 ? @tr("Cancel") : @tr("Test device");
+                enabled: !StemDialog.busy || StemDialog.probe-status == 1;
+                clicked => { StemDialog.check-device(); }
+            }
             if StemDialog.mode-unsaved : DjButton {
                 text: @tr("Mode not saved · Retry");
                 enabled: !StemDialog.mode-pending;
@@ -218,6 +227,15 @@ export component StemPanel inherits Rectangle {
                     : StemDialog.mode-index == 2 ? @tr("Prepared only")
                     : @tr("On load and live locked · Use prepared stems");
             }
+        }
+        if StemDialog.probe-status > 0 : Text {
+            accessible-description: StemDialog.probe-key;
+            color: DjTheme.text-secondary; wrap: word-wrap;
+            text: [ "", @tr("Working"), @tr("Local backend missing"), @tr("Model, runtime or rights unverified"),
+                @tr("Audio device or buffer unverified"), @tr("Device profile incomplete"),
+                @tr("Audio stress test too slow"), @tr("Performance and listening evidence required"),
+                @tr("Device test failed"), @tr("Audio setup changed · Retest") ][StemDialog.probe-status]
+                + (StemDialog.probe-details == "" ? "" : " · " + StemDialog.probe-details);
         }
         HorizontalLayout {spacing:4px;
             if StemDialog.mode-index != 1 && !StemDialog.ready && !StemDialog.queue-view : DjButton {

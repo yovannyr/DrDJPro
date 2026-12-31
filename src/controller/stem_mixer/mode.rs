@@ -59,6 +59,9 @@ impl AudioController {
             state.preload = Default::default();
         }
         drop(state);
+        if changed {
+            self.invalidate_stem_probe();
+        }
         if mode == StemMode::Off {
             let engine = self.engine.borrow();
             for id in [DeckId::A, DeckId::B] {

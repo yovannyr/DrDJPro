@@ -4,6 +4,7 @@ use rodio::cpal::{
     traits::{DeviceTrait, HostTrait},
 };
 use serde::{Deserialize, Serialize};
+pub(crate) mod stem_probe;
 
 /// User intent only. Neither selecting a mode nor restoring it grants inference.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

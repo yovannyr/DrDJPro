@@ -7292,3 +7292,30 @@ msgstr "Modus nicht gespeichert · Erneut versuchen"
 
 msgid "On load and live locked · Use prepared stems"
 msgstr "Beim Laden und Live gesperrt · Vorbereitete Stems verwenden"
+
+msgid "Test device"
+msgstr "Gerät testen"
+
+msgid "Local backend missing"
+msgstr "Lokales Backend fehlt"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Modell, Laufzeit oder Rechte ungeprüft"
+
+msgid "Audio device or buffer unverified"
+msgstr "Audiogerät oder Puffer ungeprüft"
+
+msgid "Device profile incomplete"
+msgstr "Geräteprofil unvollständig"
+
+msgid "Audio stress test too slow"
+msgstr "Audio-Lasttest zu langsam"
+
+msgid "Performance and listening evidence required"
+msgstr "Leistungs- und Hörnachweis erforderlich"
+
+msgid "Device test failed"
+msgstr "Gerätetest fehlgeschlagen"
+
+msgid "Audio setup changed · Retest"
+msgstr "Audioeinstellung geändert · Erneut testen"

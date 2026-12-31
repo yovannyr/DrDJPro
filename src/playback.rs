@@ -2036,6 +2036,25 @@ impl DualDeckEngine {
     pub fn sampler(&self) -> Arc<crate::sampler::Shared> {
         Arc::clone(&self.sampler)
     }
+    pub(crate) fn stem_sample_format(&self) -> Option<rodio::cpal::SampleFormat> {
+        self._stream
+            .as_ref()
+            .map(|stream| stream.config().sample_format())
+    }
+
+    /// Use the actual opened stream, including format fallbacks. A driver
+    /// default carries no verified frame count.
+    pub(crate) fn stem_stream_config(&self) -> (Option<u32>, u8) {
+        let frames = self
+            ._stream
+            .as_ref()
+            .and_then(|stream| match stream.config().buffer_size() {
+                rodio::cpal::BufferSize::Fixed(frames) => Some(*frames),
+                rodio::cpal::BufferSize::Default => None,
+            });
+        (frames, if self.extra.mode.get() { 4 } else { 2 })
+    }
+
     pub fn output_rate(&self) -> u32 {
         self.output_rate
     }

@@ -7292,3 +7292,30 @@ msgstr "Mode not saved · Retry"
 
 msgid "On load and live locked · Use prepared stems"
 msgstr "On load and live locked · Use prepared stems"
+
+msgid "Test device"
+msgstr "Test device"
+
+msgid "Local backend missing"
+msgstr "Local backend missing"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Model, runtime or rights unverified"
+
+msgid "Audio device or buffer unverified"
+msgstr "Audio device or buffer unverified"
+
+msgid "Device profile incomplete"
+msgstr "Device profile incomplete"
+
+msgid "Audio stress test too slow"
+msgstr "Audio stress test too slow"
+
+msgid "Performance and listening evidence required"
+msgstr "Performance and listening evidence required"
+
+msgid "Device test failed"
+msgstr "Device test failed"
+
+msgid "Audio setup changed · Retest"
+msgstr "Audio setup changed · Retest"

@@ -1817,6 +1817,7 @@ dependencies = [
  "url",
  "webbrowser",
  "windows 0.54.0",
+ "windows-registry",
  "winresource",
  "wry",
  "zeroize",

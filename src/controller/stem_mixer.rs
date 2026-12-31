@@ -10,6 +10,7 @@ mod files;
 mod mode;
 use crate::audio_devices::StemMode;
 mod preload;
+mod probe;
 mod queue;
 mod worker;
 
@@ -120,6 +121,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct State {
     policy: mode::Policy,
+    probe: probe::DeviceTest,
     displayed: [Weak<Control>; 2],
     ready_since: [Option<std::time::Instant>; 2],
     deck: i32,
@@ -167,6 +169,7 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         self.wire_batch(&d);
         self.wire_stem_mode(&d);
+        self.wire_stem_probe(&d);
         let bar = Rc::downgrade(self);
         d.on_deck_action(move |side, command| {
             if let Some(c) = bar.upgrade() {
@@ -380,6 +383,7 @@ impl AudioController {
         }
     }
     pub(super) fn reset_stems(&self) {
+        self.invalidate_stem_probe();
         let mut s = self.stems.borrow_mut();
         if let Some(j) = &s.job {
             j.cancel.store(true, Ordering::Release);
@@ -422,6 +426,9 @@ impl AudioController {
                 j.cancel.store(true, Ordering::Release);
             }
             return Ok(());
+        }
+        if matches!(op, 0 | 1) && s.probe.busy() {
+            return Err("Wait for the running stem job.".into());
         }
         if (matches!(op, 0 | 1) && !s.policy.mode.permits_prepare())
             || (s.policy.mode == StemMode::Off && matches!(op, 4 | 5 | 8 | 9 | 14..=16))
@@ -568,6 +575,7 @@ impl AudioController {
     }
     pub(super) fn poll_stems(&self) {
         self.poll_stem_mode();
+        self.poll_stem_probe();
         self.collect_stem_jobs();
         self.refresh_stem_bars();
     }
@@ -871,6 +879,62 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[test]
+    fn stem_probe_missing_backend_cancel_and_device_invalidation() {
+        if !isolated_cache("stem_probe_missing_backend_cancel_and_device_invalidation") {
+            return;
+        }
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _out) = rodio::mixer::mixer(4, 48000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 4, 48000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let d = ui.global::<StemDialog>();
+        for mode in [1, 2] {
+            d.invoke_choose_mode(mode);
+            d.invoke_check_device();
+            assert_eq!(d.get_probe_status(), 0);
+        }
+        for mode in [0, 3, 4] {
+            d.invoke_choose_mode(mode);
+            d.invoke_check_device();
+            assert_eq!(d.get_probe_status(), 1);
+            for op in [0, 1] {
+                assert_eq!(
+                    c.start_stem_action(op).unwrap_err(),
+                    "Wait for the running stem job."
+                );
+            }
+            wait(&c, || d.get_probe_status() != 1);
+            assert_eq!(d.get_probe_status(), 2);
+            assert_eq!(d.get_probe_key().len(), 64);
+            assert!(d.get_probe_details().contains("48000 Hz / ?"));
+            assert!(c.stems.borrow().job.is_none());
+        }
+        engine.set_extra_mode(true);
+        c.poll_stems();
+        assert_eq!(d.get_probe_status(), 9);
+        assert!(d.get_probe_key().is_empty());
+        d.invoke_check_device();
+        d.invoke_check_device();
+        assert_eq!(d.get_probe_status(), 0);
+        d.invoke_check_device();
+        assert_eq!(d.get_probe_status(), 1);
+        wait(&c, || !c.stems.borrow().probe.busy());
+        assert_eq!(d.get_probe_status(), 2);
+        d.invoke_check_device();
+        d.invoke_choose_mode(2);
+        wait(&c, || !c.stems.borrow().probe.busy());
+        assert!(d.get_probe_key().is_empty());
+        d.invoke_choose_mode(0);
+        d.invoke_check_device();
+        engine.inject_output_failure();
+        c.poll_stems();
+        assert_eq!(d.get_probe_status(), 9);
+        wait(&c, || !c.stems.borrow().probe.busy());
+        assert!(d.get_probe_key().is_empty());
     }
 
     #[test]

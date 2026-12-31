@@ -7292,3 +7292,30 @@ msgstr "Modo sin guardar · Reintentar"
 
 msgid "On load and live locked · Use prepared stems"
 msgstr "Al cargar y en vivo bloqueados · Usa stems preparados"
+
+msgid "Test device"
+msgstr "Probar dispositivo"
+
+msgid "Local backend missing"
+msgstr "Falta el motor local"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Modelo, entorno o derechos sin verificar"
+
+msgid "Audio device or buffer unverified"
+msgstr "Dispositivo de audio o búfer sin verificar"
+
+msgid "Device profile incomplete"
+msgstr "Perfil de dispositivo incompleto"
+
+msgid "Audio stress test too slow"
+msgstr "Prueba de carga de audio demasiado lenta"
+
+msgid "Performance and listening evidence required"
+msgstr "Se requieren pruebas de rendimiento y escucha"
+
+msgid "Device test failed"
+msgstr "Falló la prueba de dispositivo"
+
+msgid "Audio setup changed · Retest"
+msgstr "Configuración de audio cambiada · Repetir prueba"
