@@ -1,5 +1,7 @@
 # H0 · Bestandsaufnahme zu Spec 44
 
+**Stand nach H5** · Der [Implementierungsbericht](IMPLEMENTIERUNGSBERICHT.md) enthält die Ergebnisse, die Einzelabnahme SC-H01 bis SC-H14 und die ausstehenden Geräte-, Lizenz- und Hörprüfungen. Der folgende Text dokumentiert die Ausgangslage vor H1.
+
 **Korrekturlauf 30.12.2026** · Branch `factory/79716264-a460-46ec-9783-c63f40d6dee9`, Basis `ba4105446f16`. Statischer Abgleich im Worktree. Die [deutsche Vorgabe](SPEC_HYBRID_STEM_ENGINE_DE.md) mit normalisierten Zeilenumbrüchen und Dateiabschluss bleibt unverändert. SHA-256 der vorliegenden Dateibytes ist `5e4b845a4bb212feb6d0a864b32035f256a8e3a96ffab4ece3f22661109c4556`.
 
 **Entscheidung für den nächsten Schritt** — Den vorhandenen Prepare-Pfad erweitern. Ein Windows-Rechner bereitet vor, der Intel-Mac von 2014 soll das Paket offline ohne Modell spielen. Bereits der Start des aktuellen macOS-Pakets auf dem Zielgerät ist ungeklärt. [ADR und Blocker](ADR.md) · [Messprotokoll](MESSPROTOKOLL.md) · [sequenzielle Aufträge](tasks.json).

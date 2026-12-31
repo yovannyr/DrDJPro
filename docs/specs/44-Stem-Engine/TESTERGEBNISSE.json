@@ -1,0 +1,404 @@
+{
+  "commit": "09314bc35dedd355d65ea7d654a58f3ab5ba1882",
+  "platform": "Windows x64 MSVC",
+  "command": "cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=1",
+  "workspace_log_sha256": "5449d6c784b3babdb8938a0ac15f425e72a267d2b1f224354371a2063a5fc7a9",
+  "totals": {
+    "passed": 2880,
+    "failed": 0,
+    "ignored": 39
+  },
+  "ignored_passed_separately": [
+    "controller::tests::continuous_sync_two_minutes_of_actual_offline_pcm_in_both_directions",
+    "controller::tests::measure_library_batch_21_tracks_keeps_ui_responsive"
+  ],
+  "groups": [
+    {
+      "group": "drdj_dvs unittests src/lib.rs",
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "decoder tests/decoder.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "input tests/input.rs",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_itunes unittests src/lib.rs",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "import tests/import.rs",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_keylock unittests src/lib.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_ml unittests src/lib.rs",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "beat_tracking tests/beat_tracking.rs",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "inference tests/inference.rs",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "service tests/service.rs",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_projectm unittests src/lib.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 1,
+      "ignored_tests": [
+        "context::tests::native_pbuffer_reads_top_row_first_and_detects_detachment"
+      ]
+    },
+    {
+      "group": "native tests/native.rs",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 1,
+      "ignored_tests": [
+        "native_projectm_restart_resize_audio_and_readback"
+      ]
+    },
+    {
+      "group": "drdj_proto unittests src/lib.rs",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "checked tests/checked.rs",
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "diagnostics tests/diagnostics.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "wire tests/wire.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_remote unittests src/lib.rs",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_spectrum unittests src/lib.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_usb unittests src/lib.rs",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "hid_capture tests/hid_capture.rs",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "hid_mapping tests/hid_mapping.rs",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "hid_reports tests/hid_reports.rs",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "io_worker tests/io_worker.rs",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdj_visuals unittests src/lib.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "show tests/show.rs",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "timing tests/timing.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "drdjpro_ui_spike unittests src/lib.rs",
+      "passed": 1805,
+      "failed": 0,
+      "ignored": 2,
+      "ignored_tests": [
+        "credentials::tests::native_restart_child",
+        "credentials::tests::native_restart_uses_os_key_in_independent_process"
+      ]
+    },
+    {
+      "group": "drdjpro_ui_spike unittests src/main.rs",
+      "passed": 853,
+      "failed": 0,
+      "ignored": 34,
+      "ignored_tests": [
+        "audio_analyzer::tests::report_classical_bpm_for_beat_evaluation",
+        "audio_analyzer::tests::score_recorded_phrase_boundaries",
+        "audio_identity::tests::attached_mc4000_endpoint_matches_opened_profile",
+        "chord_passage::tests::d01_corpus_intervals_tsv",
+        "controller::tests::continuous_sync_two_minutes_of_actual_offline_pcm_in_both_directions",
+        "controller::tests::measure_library_batch_21_tracks_keeps_ui_responsive",
+        "controller::tests::real_music_collection_paged_search_and_sort_qualification",
+        "controller::tests::smart_playlist_workflow::measure_modal_playlist_preview_with_1000_catalog_tracks",
+        "controller::tests::sync_qualification::continuous_sync_thirty_minutes_pcm_within_ten_milliseconds",
+        "library_store::smart_playlists::local_sets::tests::local_set_snapshot_check",
+        "local_harmony::tests::a06_corpus_intervals_tsv",
+        "local_harmony::tests::a06_equal_duration_local_key_analysis_with_two_decks",
+        "mc4000::tests::attached_mc4000_input_opens_and_closes",
+        "media_input::tests::real_collection_id3_recovery_loads_audio",
+        "media_input::tests::real_collection_mpeg_wave_loads_audio",
+        "playback::tests::a1_headless_render_with_inference_load",
+        "playback::tests::ai_provider_performance::sc005_provider_load",
+        "playback::tests::b_headless_render_with_full_track_load",
+        "playback::tests::chord_performance::d01_equal_duration_chord_analysis_and_audition_with_two_decks",
+        "playback::tests::clip_check_audio::a01_equal_duration_clip_check_with_two_decks",
+        "playback::tests::clip_check_audio::a01_gapless_aac_matches_independent_decoded_frame_count",
+        "playback::tests::clip_check_audio::a01_gapless_mp3_matches_independent_decoded_frame_count",
+        "playback::tests::clip_check_audio::a01_independent_ffmpeg_integrated_loudness",
+        "playback::tests::gig_performance::r02_equal_duration_gig_changes_with_two_playing_decks",
+        "playback::tests::import_review_performance::r04_equal_duration_import_checks_with_two_playing_decks",
+        "playback::tests::key_reference::a07_equal_duration_reference_piano_with_two_decks",
+        "playback::tests::metadata_diagnosis_performance::r05_equal_duration_metadata_diagnosis_with_two_decks",
+        "playback::tests::preparation_performance::equal_duration_live_monitor_waveform_and_sampler_tools",
+        "playback::tests::sample_preview::m01_equal_duration_twenty_sample_auditions_with_two_decks",
+        "playback::tests::tempo_preview::d04_equal_duration_headphone_switching_load",
+        "playback::tests::timeline_performance::d07_equal_duration_timeline_exports_with_two_live_decks",
+        "playback::tests::video_scene_performance::r07_m03_equal_duration_video_and_midi_scene_preparation",
+        "portable_set::acceptance::long_prepared_track_exceeds_old_full_pcm_limit",
+        "set_timeline::acceptance::r07_reopens_30s_video_and_measures_title_and_beat_frames"
+      ]
+    },
+    {
+      "group": "ai_secret_canary tests/ai_secret_canary.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 1,
+      "ignored_tests": [
+        "canary_child"
+      ]
+    },
+    {
+      "group": "ai_settings_ui tests/ai_settings_ui.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "analysis_contract tests/analysis_contract.rs",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "crash_logging tests/crash_logging.rs",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "crash_process tests/crash_process.rs",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "modern_waveform tests/modern_waveform.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "ui_layout tests/ui_layout.rs",
+      "passed": 36,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "visualizer_manager tests/visualizer_manager.rs",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "minidumper unittests src/lib.rs",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_dvs",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_itunes",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_keylock",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_ml",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_projectm",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_proto",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_remote",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_spectrum",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_usb",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdj_visuals",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests drdjpro_ui_spike",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    },
+    {
+      "group": "Doc-tests minidumper",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "ignored_tests": []
+    }
+  ]
+}
