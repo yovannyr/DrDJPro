@@ -2,6 +2,9 @@ use super::queue::{Batch, CHECK, PIN, RELEASE};
 use super::*;
 use drdjpro_ui_spike::prepared_stems::{pin_playlist, CacheStatus};
 
+pub(super) const CACHE_MISS: &str =
+    "No usable cached stems. Choose Prepare stems to extract this track.";
+
 pub(super) struct Work {
     pub op: i32,
     pub sources: Vec<Source>,
@@ -216,9 +219,7 @@ impl Work {
                     completed += 1;
                 }
                 Err(_) if self.op == 9 => {
-                    reply.message =
-                        "No usable cached stems. Choose Prepare stems to extract this track."
-                            .into();
+                    reply.message = CACHE_MISS.into();
                     break;
                 }
                 Err(e) if live => return Err(e.to_string()),
@@ -266,8 +267,7 @@ impl Work {
                 .library_path
                 .as_deref()
                 .and_then(|db| drdjpro_ui_spike::prepared_stems::pinned_playlists(db).ok());
-            reply.message =
-                "No usable cached stems. Choose Prepare stems to extract this track.".into();
+            reply.message = CACHE_MISS.into();
             return Ok(reply);
         }
         match self.op {

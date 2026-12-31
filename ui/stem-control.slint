@@ -4,13 +4,18 @@ import { DjTheme } from "theme.slint";
 import { MessageText } from "message-text.slint";
 export struct StemRow { plot:image, level:string, similar:int, gain:int, mute:bool, solo:bool, pfl:bool, effect:int, wet:int }
 export struct StemQueueRow { index:int, title:string, status:int, priority:bool }
-export enum StemPhase { empty, unavailable, checking, preparing, cancelled, error, ready }
+export enum StemPhase { empty, disabled, unavailable, checking, preparing, cancelled, error, ready }
 export enum StemLane { off, on, muted, solo }
 export struct StemDeckState {
     phase: StemPhase, progress: int, reason: string, edited: bool, can-open: bool,
     vocals: StemLane, drums: StemLane, bass: StemLane, other: StemLane,
 }
 export global StemDialog {
+    in property <int> mode-index;
+    in property <bool> mode-pending;
+    in property <bool> mode-unsaved;
+    out property <bool> may-prepare: self.mode-index != 1 && self.mode-index != 2;
+    callback choose-mode(int);
     in property <StemDeckState> left-stems;
     in property <StemDeckState> right-stems;
     callback deck-action(int, int);
@@ -52,6 +57,7 @@ export component StemDeckBar inherits Rectangle {
     private property <bool> ready: state.phase == StemPhase.ready;
     private property <bool> working: state.phase == StemPhase.checking || state.phase == StemPhase.preparing;
     private property <string> status: root.ready ? "✓ " + @tr("Ready")
+        : root.state.phase == StemPhase.disabled ? @tr("Stems off")
         : root.state.phase == StemPhase.checking ? "… " + @tr("Check cache")
         : root.state.phase == StemPhase.preparing ? "… " + root.state.progress + "% " + @tr("Prepare stems")
         : root.state.phase == StemPhase.error ? "! " + @tr("Error")
@@ -119,7 +125,7 @@ component PrepareQueue inherits VerticalLayout {
             selected(v) => { StemDialog.scope-index = self.current-index; StemDialog.queue-control(0,0); }
         }
         DjButton { text: @tr("Check cache"); enabled: !StemDialog.busy; clicked => { StemDialog.action(10); } }
-        DjButton { text: @tr("Prepare all"); primary: true; enabled: !StemDialog.busy; clicked => { StemDialog.action(1); } }
+        DjButton { text: @tr("Prepare all"); primary: true; enabled: !StemDialog.busy && StemDialog.may-prepare; clicked => { StemDialog.action(1); } }
         if StemDialog.busy && StemDialog.operation == 1 : DjButton {
             text: StemDialog.paused ? @tr("Resume") : @tr("Pause after track");
             clicked => { StemDialog.queue-control(1,0); }
@@ -192,12 +198,33 @@ export component StemPanel inherits Rectangle {
             for label[i] in [@tr("Deck A"),@tr("Deck B")]:DjButton{text:label;primary:StemDialog.deck==i;enabled:!StemDialog.busy;clicked=>{StemDialog.use-deck(i);}}
             DjButton{text:@tr("Close");clicked=>{StemDialog.dismiss();}}
         }
+        HorizontalLayout {
+            spacing: 4px;
+            ComboBox {
+                accessible-label: @tr("Stem mode");
+                model: [@tr("Automatic"), @tr("Stems off"), @tr("Prepared only"), @tr("On load"), @tr("On demand")];
+                enabled: !StemDialog.mode-pending;
+                current-index: StemDialog.mode-index;
+                selected(v) => { StemDialog.choose-mode(self.current-index); }
+            }
+            if StemDialog.mode-unsaved : DjButton {
+                text: @tr("Mode not saved · Retry");
+                enabled: !StemDialog.mode-pending;
+                clicked => { StemDialog.choose-mode(StemDialog.mode-index); }
+            }
+            Text {
+                horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; color: DjTheme.text-secondary;
+                text: StemDialog.mode-index == 1 ? @tr("Original")
+                    : StemDialog.mode-index == 2 ? @tr("Prepared only")
+                    : @tr("On load and live locked · Use prepared stems");
+            }
+        }
         HorizontalLayout {spacing:4px;
-            if !StemDialog.ready && !StemDialog.queue-view : DjButton {
+            if StemDialog.mode-index != 1 && !StemDialog.ready && !StemDialog.queue-view : DjButton {
                 text: @tr("Check cache"); enabled: !StemDialog.busy && StemDialog.track != "";
                 clicked => { StemDialog.action(9); }
             }
-            DjButton{text:@tr("Prepare stems");enabled:!StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
+            DjButton{text:@tr("Prepare stems");enabled:StemDialog.may-prepare && !StemDialog.busy && StemDialog.track!="";clicked=>{StemDialog.action(0);}}
             DjButton{text:StemDialog.queue-view ? @tr("Mixer") : @tr("Prepare queue")+" ("+StemDialog.marked+")";
                 primary:StemDialog.queue-view;
                 clicked=>{StemDialog.queue-view=!StemDialog.queue-view;}}

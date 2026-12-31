@@ -7,6 +7,8 @@ use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, 
 use std::sync::{atomic::AtomicBool, Weak};
 mod deck_bar;
 mod files;
+mod mode;
+use crate::audio_devices::StemMode;
 mod preload;
 mod queue;
 mod worker;
@@ -117,6 +119,7 @@ impl Drop for Job {
 }
 #[derive(Default)]
 pub(super) struct State {
+    policy: mode::Policy,
     displayed: [Weak<Control>; 2],
     ready_since: [Option<std::time::Instant>; 2],
     deck: i32,
@@ -163,6 +166,7 @@ impl AudioController {
         let d = ui.global::<StemDialog>();
         let weak = Rc::downgrade(self);
         self.wire_batch(&d);
+        self.wire_stem_mode(&d);
         let bar = Rc::downgrade(self);
         d.on_deck_action(move |side, command| {
             if let Some(c) = bar.upgrade() {
@@ -238,6 +242,9 @@ impl AudioController {
         let weak = Rc::downgrade(self);
         d.on_adjust(move |i, field, v| {
             let Some(c) = weak.upgrade() else { return };
+            if c.stems.borrow().policy.mode == StemMode::Off {
+                return;
+            }
             let id = deck(c.stems.borrow().deck);
             let e = c.engine.borrow();
             let Some(control) = e.stem_control(id) else {
@@ -267,6 +274,9 @@ impl AudioController {
     // Opening the mixer after a failure or cancellation must preserve
     // the reason. Only an explicit Check cache or Prepare retries that deck.
     fn stem_editor_lookup(&self) {
+        if self.stems.borrow().policy.mode == StemMode::Off {
+            return;
+        }
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<StemDialog>();
         let view = if d.get_deck() == 0 {
@@ -314,7 +324,7 @@ impl AudioController {
         let failed = audio.is_some_and(|a| a.failed());
         let supported = e.stem_channels_supported(id);
         let newly_failed = d.get_ready() && failed;
-        d.set_ready(audio.is_some() && !failed && supported);
+        d.set_ready(state.policy.mode != StemMode::Off && audio.is_some() && !failed && supported);
         // Keep job outcomes visible. A permanent deck restriction must not
         // overwrite a subsequent export, queue or cache operation's result.
         let status = d.get_status();
@@ -411,6 +421,11 @@ impl AudioController {
             if let Some(j) = &s.job {
                 j.cancel.store(true, Ordering::Release);
             }
+            return Ok(());
+        }
+        if (matches!(op, 0 | 1) && !s.policy.mode.permits_prepare())
+            || (s.policy.mode == StemMode::Off && matches!(op, 4 | 5 | 8 | 9 | 14..=16))
+        {
             return Ok(());
         }
         if matches!(op, 8 | 14..=16) {
@@ -552,6 +567,7 @@ impl AudioController {
         Ok(())
     }
     pub(super) fn poll_stems(&self) {
+        self.poll_stem_mode();
         self.collect_stem_jobs();
         self.refresh_stem_bars();
     }
@@ -560,7 +576,7 @@ impl AudioController {
         {
             let mut s = self.stems.borrow_mut();
             if s.job.is_none() {
-                let loaded = s.preload.poll(self);
+                let loaded = s.policy.mode != StemMode::Off && s.preload.poll(self);
                 if !s.open {
                     return;
                 }
@@ -629,13 +645,14 @@ impl AudioController {
                 q.paint(&d, true);
             }
         }
-        let reply = if matches!(j.op, 0 | 1 | 9 | queue::CHECK) && j.cancel.load(Ordering::Acquire)
-        {
-            Err("Cancelled".into())
-        } else {
-            reply
-        };
+        let reply =
+            if matches!(j.op, 0 | 1 | 5 | 9 | queue::CHECK) && j.cancel.load(Ordering::Acquire) {
+                Err("Cancelled".into())
+            } else {
+                reply
+            };
         let stale = j.generation != self.library_generation.get()
+            || (s.policy.mode == StemMode::Off && matches!(j.op, 0 | 4 | 5 | 9))
             || matches!(j.op, 0 | 4 | 5 | 9)
                 && !control
                     .as_ref()
@@ -698,6 +715,9 @@ impl AudioController {
                     d.set_pin_index(0);
                 }
                 let mut message = r.message;
+                if s.policy.mode == StemMode::Prepared && message.starts_with(worker::CACHE_MISS) {
+                    message.replace_range(..worker::CACHE_MISS.len(), "Not prepared");
+                }
                 if let Some(c) = control {
                     if let Some(audio) = r.audio {
                         let _ = c.audio.set(audio);
@@ -851,6 +871,178 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[test]
+    fn stem_mode_restores_safety_settings_and_rejects_late_actions() {
+        if !isolated_cache("stem_mode_restores_safety_settings_and_rejects_late_actions") {
+            return;
+        }
+        let cache = cache_directory().unwrap();
+        let db = cache.join("modes.sqlite3");
+        let file = crate::test_support::wav_file(8100, 4800);
+        let path = file.path().canonicalize().unwrap();
+        crate::portable_set::fixture_frames(&cache, &path, 4410);
+        i_slint_backend_testing::init_no_event_loop();
+        for (initial, selected) in [(0, 2), (2, 1), (1, 3), (3, 4), (4, 0)] {
+            let ui = AppWindow::new().unwrap();
+            let (mixer, _output) = rodio::mixer::mixer(2, 48_000);
+            let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+            let c =
+                AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+            let d = ui.global::<StemDialog>();
+            c.restore_library(Ok(db.clone()), vec![]);
+            assert!(d.get_mode_pending());
+            d.invoke_choose_mode(0);
+            assert_eq!(d.get_mode_index(), 1);
+            crate::controller::tests::finish_storage(&c);
+            assert_eq!(d.get_mode_index(), initial);
+            assert!(!d.get_mode_pending() && !d.get_mode_unsaved());
+            engine.load_a(&path).unwrap();
+            engine.load_b(&path).unwrap();
+            c.poll_stems();
+            if initial == 1 {
+                assert_eq!(d.get_left_stems().phase, StemPhase::Disabled);
+                assert!(engine
+                    .stem_control(DeckId::A)
+                    .unwrap()
+                    .audio
+                    .get()
+                    .is_none());
+            } else {
+                wait(&c, || {
+                    d.get_left_stems().phase == StemPhase::Ready
+                        && d.get_right_stems().phase == StemPhase::Ready
+                });
+                for i in [0, 1] {
+                    d.invoke_deck_action(i, 0);
+                }
+                assert!(d.get_left_stems().edited && d.get_right_stems().edited);
+            }
+            let delayed = (selected == 2).then(|| {
+                let (tx, rx) = mpsc::channel();
+                c.stems.borrow_mut().job = Some(Job {
+                    batch: None,
+                    rx,
+                    cancel: Default::default(),
+                    percent: Default::default(),
+                    owner: Arc::downgrade(&engine.stem_control(DeckId::A).unwrap()),
+                    generation: c.library_generation.get(),
+                    op: 5,
+                    started: Instant::now(),
+                    estimate: None,
+                });
+                tx
+            });
+            d.invoke_choose_mode(selected);
+            if let Some(tx) = delayed {
+                tx.send(Ok(Reply {
+                    strips: Some([Strip::default(); 4]),
+                    ..Default::default()
+                }))
+                .unwrap();
+                c.poll_stems();
+                assert!(engine.stem_control(DeckId::A).unwrap().mix().strips[0].mute);
+            }
+            wait(&c, || !d.get_mode_pending());
+            assert_eq!(d.get_mode_index(), selected);
+            assert!(!d.get_mode_unsaved());
+            d.invoke_choose_mode(99);
+            assert_eq!(d.get_mode_index(), selected);
+            if selected == 1 || selected == 2 {
+                d.invoke_action(0);
+                d.invoke_action(1);
+                assert!(c.stems.borrow().job.is_none());
+            }
+            if selected == 1 {
+                for i in [0, 1] {
+                    d.invoke_deck_action(i, 0);
+                    d.invoke_deck_action(i, 7);
+                    let ctl = engine.stem_control(deck(i)).unwrap();
+                    assert!(!ctl.mix().enabled && !ctl.cued());
+                }
+                d.invoke_adjust(0, 3, 1);
+                d.invoke_action(14);
+                assert!(!engine.stem_control(DeckId::A).unwrap().mix().enabled);
+            } else {
+                wait(&c, || d.get_left_stems().phase == StemPhase::Ready);
+            }
+            c.close_library().unwrap();
+        }
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        connection
+            .execute(
+                "UPDATE library_meta SET value='unknown' WHERE key='stem_mode_v1'",
+                [],
+            )
+            .unwrap();
+        connection.execute_batch("CREATE TRIGGER reject_mode BEFORE INSERT ON library_meta WHEN NEW.key='stem_mode_v1' BEGIN SELECT RAISE(ABORT,'write failure'); END;").unwrap();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(2, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+        let c = AudioController::wire(&ui, engine, Arc::new(|| None), Arc::new(|| None));
+        let d = ui.global::<StemDialog>();
+        c.restore_library(Ok(db.clone()), vec![]);
+        crate::controller::tests::finish_storage(&c);
+        assert!(d.get_mode_unsaved());
+        assert_eq!(d.get_mode_index(), 1);
+        d.invoke_choose_mode(2);
+        wait(&c, || !d.get_mode_pending());
+        assert!(d.get_mode_unsaved());
+        assert_eq!(d.get_mode_index(), 2);
+        connection
+            .execute_batch("DROP TRIGGER reject_mode")
+            .unwrap();
+        d.invoke_choose_mode(2);
+        wait(&c, || !d.get_mode_pending());
+        assert!(!d.get_mode_unsaved());
+        c.close_library().unwrap();
+    }
+
+    #[test]
+    fn stem_mode_change_during_lookup_allows_new_cache_hit() {
+        if !isolated_cache("stem_mode_change_during_lookup_allows_new_cache_hit") {
+            return;
+        }
+        let cache = cache_directory().unwrap();
+        let file = crate::test_support::wav_file(8100, 4800);
+        let path = file.path().canonicalize().unwrap();
+        crate::portable_set::fixture_frames(&cache, &path, 4410);
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(2, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let d = ui.global::<StemDialog>();
+        engine.load_a(&path).unwrap();
+        c.poll_stems();
+        d.invoke_open_editor();
+        assert_eq!(c.stems.borrow().job.as_ref().unwrap().op, 9);
+        d.invoke_choose_mode(2);
+        wait(&c, || d.get_left_stems().phase == StemPhase::Ready);
+        assert!(d.get_ready());
+    }
+
+    #[test]
+    fn stem_mode_fails_closed_before_storage_starts_and_reports_failed_close() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(2, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+        let c = AudioController::wire(&ui, engine, Arc::new(|| None), Arc::new(|| None));
+        let d = ui.global::<StemDialog>();
+        c.restore_library(Err("path unavailable".into()), vec![]);
+        assert!(d.get_mode_unsaved() && !d.get_mode_pending());
+        assert_eq!(d.get_mode_index(), 1);
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("mode.sqlite3");
+        c.restore_library(Ok(db.clone()), vec![]);
+        crate::controller::tests::finish_storage(&c);
+        let connection = rusqlite::Connection::open(db).unwrap();
+        connection.execute_batch("CREATE TRIGGER reject_mode BEFORE INSERT ON library_meta WHEN NEW.key='stem_mode_v1' BEGIN SELECT RAISE(ABORT,'write failure'); END;").unwrap();
+        d.invoke_choose_mode(1);
+        assert!(d.get_mode_pending());
+        assert!(c.close_library().unwrap_err().contains("Stem mode"));
     }
 
     #[test]

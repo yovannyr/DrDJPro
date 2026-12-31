@@ -37,7 +37,9 @@ impl State {
             can_open: self.job.is_none() || self.deck == index as i32,
             ..Default::default()
         };
-        if !supported {
+        if self.policy.mode == StemMode::Off {
+            view.phase = StemPhase::Disabled;
+        } else if !supported {
             view.phase = StemPhase::Error;
             view.reason = CHANNEL_ERROR.into();
         } else if let Some(audio) = control.audio.get() {
@@ -144,6 +146,9 @@ impl AudioController {
             drop(state);
             d.set_queue_view(false);
             d.invoke_open_editor();
+            return;
+        }
+        if state.policy.mode == StemMode::Off {
             return;
         }
         if command == 6 {

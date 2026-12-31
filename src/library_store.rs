@@ -15,7 +15,9 @@ mod prepare_grid;
 mod prepare_tags;
 mod sampler_patterns;
 pub(crate) mod smart_playlists;
+mod stem_mode;
 pub(crate) mod stem_pages;
+use crate::audio_devices::StemMode;
 pub(crate) mod track_structure;
 use crate::library::{self, Catalog, Library, SavedTrack};
 use crate::output_preferences::{OutputRoute, OutputRoutes, MAX_ROUTES_BYTES};
@@ -2343,6 +2345,7 @@ pub(crate) type MixRestoreReply = Result<(usize, usize), String>;
 mod mixer_session;
 use crate::playback::mixer_routing::Session as MixerSession;
 pub struct LoadedLibrary {
+    pub stem_mode: Result<StemMode, String>,
     pub mixer: Result<Option<MixerSession>, String>,
     pub sampler_patterns: Result<crate::sampler::phrase::Patterns, String>,
     pub sampler_preferences: Result<crate::sampler::Preferences, String>,
@@ -2428,6 +2431,7 @@ enum Command {
         crate::sampler::Preferences,
         Option<mpsc::Sender<Result<(), String>>>,
     ),
+    SaveStemMode(StemMode, mpsc::Sender<Result<(), String>>),
     SaveStartupAudio(crate::audio_devices::StartupSelection),
     #[cfg(test)]
     Save(Catalog),
@@ -2681,6 +2685,7 @@ impl Worker {
                     events: stem_events,
                 }));
                 let loaded = LoadedLibrary {
+                    stem_mode: stem_mode::read(&store.connection),
                     sampler_patterns: sampler_patterns::read(&store.connection),
                     table_columns: store.read_table_columns(),
                     startup_audio: startup_selection(&store.connection),
@@ -2744,6 +2749,11 @@ impl Worker {
                             }
                             let _ = events_tx
                                 .send(Event::SamplerSaved(result.map(|()| Box::new(prefs))));
+                        }
+                        Command::SaveStemMode(mode, reply) => {
+                            let result = stem_mode::write(&mut store.connection, mode);
+                            store.backup_pending |= result.is_ok();
+                            let _ = reply.send(result);
                         }
                         Command::SaveStartupAudio(selection) => {
                             let result = (|| {

@@ -7271,3 +7271,24 @@ msgstr "Pads 1–4 für Stems verwenden"
 
 msgid "MC: STEMS"
 msgstr "MC: STEMS"
+
+msgid "Stem mode"
+msgstr "Stem-Modus"
+
+msgid "Stems off"
+msgstr "Stems aus"
+
+msgid "Prepared only"
+msgstr "Nur vorbereitet"
+
+msgid "On load"
+msgstr "Beim Laden"
+
+msgid "On demand"
+msgstr "Auf Knopfdruck"
+
+msgid "Mode not saved · Retry"
+msgstr "Modus nicht gespeichert · Erneut versuchen"
+
+msgid "On load and live locked · Use prepared stems"
+msgstr "Beim Laden und Live gesperrt · Vorbereitete Stems verwenden"

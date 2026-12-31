@@ -6110,6 +6110,7 @@ impl AudioController {
         self.sample_browser
             .borrow_mut()
             .reset_catalog(path.as_ref().ok().map(PathBuf::as_path));
+        self.begin_stem_restore();
         let result = path.and_then(crate::library_store::Worker::start);
         match result {
             Ok(worker) => {
@@ -6124,6 +6125,7 @@ impl AudioController {
                 }
             }
             Err(error) => {
+                self.stem_storage_unavailable();
                 self.storage_error(&error, false);
                 if !initial_paths.is_empty() {
                     self.import_paths(initial_paths);
@@ -6578,6 +6580,7 @@ impl AudioController {
                 match result {
                     Ok(loaded) => {
                         let crate::library_store::LoadedLibrary {
+                            stem_mode,
                             sampler_patterns,
                             mixer,
                             sampler_preferences,
@@ -6592,6 +6595,7 @@ impl AudioController {
                             output_routes,
                             fx_preferences,
                         } = *loaded;
+                        self.finish_stem_restore(stem_mode);
                         let column_warning = match table_columns {
                             Ok(columns) => {
                                 if let Some(sort) = columns.sort {
@@ -6708,6 +6712,7 @@ impl AudioController {
                         }
                     }
                     Err(error) => {
+                        self.stem_storage_unavailable();
                         self.persistence.borrow_mut().take();
                         self.fx_writable.set(false);
                         if let Some(ui) = self.ui.upgrade() {
@@ -6821,6 +6826,7 @@ impl AudioController {
                 self.storage_error(&format!("Backup checkpoint: {error}"), true);
             }
             Some(Err(TryRecvError::Disconnected)) => {
+                self.stem_storage_unavailable();
                 self.persistence.borrow_mut().take();
                 self.startup_audio_saving.set(false);
                 self.fx_writable.set(false);
@@ -7068,6 +7074,7 @@ impl AudioController {
                     None
                 },
             );
+            saved = Self::combine_save_results(saved, self.finish_stem_mode_save());
             if let Err(error) = closed {
                 return Self::combine_save_results(
                     saved,
