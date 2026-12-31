@@ -16,7 +16,11 @@ pub(super) const PARTIAL: &str = ".drdj-stems-v4.partial";
 pub(super) const MANIFEST: &str = "manifest.json";
 // Creating the empty marker is a single operation. No crash can leave a
 // half-written claim that makes the staging directory unrecoverable.
-const PENDING: &str = ".drdjpro-v4-4stems-publishing";
+pub(super) const PENDING: &str = ".drdjpro-v4-4stems-publishing";
+// A single marker gates all directories renamed from PENDING to IMPORTED.
+// Only the cache writer creates/removes it. A crash leaves the whole set hidden.
+pub(super) const IMPORTING: &str = ".drdjpro-v4-import-pending";
+pub(super) const IMPORTED: &str = ".drdjpro-v4-import-member";
 const MAX_MANIFEST: u64 = 16384;
 const BLOCK: usize = 4096;
 const PROFILE: StemProfile<'static> = StemProfile::LOSSLESS;
@@ -117,6 +121,22 @@ fn inspect(root: &Path, pending: bool) -> Result<(u64, usize)> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name();
+        if name == IMPORTED {
+            let m = fs::symlink_metadata(entry.path())?;
+            if !m.is_file()
+                || linked(&m)
+                || m.len() != 0
+                || pending
+                || root
+                    .parent()
+                    .ok_or("Missing cache")?
+                    .join(IMPORTING)
+                    .try_exists()?
+            {
+                return Err("Stem import is not published".into());
+            }
+            continue;
+        }
         if pending && name == PENDING {
             let m = fs::symlink_metadata(entry.path())?;
             if !m.is_file() || linked(&m) || m.len() != 0 {
@@ -177,7 +197,7 @@ impl Bundle {
         Self::open_at(root, identity, cancel, false)
     }
 
-    fn open_at(
+    pub(super) fn open_at(
         root: &Path,
         identity: StemIdentity,
         cancel: &dyn Fn() -> bool,
@@ -462,14 +482,25 @@ pub(super) fn remove_files(root: &Path, pending: bool) -> Result<()> {
     Ok(())
 }
 
-fn discard_pending(root: &Path) -> Result<()> {
+pub(super) fn discard_pending(root: &Path) -> Result<()> {
     remove_files(root, true)?;
     fs::remove_file(root.join(PENDING))?;
     fs::remove_dir(root)?;
     Ok(())
 }
 
+fn marked(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && m.len() == 0 && !linked(&m) => Ok(true),
+        Ok(_) => Err("Invalid stem import marker".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
 pub(super) fn recover(cache: &Path) -> Result<()> {
+    let gate = cache.join(IMPORTING);
+    let interrupted = marked(&gate)?;
     for entry in fs::read_dir(cache)? {
         let entry = entry?;
         let root = entry.path();
@@ -487,6 +518,19 @@ pub(super) fn recover(cache: &Path) -> Result<()> {
         if !m.is_dir() || linked(&m) {
             continue;
         }
+        let member = root.join(IMPORTED);
+        if !partial && marked(&member)? {
+            if interrupted {
+                if root.join(PENDING).try_exists()? {
+                    return Err("Conflicting stem staging markers".into());
+                }
+                fs::rename(member, root.join(PENDING))?;
+            } else {
+                // Publication succeeded but cleanup was interrupted.
+                owned_key(&root, false)?;
+                fs::remove_file(member)?;
+            }
+        }
         if fs::read_dir(&root)?.next().is_none() {
             // Interruption after unlinking the manifest or before creating the marker.
             fs::remove_dir(&root)?;
@@ -496,6 +540,9 @@ pub(super) fn recover(cache: &Path) -> Result<()> {
         {
             discard_pending(&root)?;
         }
+    }
+    if interrupted {
+        fs::remove_file(gate)?;
     }
     Ok(())
 }

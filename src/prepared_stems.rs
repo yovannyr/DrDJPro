@@ -27,7 +27,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
-pub use transfer::StemTransfer;
+pub use transfer::{StemImport, StemTransfer};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 // Keep existing sets readable if the user later lowers the write budget.

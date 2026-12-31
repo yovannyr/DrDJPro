@@ -98,6 +98,8 @@ pub(crate) struct Preview {
     pub set: ImportedSet,
     pub issues: Vec<String>,
     pub damaged: bool,
+    pub attachments: Option<local::Attachments>,
+    pub matched: HashMap<PathBuf, i32>,
 }
 
 fn plain_name(s: &str) -> bool {
@@ -196,7 +198,28 @@ pub(crate) fn inspect(
     cancel: &Cancellation,
 ) -> Result<Preview, String> {
     let root = folder.canonicalize().map_err(|e| e.to_string())?;
-    let path = package_path(&root, MANIFEST)?;
+    let bytes = read_manifest(&root)?;
+    if let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) {
+        manifest.validate()?;
+        return resolve_manifest(manifest, Some(&root), local_files, cancel);
+    }
+    let package: local::LocalSet = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    package.validate()?;
+    let attachments = local::Attachments::new(&root, &bytes, package.stems);
+    attachments.validate(&package.set, cancel)?;
+    let mut result = resolve_manifest(package.set, Some(&root), local_files, cancel)?;
+    if result.damaged {
+        return Err("Damaged original in stem package.".into());
+    }
+    for issue in &mut result.issues {
+        issue.push_str(" · 4 stems verified");
+    }
+    result.attachments = Some(attachments);
+    Ok(result)
+}
+
+fn read_manifest(root: &Path) -> Result<Vec<u8>, String> {
+    let path = package_path(root, MANIFEST)?;
     let mut bytes = Vec::new();
     media_input::open_regular(&path)
         .map_err(|e| e.to_string())?
@@ -206,9 +229,7 @@ pub(crate) fn inspect(
     if bytes.len() as u64 > MAX_JSON {
         return Err("Manifest exceeds 4 MiB.".into());
     }
-    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    manifest.validate()?;
-    resolve_manifest(manifest, Some(&root), local_files, cancel)
+    Ok(bytes)
 }
 
 /// Resolve a metadata-only cloud manifest against the target library.
@@ -236,6 +257,7 @@ fn resolve_manifest(
         .filter(|e| e.media.is_none())
         .map(|e| e.bytes)
         .collect();
+    let mut matched = HashMap::new();
     let mut candidates: HashMap<String, Vec<PathBuf>> = HashMap::new();
     if !wanted.is_empty() {
         let wanted_hash: HashSet<&str> = manifest
@@ -263,6 +285,7 @@ fn resolve_manifest(
                     }
                     let options = candidates.entry(hash).or_default();
                     if options.len() < 2 && !options.contains(&path) {
+                        matched.insert(path.clone(), id);
                         options.push(path);
                     }
                 }
@@ -321,6 +344,8 @@ fn resolve_manifest(
         set: ImportedSet { manifest, paths },
         issues,
         damaged,
+        attachments: None,
+        matched,
     })
 }
 

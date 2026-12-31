@@ -419,3 +419,250 @@ fn d08_stem_copy_obeys_cancel_and_directory_publication_is_exclusive() {
     drop(stage);
     assert!(!root.exists());
 }
+
+#[test]
+fn d08_stem_preview_rejects_traversal_duplicates_links_and_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("offline");
+    let track = wav_samples(&vec![4; 8000], 8000, 1);
+    fixture(&cache, track.path());
+    let cancel = Cancellation::default();
+    let root = dir.path().join("export");
+    export_prepared(
+        &[source(track.path().to_owned(), "One", 0)],
+        "Gig",
+        &root,
+        true,
+        &cache,
+        &cancel,
+    )
+    .unwrap();
+    let inspect_local = || inspect(&root, |_| Ok(vec![]), &cancel);
+    let set = inspect_local().unwrap();
+    assert!(set.attachments.is_some());
+    let manifest = root.join(MANIFEST);
+    let bytes = fs::read(&manifest).unwrap();
+    let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let info = json["stems"][0].clone();
+    json["stems"][0]["relative"] = "../outside".into();
+    fs::write(&manifest, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(inspect_local().is_err());
+    json["stems"] = serde_json::json!([info, info]);
+    fs::write(&manifest, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(inspect_local().is_err());
+    fs::write(&manifest, &bytes).unwrap();
+    let folder = root.join("stems").join(&set.set.manifest.entries[0].sha256);
+    let moved = dir.path().join("outside");
+    let linked = dir.path().join("duplicate");
+    fs::hard_link(folder.join("bass.f32le"), &linked).unwrap();
+    assert!(inspect_local().is_err());
+    fs::remove_file(linked).unwrap();
+    fs::rename(&folder, &moved).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&moved, &folder).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd.exe")
+        .args(["/D", "/C", "mklink", "/J"])
+        .current_dir(dir.path())
+        .arg(folder.strip_prefix(dir.path()).unwrap())
+        .arg("outside")
+        .status()
+        .unwrap()
+        .success());
+    assert!(inspect_local().is_err());
+    #[cfg(windows)]
+    fs::remove_dir(&folder).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&folder).unwrap();
+    fs::rename(&moved, &folder).unwrap();
+    assert!(inspect_local().is_ok());
+    let packaged = set.set.paths[0].clone().unwrap();
+    fs::write(packaged, b"changed original").unwrap();
+    assert!(inspect_local().is_err());
+}
+
+#[test]
+fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
+    use crate::library_store::{Event, Worker};
+    use drdjpro_ui_spike::prepared_stems::{cache_directory, cache_usage, PreparedStems};
+    const CHILD: &str = "DRDJ_H1_08_TEST";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","portable_set::acceptance::m06_stem_import_offline_rolls_back_then_reopens_by_target_identity"])
+            .env(CHILD,"1").env("DRDJ_H108_TEMP",temp.path()).env("DRDJ_STEM_CACHE",temp.path().join("cache"))
+            .env_remove("DRDJ_STEM_MODELS").env_remove("DRDJ_ORT_LIBRARY").output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    if std::env::var(CHILD).as_deref() == Ok("crash") {
+        let parent = PathBuf::from(std::env::var_os("DRDJ_H108_TEMP").unwrap());
+        let root = parent.join("export");
+        let selected = parent.join("selected.wav");
+        let other = parent.join("renamed.wav");
+        let cancel = Cancellation::default();
+        let p = inspect(
+            &root,
+            |after| {
+                Ok(if after == 0 {
+                    vec![(1, selected.clone()), (2, other.clone())]
+                } else {
+                    vec![]
+                })
+            },
+            &cancel,
+        )
+        .unwrap();
+        let staged = p
+            .attachments
+            .as_ref()
+            .unwrap()
+            .stage(&p.set, &cancel)
+            .unwrap();
+        // Exit without unwinding or running the import guard's cleanup.
+        let _ = staged.publish(&|| false, || std::process::exit(73));
+        panic!("child did not reach publication");
+    }
+    let dir = tempfile::tempdir_in(std::env::var_os("DRDJ_H108_TEMP").unwrap()).unwrap();
+    let sender = dir.path().join("sender");
+    let root = dir.path().join("export");
+    let db = dir.path().join("stage.sqlite3");
+    let first = wav_samples(&vec![3; 8000], 8000, 1);
+    let second = wav_samples(&vec![9; 8000], 8000, 1);
+    let entries = [
+        source(first.path().into(), "First", 0),
+        source(second.path().into(), "Second", 0),
+    ];
+    let cancel = Cancellation::default();
+    fixture(&sender, first.path());
+    fixture(&sender, second.path());
+    export_prepared(&entries, "Gig", &root, false, &sender, &cancel).unwrap();
+    let copy = |path: &Path, name: &str| {
+        let target = dir.path().join(name);
+        fs::copy(path, &target).unwrap();
+        target.canonicalize().unwrap()
+    };
+    let other = copy(second.path(), "renamed.wav");
+    let selected = copy(first.path(), "selected.wav");
+    let duplicate = copy(first.path(), "duplicate.wav");
+    let open = || {
+        let worker = Worker::start(db.clone()).unwrap();
+        let Event::Loaded(Ok(loaded)) = worker.events.recv().unwrap() else {
+            panic!("catalog open failed")
+        };
+        (worker, loaded.library)
+    };
+    let crash = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact","portable_set::acceptance::m06_stem_import_offline_rolls_back_then_reopens_by_target_identity"])
+        .env(CHILD,"crash").env("DRDJ_H108_TEMP",dir.path()).status().unwrap();
+    assert_eq!(crash.code(), Some(73));
+    assert_eq!(cache_usage().unwrap(), (0, 0));
+    assert!(PreparedStems::cached_path(&other, || false).is_err());
+    let with_media = dir.path().join("packaged");
+    export_prepared(&entries, "Gig", &with_media, true, &sender, &cancel).unwrap();
+    let mut matched = inspect(&with_media, |_| Ok(vec![]), &cancel).unwrap();
+    let original = matched.set.paths[0].clone().unwrap();
+    resolve(&mut matched.set, 0, &selected, &cancel).unwrap();
+    fs::write(original, b"corrupt packaged copy").unwrap();
+    let error = matched
+        .attachments
+        .as_ref()
+        .unwrap()
+        .stage(&matched.set, &cancel)
+        .err()
+        .unwrap();
+    assert!(error.contains("Packaged original changed"), "{error}");
+    assert_eq!(cache_usage().unwrap(), (0, 0));
+    let (worker, mut library) = open();
+    assert_eq!(
+        library.insert([other.clone(), duplicate.clone(), selected.clone()]),
+        3
+    );
+    worker.save(library.catalog()).unwrap();
+    assert!(matches!(
+        worker.events.recv().unwrap(),
+        Event::Saved(Ok(()))
+    ));
+    let sets = worker.portable_sets();
+    let preview = || inspect(&root, |after| sets.files(after), &cancel);
+    let mut p = preview().unwrap();
+    assert_eq!(p.set.paths, vec![None, Some(other.clone())]);
+    let save = |p: &Preview| sets.save_preview("Gig".into(), p, &cancel);
+    assert!(save(&p).is_err());
+    resolve(&mut p.set, 0, &selected, &cancel).unwrap();
+    let stale = p.matched.insert(other.clone(), 99999).unwrap();
+    assert!(save(&p).is_err());
+    p.matched.insert(other.clone(), stale);
+    let attached = p.attachments.as_ref().unwrap();
+    let staged = attached.stage(&p.set, &cancel).unwrap();
+    let cached = fs::read_dir(cache_directory().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.path().is_dir())
+        .unwrap()
+        .path();
+    fs::remove_file(cached.join("bass.f32le")).unwrap();
+    assert!(staged
+        .publish(&|| false, || panic!("damaged cache"))
+        .is_err());
+    let staged = attached.stage(&p.set, &cancel).unwrap();
+    assert!(staged
+        .publish(&|| false, || {
+            assert!(PreparedStems::cached_path(&other, || false).is_err());
+            assert_eq!(cache_usage().unwrap(), (0, 0));
+            Err("Simulated commit failure".into())
+        })
+        .is_err());
+    let payload = root
+        .join("stems")
+        .join(&p.set.manifest.entries[1].sha256)
+        .join("other.f32le");
+    let mut data = fs::read(&payload).unwrap();
+    data[8] ^= 1;
+    fs::write(&payload, &data).unwrap();
+    assert!(preview().is_err());
+    assert!(save(&p).is_err());
+    data[8] ^= 1;
+    fs::write(&payload, &data).unwrap();
+    fs::copy(first.path(), &other).unwrap();
+    assert!(save(&p).is_err());
+    fs::copy(second.path(), &other).unwrap();
+    assert_eq!(cache_usage().unwrap(), (0, 0));
+    assert!(sets.names().unwrap().is_empty());
+    assert!(fs::read_dir(cache_directory().unwrap())
+        .unwrap()
+        .all(|e| !e.unwrap().path().is_dir()));
+    sets.save("Existing".into(), &p.set).unwrap();
+    assert!(sets.save_preview("Existing".into(), &p, &cancel).is_err());
+    assert_eq!(cache_usage().unwrap(), (0, 0));
+    save(&p).unwrap();
+    assert_eq!(cache_usage().unwrap().0, 2);
+    assert!(save(&p).is_err());
+    assert_eq!(cache_usage().unwrap().0, 2);
+    worker.close(None).unwrap();
+    fs::rename(&root, dir.path().join("disconnected")).unwrap();
+    let (worker, library) = open();
+    assert_eq!(
+        worker.portable_sets().read("Gig".into()).unwrap().paths,
+        p.set.paths
+    );
+    let catalog = library.stem_catalog.as_ref().unwrap();
+    assert_eq!(
+        catalog.find(&duplicate).unwrap().unwrap().last_verified,
+        None
+    );
+    for path in [&selected, &other] {
+        let cached = PreparedStems::cached_path(path, || false).unwrap();
+        assert_eq!(cached.frame_count(), 44100);
+        assert_eq!(
+            catalog.find(path).unwrap().unwrap().last_verified,
+            Some(cached.identity())
+        );
+    }
+    worker.close(None).unwrap();
+}

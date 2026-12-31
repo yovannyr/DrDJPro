@@ -55,11 +55,19 @@ impl StemTransfer {
         if bundle::directory_size(&path, false)? != self.bytes {
             return Err("Stem attachment size mismatch".into());
         }
-        let identity = StemIdentity {
+        self.check(&path, false, cancel)
+    }
+
+    /// The catalog key is derived locally, never taken from the sending catalog.
+    pub fn identity(&self) -> StemIdentity {
+        StemIdentity {
             media_sha256: self.media,
             key: PackageKey::Versioned(StemProfile::LOSSLESS.package_key(&self.media)),
-        };
-        let verified = bundle::Bundle::open(&path, identity, cancel)?;
+        }
+    }
+
+    fn check(&self, path: &Path, pending: bool, cancel: &dyn Fn() -> bool) -> Result<()> {
+        let verified = bundle::Bundle::open_at(path, self.identity(), cancel, pending)?;
         if verified.snapshot().checksum != self.manifest_sha256 {
             return Err("Stem attachment manifest changed".into());
         }
@@ -126,4 +134,111 @@ fn copy_files(source: &Path, dest: &Path, bytes: u64, cancel: &dyn Fn() -> bool)
         return Err("Incomplete stem attachment".into());
     }
     Ok(())
+}
+
+/// A single writer reservation covers the entire import, including catalog commit.
+/// No eviction or replacement is permitted during transfer. Pre-existing packages
+/// must match the exact snapshot and are never included in rollback.
+pub struct StemImport {
+    added: Vec<(PathBuf, StemTransfer)>,
+    reused: Vec<(PathBuf, StemTransfer)>,
+    cache: PathBuf,
+    _writer: File,
+}
+
+impl StemImport {
+    /// Stage verified packages on the cache volume, off the UI and audio threads.
+    pub fn stage(root: &Path, items: &[StemTransfer], cancel: &dyn Fn() -> bool) -> Result<Self> {
+        if items.is_empty() || items.len() > 100 || cancel() {
+            return Err("Invalid or cancelled stem batch (1–100 recordings)".into());
+        }
+        let cache = super::cache_directory()?;
+        fs::create_dir_all(&cache)?;
+        let mut batch = Self {
+            added: Vec::new(),
+            reused: Vec::new(),
+            cache: cache.clone(),
+            _writer: super::reserve_writer(&cache)?,
+        };
+        let existing = super::catalog::entries(&cache)?;
+        let mut used = existing
+            .iter()
+            .try_fold(0u64, |sum, e| sum.checked_add(e.2))
+            .ok_or("Cache size overflow")?;
+        let limit = super::cache_budget()?;
+        for item in items {
+            let target = bundle::path(&cache, &item.media);
+            let source = item.directory(root)?;
+            if target.try_exists()? {
+                item.verify(root, cancel)?;
+                item.check(&target, false, cancel)?;
+                batch.reused.push((target, item.clone()));
+                continue;
+            }
+            used = used.checked_add(item.bytes).ok_or("Cache size overflow")?;
+            if used > limit || existing.len() + batch.added.len() >= 100 {
+                return Err(
+                    "Stem import exceeds cache limit. Free space or increase the cache budget."
+                        .into(),
+                );
+            }
+            super::stage::reserve(&cache, item.bytes)?;
+            // Crash recovery recognizes only the fixed partial directory or
+            // complete, marked v4 directories with a matching key.
+            let temp = tempfile::Builder::new()
+                .prefix(bundle::PARTIAL)
+                .rand_bytes(0)
+                .tempdir_in(&cache)?;
+            File::create_new(temp.path().join(bundle::PENDING))?.sync_all()?;
+            copy_files(&source, temp.path(), item.bytes, cancel)?;
+            item.check(temp.path(), true, cancel)?;
+            fs::rename(temp.path(), &target)?;
+            batch.added.push((target, item.clone()));
+        }
+        Ok(batch)
+    }
+
+    /// Recheck cache content on the importing worker before submitting the
+    /// catalog change. A single unlink makes the whole group visible. A crash
+    /// before it leaves no ready group, even after a durable catalog commit.
+    pub fn publish(
+        mut self,
+        cancel: &dyn Fn() -> bool,
+        commit: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        for (root, item) in &self.reused {
+            item.check(root, false, cancel)?;
+        }
+        for (root, item) in &self.added {
+            item.check(root, true, cancel)?;
+        }
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        if self.added.is_empty() {
+            return commit();
+        }
+        let gate = self.cache.join(bundle::IMPORTING);
+        File::create_new(&gate)?.sync_all()?;
+        for (root, _) in &self.added {
+            fs::rename(root.join(bundle::PENDING), root.join(bundle::IMPORTED))?;
+        }
+        commit()?;
+        fs::remove_file(&gate).map_err(|e| {
+            format!("Catalog saved but stem cache unavailable. Import again under a new name: {e}")
+        })?;
+        for (root, _) in self.added.drain(..) {
+            let _ = fs::remove_file(root.join(bundle::IMPORTED));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StemImport {
+    fn drop(&mut self) {
+        if !self.added.is_empty() {
+            // Recover only application-owned marked packages under our writer lock.
+            let _ = bundle::recover(&self.cache);
+        }
+    }
 }

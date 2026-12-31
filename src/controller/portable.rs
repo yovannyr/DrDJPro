@@ -191,6 +191,8 @@ impl AudioController {
                         set,
                         issues,
                         damaged: false,
+                        attachments: None,
+                        matched: Default::default(),
                     }))
                 });
             }
@@ -412,10 +414,8 @@ impl AudioController {
                         if p.damaged {
                             return Err("Repair the damaged package before import.".into());
                         }
-                        portable_set::verify_paths(&p.set, c)?;
-                        c.check()?;
                         p.set.manifest.name.clone_from(&name);
-                        store.save(name, &p.set)?;
+                        store.save_preview(name, &p, c)?;
                         return Ok(ResultView::Message("Set saved to this library.".into()));
                     }
                     let i = index
