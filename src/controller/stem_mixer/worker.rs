@@ -129,11 +129,11 @@ impl Work {
                 if cancel() {
                     return Err("Cancelled".into());
                 }
+                completed += usize::from(status == CacheStatus::Ready);
+                percent.store(((index + 1) * 99 / total) as u8, Ordering::Relaxed);
                 if let Some(q) = batch {
                     q.finish(item, status);
                 }
-                completed += usize::from(status == CacheStatus::Ready);
-                percent.store(((index + 1) * 99 / total) as u8, Ordering::Relaxed);
                 continue;
             }
             let live = self.op != 1;
@@ -189,16 +189,7 @@ impl Work {
             if cancel() {
                 return Err("Cancelled".into());
             }
-            if let Some(q) = batch {
-                q.finish(
-                    item,
-                    if file.is_ok() {
-                        CacheStatus::Ready
-                    } else {
-                        CacheStatus::Invalid
-                    },
-                );
-            }
+            let ready = file.is_ok();
             match file {
                 Ok(file) => {
                     if !live {
@@ -229,6 +220,18 @@ impl Work {
                 }
             }
             percent.store(((index + 1) * 99 / total) as u8, Ordering::Relaxed);
+            // Publish the aggregate before the row's release-store. The UI
+            // reads the row with Acquire before sampling the percentage.
+            if let Some(q) = batch {
+                q.finish(
+                    item,
+                    if ready {
+                        CacheStatus::Ready
+                    } else {
+                        CacheStatus::Invalid
+                    },
+                );
+            }
         }
         if cancel() {
             return Err("Cancelled".into());

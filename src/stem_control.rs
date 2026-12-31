@@ -313,6 +313,7 @@ impl Mix {
     }
 }
 struct Preview {
+    smooth_stop: AtomicBool,
     generation: u64,
     frames: usize,
     pcm: Samples,
@@ -362,6 +363,24 @@ impl Control {
         }
     }
 
+    /// Stop reading immediately. The renderer can still de-click its
+    /// already produced master sample on this transport generation only.
+    pub(crate) fn stop_preview_for_audio(&self) {
+        if let Some(p) = self.preview.get() {
+            if !p.cancel.load(Ordering::Acquire) && self.generation() == p.generation {
+                p.smooth_stop.store(true, Ordering::Release);
+                p.stop();
+            }
+        }
+    }
+
+    fn fading_preview(&self) -> bool {
+        self.audio.get().is_none()
+            && self.preview.get().is_some_and(|p| {
+                p.smooth_stop.load(Ordering::Acquire) && p.generation == self.generation()
+            })
+    }
+
     /// Install at most one speculative source per loaded recording. The
     /// caller runs on a worker; publication races are vetoed again by view().
     #[cfg(any(test, feature = "ml-import"))]
@@ -378,6 +397,7 @@ impl Control {
         let pcm = Samples::Window(window::Window::growing(pages, frames, cancel.clone())?);
         self.preview
             .set(Preview {
+                smooth_stop: false.into(),
                 generation,
                 frames,
                 pcm,
@@ -705,6 +725,7 @@ type StemFrame = ([f32; 2], Option<[f32; 2]>);
 
 pub struct Reader {
     preview: bool,
+    preview_sample: bool,
     last: u64,
     mix: Mix,
     target: [f32; 4],
@@ -722,6 +743,7 @@ impl Reader {
         let ramp_frames = (rate as f32 * 0.005).max(1.);
         Self {
             preview: false,
+            preview_sample: false,
             last: 0,
             mix: Mix::default(),
             target: [1.; 4],
@@ -822,16 +844,40 @@ impl Reader {
         }
     }
 
+    fn unavailable(&mut self, c: &Control, audible: bool) {
+        // No access to revoked samples. Only ramp the last
+        // rendered stereo value, and never carry it across a seek.
+        if self.preview_sample && audible && self.blend > 0. && c.fading_preview() {
+            self.blend = (self.blend - self.step).max(0.);
+        } else {
+            self.preview_sample = false;
+            self.blend = 0.;
+            self.frame = [0.; 2];
+        }
+    }
+
     pub fn begin(&mut self, c: &Control, heads: impl Into<ReadHeads>, audible: bool) {
-        let heads = heads.into();
+        // Observing a post-stop mix must also observe the preceding
+        // cancellation when acquiring the preview, including for PFL.
+        let bits = c.bits.load(Ordering::Acquire);
+        self.begin_view(c, heads.into(), audible, bits, c.view());
+    }
+
+    fn begin_view(
+        &mut self,
+        c: &Control,
+        heads: ReadHeads,
+        audible: bool,
+        bits: u64,
+        source: Option<View<'_>>,
+    ) {
         let pos = heads.center;
-        let source = c.view();
         let was_preview = self.preview;
         self.preview = source.as_ref().is_some_and(|v| v.preview);
         // Cancellation, release and a new prepared reader can all arrive
         // between two pulls. Flush preview state for one frame even when
         // the transient missing source was never observed here.
-        let retired = was_preview && !self.preview;
+        let retired = !self.preview && (was_preview || (self.preview_sample && source.is_some()));
         let Some(audio) = source.filter(|_| !retired) else {
             if retired {
                 self.last = 0;
@@ -842,8 +888,7 @@ impl Reader {
                 self.effects = [EffectRamp::default(); 4];
                 self.outgoing_frame = None;
             }
-            self.blend = 0.;
-            self.frame = [0.; 2];
+            self.unavailable(c, audible);
             let bits = c.bits.load(Ordering::Acquire);
             let lane = if bits >> 63 != 0 {
                 ((bits >> 60) & 7) as u8
@@ -865,7 +910,6 @@ impl Reader {
             }
             return;
         };
-        let bits = c.bits.load(Ordering::Acquire);
         self.update(bits);
         if !self.edited && self.blend == 0. && (!self.mix.enabled || self.mix.cue == 0) {
             audio.request(pos, heads.region);
@@ -876,6 +920,7 @@ impl Reader {
             self.settle();
             return;
         }
+        let previous_blend = self.blend;
         let wet = self.edited && audio.supports(heads);
         self.blend = (self.blend + if wet { self.step } else { -self.step }).clamp(0., 1.);
         for i in 0..4 {
@@ -892,11 +937,13 @@ impl Reader {
         let Some((frame, pfl)) = rendered else {
             // All lanes or none. Preserve the dry deck on a seek miss,
             // clear headphone audio and ramp up only at the new position.
-            self.blend = 0.;
-            self.frame = [0.; 2];
+            // The guard can also stop the window after we acquired the view.
+            self.blend = previous_blend;
+            self.unavailable(c, audible);
             c.publish_monitor(self.mix.cue, None);
             return;
         };
+        self.preview_sample = self.preview && audible;
         self.frame = frame;
         if self.mix.cue != 0 || c.cue_lane.load(Ordering::Relaxed) != 0 {
             c.publish_monitor(self.mix.cue, pfl);

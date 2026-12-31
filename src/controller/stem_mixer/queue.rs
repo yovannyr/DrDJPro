@@ -56,6 +56,14 @@ impl Batch {
         }
     }
 
+    pub(super) fn pause_for_audio(&self) -> bool {
+        let changed = !self.paused.swap(true, Ordering::AcqRel);
+        if changed {
+            self.dirty.store(true, Ordering::Release);
+        }
+        changed
+    }
+
     pub fn advance(
         &self,
         order: &mut std::collections::VecDeque<usize>,
@@ -189,6 +197,12 @@ impl AudioController {
             let Some(batch) = &s.batch else { return };
             match action {
                 1 if s.job.as_ref().is_some_and(|j| j.op == 1) => {
+                    if batch.paused.load(Ordering::Acquire) {
+                        if let Err(reason) = s.guard.admit(&c.engine.borrow()) {
+                            d.set_status(reason.into());
+                            return;
+                        }
+                    }
                     batch.paused.fetch_xor(true, Ordering::AcqRel);
                 }
                 2 if s.job.as_ref().is_some_and(|j| j.op == 1) => batch.prioritize(index as usize),

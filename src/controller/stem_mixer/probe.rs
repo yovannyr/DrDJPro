@@ -36,7 +36,15 @@ impl DeviceTest {
     pub(super) fn busy(&self) -> bool {
         self.running.is_some()
     }
-    fn reset(&mut self) {
+    pub(super) fn monitoring(&self) -> bool {
+        self.setup.is_some()
+    }
+
+    pub(super) fn changed(&self, engine: &Rc<DualDeckEngine>) -> bool {
+        self.monitoring() && !self.current(engine)
+    }
+
+    pub(super) fn reset(&mut self) {
         if let Some(task) = &self.running {
             task.cancel.store(true, Ordering::Release);
         }
@@ -94,6 +102,11 @@ impl AudioController {
             s.probe.reset();
             if engine.output_failed() {
                 display(&d, 4);
+                return;
+            }
+            if let Err(reason) = s.guard.admit(&engine) {
+                display(&d, 11);
+                d.set_probe_details(reason.into());
                 return;
             }
             let setup = Setup::capture(&engine);

@@ -3382,5 +3382,11 @@
   ["Stem solo · Other", "Stem-Solo · Übrige", "Solo de stem · Otros", "Stem solo · Other"],
   ["Stem buttons need a MIDI note or CC.", "Stem-Tasten benötigen eine MIDI-Note oder CC.", "Los botones de stems requieren una nota MIDI o CC.", "Stem buttons need a MIDI note or CC."],
   ["End hook practice and release its pads first.", "Zuerst die Hook-Übung beenden und die Pads loslassen.", "Termina la práctica de hooks y suelta los pads primero.", "End hook practice and release its pads first."],
-  ["Exit MC4000 stem pad mode before starting hook practice.", "Vor der Hook-Übung den MC4000-Stem-Pad-Modus beenden.", "Sal del modo de pads de stems del MC4000 antes de iniciar la práctica de hooks.", "Exit MC4000 stem pad mode before starting hook practice."]
+  ["Exit MC4000 stem pad mode before starting hook practice.", "Vor der Hook-Übung den MC4000-Stem-Pad-Modus beenden.", "Sal del modo de pads de stems del MC4000 antes de iniciar la práctica de hooks.", "Exit MC4000 stem pad mode before starting hook practice."],
+  ["Stem queue paused to protect playback.", "Stem-Warteschlange zum Schutz der Wiedergabe pausiert.", "Cola de stems pausada para proteger la reproducción.", "Stem queue paused to protect playback."],
+  ["Separation stopped to protect playback. Retest the device.", "Trennung zum Schutz der Wiedergabe gestoppt. Gerät erneut testen.", "Separación detenida para proteger la reproducción. Vuelve a probar el dispositivo.", "Separation stopped to protect playback. Retest the device."],
+  ["Insufficient memory for separation. Retest the device.", "Zu wenig Arbeitsspeicher für die Trennung. Gerät erneut testen.", "Memoria insuficiente para separar. Vuelve a probar el dispositivo.", "Insufficient memory for separation. Retest the device."],
+  ["Playback monitoring interrupted. Retest the device.", "Wiedergabeüberwachung unterbrochen. Gerät erneut testen.", "Supervisión de reproducción interrumpida. Vuelve a probar el dispositivo.", "Playback monitoring interrupted. Retest the device."],
+  ["Audio setup changed. Retest the device.", "Audio-Konfiguration geändert. Gerät erneut testen.", "Configuración de audio modificada. Vuelve a probar el dispositivo.", "Audio setup changed. Retest the device."],
+  ["Playback has priority. Try again when the load drops.", "Wiedergabe hat Vorrang. Bei geringerer Last erneut versuchen.", "La reproducción tiene prioridad. Vuelve a intentarlo con menos carga.", "Playback has priority. Try again when the load drops."]
 ]

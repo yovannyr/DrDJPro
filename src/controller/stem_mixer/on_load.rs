@@ -60,6 +60,33 @@ impl Scheduler {
         self.running.is_some()
     }
 
+    pub(super) fn monitoring(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|t| !t.request.cancel.load(Ordering::Acquire))
+            || self.published.iter().any(Option::is_some)
+    }
+
+    pub(super) fn stop_for_audio(
+        &mut self,
+        c: &AudioController,
+        preload: &mut preload::Preload,
+        reason: &str,
+    ) {
+        let engine = c.engine.borrow();
+        for (i, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
+            if let Some(ctl) = engine.stem_control(id) {
+                if self.request(i, &ctl).is_some()
+                    || preload.automatic(i, &ctl, c.library_generation.get())
+                {
+                    ctl.stop_preview_for_audio();
+                    preload.failure(i, reason);
+                }
+            }
+        }
+        self.invalidate();
+    }
+
     pub(super) fn invalidate(&mut self) {
         if let Some(task) = &mut self.running {
             task.request.cancel.store(true, Ordering::Release);
@@ -147,6 +174,9 @@ impl Scheduler {
             }
             return;
         }
+        if result.is_err() || ctl.failed() {
+            ctl.stop_preview_for_audio();
+        }
         if ctl.failed() {
             let reason = result
                 .as_ref()
@@ -199,6 +229,7 @@ impl Scheduler {
                     preload.failure(i, "Cancelled");
                     self.published[i] = None;
                 } else if ctl.failed() || p.audio.failed() {
+                    ctl.stop_preview_for_audio();
                     preload.failure(i, READ_ERROR);
                     self.published[i] = None;
                 } else if !ctl.active() && ctl.install(p.audio.clone()) {
@@ -237,6 +268,7 @@ impl Task {
         ctl: Arc<Control>,
         transport: u64,
     ) -> Result<Self, String> {
+        guard::check_memory()?;
         let id = deck(index as i32);
         let snap = engine.snapshot(id);
         let path = snap.path.ok_or("Reload the deck.")?;
@@ -444,7 +476,7 @@ pub(super) fn exercise() {
         drop(s);
         c.refresh_stems();
     };
-    for scenario in 0..7 {
+    for scenario in (0..7).chain([8, 7]) {
         if scenario == 3 {
             d.invoke_choose_mode(3);
         }
@@ -499,6 +531,73 @@ pub(super) fn exercise() {
             d.invoke_deck_action(0, 5);
             d.invoke_adjust(0, 3, 1);
             assert!(d.get_ready() && d.get_mixing() && ctl.cued());
+            if scenario == 8 {
+                tx.send(Ok(Reply {
+                    audio: Some(read()),
+                    ..Default::default()
+                }))
+                .unwrap();
+                poll();
+                assert!(d.get_left_stems().progress == 100 && ctl.cued());
+                let (hold, rx) = mpsc::channel();
+                c.stems.borrow_mut().job = Some(Job {
+                    batch: None,
+                    rx,
+                    cancel: Default::default(),
+                    percent: Default::default(),
+                    owner: Arc::downgrade(&ctl),
+                    generation: c.library_generation.get(),
+                    op: 2,
+                    started: Instant::now(),
+                    estimate: None,
+                });
+                c.apply_stem_pressure(guard::Action::Stop(guard::SUSPEND));
+                assert!(d.get_busy());
+                assert!(!d.get_ready() && !d.get_mixing() && !ctl.active() && !ctl.cued());
+                assert!(!d.get_rows().row_data(0).unwrap().pfl);
+                assert_eq!(d.get_status(), guard::SUSPEND);
+                assert!(!c
+                    .stems
+                    .borrow()
+                    .job
+                    .as_ref()
+                    .unwrap()
+                    .cancel
+                    .load(Ordering::Acquire));
+                hold.send(Err("Cancelled".into())).unwrap();
+                c.poll_stems();
+                d.invoke_dismiss();
+                continue;
+            }
+            if scenario == 7 {
+                engine.load_b(&path).unwrap();
+                let prepared = engine.stem_control(DeckId::B).unwrap();
+                assert!(prepared.install(read()));
+                let mut mix = Mix {
+                    enabled: true,
+                    ..Default::default()
+                };
+                mix.strips[2].mute = true;
+                engine.set_stem_mix(DeckId::B, mix).unwrap();
+                engine.inject_output_failure();
+                c.poll_stems();
+                assert!(cancel.load(Ordering::Acquire));
+                assert!(!ctl.cued() && !ctl.active() && !d.get_ready() && !d.get_mixing());
+                assert_eq!(d.get_left_stems().phase, StemPhase::Error);
+                assert_eq!(d.get_status(), "Audio setup changed. Retest the device.");
+                assert!(prepared.active() && prepared.mix().strips[2].mute && !prepared.failed());
+                tx.send(Ok(Reply {
+                    audio: Some(read()),
+                    ..Default::default()
+                }))
+                .unwrap();
+                c.poll_stems();
+                assert!(
+                    ctl.audio.get().is_none() && !ctl.active() && !c.stems.borrow().on_load.busy()
+                );
+                d.invoke_dismiss();
+                continue;
+            }
             if scenario == 5 {
                 visible.store(usize::MAX, Ordering::Release);
                 let until = Instant::now() + Duration::from_secs(3);

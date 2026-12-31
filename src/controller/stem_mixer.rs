@@ -7,6 +7,7 @@ use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, 
 use std::sync::{atomic::AtomicBool, Weak};
 mod deck_bar;
 mod files;
+mod guard;
 mod mode;
 use crate::audio_devices::StemMode;
 mod on_load;
@@ -123,6 +124,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct State {
     policy: mode::Policy,
+    guard: guard::Guard,
     probe: probe::DeviceTest,
     displayed: [Weak<Control>; 2],
     ready_since: [Option<std::time::Instant>; 2],
@@ -468,6 +470,9 @@ impl AudioController {
         {
             return Ok(());
         }
+        if matches!(op, 0 | 1) {
+            s.guard.admit(&e)?;
+        }
         if matches!(op, 8 | 14..=16) {
             use crate::stem_control::QuickMix;
             let mut mix = control
@@ -602,12 +607,15 @@ impl AudioController {
         }
         d.set_operation(op);
         d.set_remaining(job.remaining(0));
+        state.guard.cancelled = None;
+        state.guard.manual = matches!(op, 0 | 1).then(|| Rc::downgrade(&self.engine.borrow()));
         state.job = Some(job);
         d.set_progress(0);
         Ok(())
     }
     pub(super) fn poll_stems(&self) {
         self.poll_stem_mode();
+        self.check_stem_pressure();
         self.poll_stem_probe();
         self.collect_stem_jobs();
         self.refresh_stem_bars();
@@ -619,7 +627,7 @@ impl AudioController {
             let eligible = s.probe.allows_on_load(&self.engine.borrow(), s.policy.mode);
             let loaded =
                 s.job.is_none() && s.policy.mode != StemMode::Off && s.preload.poll(self, eligible);
-            let dispatch = s.job.is_none() && !s.probe.busy();
+            let dispatch = s.job.is_none() && !s.probe.busy() && !s.guard.pressure;
             let State {
                 on_load, preload, ..
             } = &mut *s;
@@ -686,7 +694,7 @@ impl AudioController {
             Err(TryRecvError::Disconnected) => Err("Stem worker stopped.".into()),
         };
         if let Some(q) = &j.batch {
-            if reply.is_err() {
+            if reply.is_err() || j.cancel.load(Ordering::Acquire) {
                 q.stop();
             }
             if s.open && j.generation == self.library_generation.get() {
@@ -695,7 +703,7 @@ impl AudioController {
         }
         let reply =
             if matches!(j.op, 0 | 1 | 5 | 9 | queue::CHECK) && j.cancel.load(Ordering::Acquire) {
-                Err("Cancelled".into())
+                Err(s.guard.cancelled.unwrap_or("Cancelled").into())
             } else {
                 reply
             };
@@ -721,6 +729,8 @@ impl AudioController {
             s.preload.finish(index, &reply);
         }
         s.job = None;
+        s.guard.cancelled = None;
+        s.guard.manual = None;
         let detached = std::mem::take(&mut s.detached);
         if detached || stale {
             s.batch = None;

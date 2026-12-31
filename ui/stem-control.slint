@@ -240,8 +240,8 @@ export component StemPanel inherits Rectangle {
                 @tr("Audio device or buffer unverified"), @tr("Device profile incomplete"),
                 @tr("Audio stress test too slow"), @tr("Performance and listening evidence required"),
                 @tr("Device test failed"), @tr("Audio setup changed · Retest"),
-                @tr("On load verified · Live locked") ][StemDialog.probe-status]
-                + (StemDialog.probe-details == "" ? "" : " · " + StemDialog.probe-details);
+                @tr("On load verified · Live locked"), @tr("Original") ][StemDialog.probe-status]
+                + (StemDialog.probe-details == "" ? "" : " · " + MessageText.display(StemDialog.probe-details));
         }
         HorizontalLayout {spacing:4px;
             if StemDialog.mode-index != 1 && !StemDialog.ready && !StemDialog.queue-view : DjButton {

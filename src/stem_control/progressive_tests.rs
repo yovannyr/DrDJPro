@@ -419,3 +419,90 @@ pub(crate) fn attach_test_prefix(
         .unwrap();
     n
 }
+
+#[test]
+fn overload_ramps_only_the_last_master_sample_and_flushes_cue_and_seek() {
+    use crate::cue_bus::{CueSend, DeckMixControl};
+    for jump in [false, true] {
+        let (ctl, visible, _cancel) = setup();
+        visible.store(1, Ordering::Release);
+        wait(|| ctl.stems.preview_position(0., false) == Some((PAGE, true)));
+        let dry = [0.375, -0.25];
+        let renderer = DeckRenderer::new(
+            PcmSource::new(2, RATE, dry.repeat(PAGE * 80)),
+            ctl.clone(),
+            4,
+            RATE,
+        );
+        let mut output = CueSend::new(renderer, DeckMixControl::new()).with_render(ctl.clone());
+        solo(&ctl.stems);
+        let mut read = || -> [f32; 4] { std::array::from_fn(|_| output.next().unwrap()) };
+        for _ in 0..400 {
+            read();
+        }
+        let mut previous = read();
+        assert_eq!(previous, [1. / 128., -1. / 128., 1. / 128., -1. / 128.]);
+        ctl.stems.stop_preview_for_audio();
+        ctl.stems.set(Mix::default());
+        let heap = crate::looping::measured_heap(|| {
+            for i in 0..(RATE.div_ceil(200) + 1) {
+                if jump && i == 80 {
+                    ctl.publish(
+                        RATE,
+                        true,
+                        None,
+                        Some(SeekFrame {
+                            time: Duration::ZERO,
+                            frame: 0,
+                        }),
+                    );
+                }
+                let now = read();
+                assert_eq!(now[2..], [0.; 2]);
+                if jump && i >= 80 {
+                    assert_eq!(now[..2], dry);
+                } else {
+                    assert!(now[0] >= previous[0] && now[0] - previous[0] < 0.002);
+                    assert!(now[1] <= previous[1] && previous[1] - now[1] < 0.002);
+                }
+                previous = now;
+            }
+        });
+        assert_eq!(previous[..2], dry);
+        assert_eq!(
+            (heap.allocations, heap.deallocations, heap.reallocations),
+            (0, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn overload_after_view_acquisition_preserves_the_partial_ramp() {
+    let (render, visible, _cancel) = setup();
+    let c = &render.stems;
+    visible.store(1, Ordering::Release);
+    wait(|| c.preview_position(0., false) == Some((PAGE, true)));
+    solo(c);
+    let mut reader = Reader::new(RATE);
+    for i in 0..110 {
+        reader.begin(c, i as f64, true);
+    }
+    let previous = reader.blend;
+    assert!((0.4..0.6).contains(&previous));
+    let frame = reader.frame;
+    let bits = c.bits.load(Ordering::Acquire);
+    let snapshot = c.view();
+    c.stop_preview_for_audio();
+    c.set(Mix::default());
+    reader.begin_view(c, 110.0.into(), true, bits, snapshot);
+    assert_eq!(reader.blend, previous - reader.step);
+    assert_eq!(reader.frame, frame);
+    assert_eq!(c.monitor_frame(), Some((0, [0.; 2])));
+    reader.begin(c, 111., true);
+    assert_eq!(reader.blend, previous - reader.step - reader.step);
+    let (_cache, audio) = super::tests::fixture();
+    assert!(c.install(audio));
+    reader.begin(c, 112., true);
+    assert_eq!(reader.blend, 0.);
+    assert_eq!(reader.frame, [0.; 2]);
+}
