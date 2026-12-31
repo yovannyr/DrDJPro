@@ -4,6 +4,8 @@
 mod progressive_tests;
 #[cfg(test)]
 pub(crate) use progressive_tests::attach_test_prefix;
+#[cfg(any(test, feature = "ml-import"))]
+mod demand;
 mod window;
 use drdjpro_ui_spike::prepared_stems::{IndexedDeck, PreparedStems, StemMeter, StemSnapshot};
 use serde::{Deserialize, Serialize};
@@ -129,6 +131,7 @@ impl Audio {
 // The render view borrows either a committed package or this generation's
 // growing samples. A preview has no cache identity or transferable metadata.
 struct View<'a> {
+    demand_epoch: Option<u64>,
     pcm: &'a Samples,
     frames: usize,
     preview: bool,
@@ -169,7 +172,12 @@ impl View<'_> {
 
     fn request(&self, pos: f64, region: Option<(usize, usize)>) {
         if let Samples::Window(window) = self.pcm {
-            window.request((pos as usize).min(self.frames - 1), region);
+            let frame = (pos as usize).min(self.frames - 1);
+            if let Some(epoch) = self.demand_epoch {
+                window.request_demand(epoch, frame);
+            } else {
+                window.request(frame, region);
+            }
         }
     }
 
@@ -314,7 +322,10 @@ impl Mix {
 }
 struct Preview {
     smooth_stop: AtomicBool,
-    generation: u64,
+    demand: bool,
+    #[cfg(any(test, feature = "ml-import"))]
+    writing: AtomicBool,
+    generation: AtomicU64,
     frames: usize,
     pcm: Samples,
     cancel: Arc<AtomicBool>,
@@ -323,8 +334,10 @@ struct Preview {
 impl Preview {
     fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
-        if let Samples::Window(window) = &self.pcm {
-            window.stop();
+        if !self.demand {
+            if let Samples::Window(window) = &self.pcm {
+                window.stop();
+            }
         }
     }
 }
@@ -336,6 +349,7 @@ pub struct Control {
     bits: AtomicU64,
     cue: AtomicU64,
     cue_lane: AtomicU8,
+    cue_epoch: AtomicU64,
 }
 impl Default for Control {
     fn default() -> Self {
@@ -346,6 +360,7 @@ impl Default for Control {
             bits: Mix::default().packed().into(),
             cue: 0.into(),
             cue_lane: 0.into(),
+            cue_epoch: 0.into(),
         }
     }
 }
@@ -367,7 +382,9 @@ impl Control {
     /// already produced master sample on this transport generation only.
     pub(crate) fn stop_preview_for_audio(&self) {
         if let Some(p) = self.preview.get() {
-            if !p.cancel.load(Ordering::Acquire) && self.generation() == p.generation {
+            if !p.cancel.load(Ordering::Acquire)
+                && self.generation() == p.generation.load(Ordering::Acquire)
+            {
                 p.smooth_stop.store(true, Ordering::Release);
                 p.stop();
             }
@@ -377,7 +394,8 @@ impl Control {
     fn fading_preview(&self) -> bool {
         self.audio.get().is_none()
             && self.preview.get().is_some_and(|p| {
-                p.smooth_stop.load(Ordering::Acquire) && p.generation == self.generation()
+                p.smooth_stop.load(Ordering::Acquire)
+                    && p.generation.load(Ordering::Acquire) == self.generation()
             })
     }
 
@@ -398,7 +416,9 @@ impl Control {
         self.preview
             .set(Preview {
                 smooth_stop: false.into(),
-                generation,
+                demand: false,
+                writing: false.into(),
+                generation: generation.into(),
                 frames,
                 pcm,
                 cancel,
@@ -451,16 +471,19 @@ impl Control {
     fn view(&self) -> Option<View<'_>> {
         if let Some(audio) = self.audio.get() {
             return Some(View {
+                demand_epoch: None,
                 pcm: &audio.pcm,
                 frames: audio.frames,
                 preview: false,
             });
         }
         let preview = self.preview.get()?;
-        if preview.generation != self.generation() || preview.cancel.load(Ordering::Acquire) {
+        let epoch = preview.generation.load(Ordering::Acquire);
+        if epoch != self.generation() || preview.cancel.load(Ordering::Acquire) {
             return None;
         }
         Some(View {
+            demand_epoch: preview.demand.then_some(epoch),
             pcm: &preview.pcm,
             frames: preview.frames,
             preview: true,
@@ -490,7 +513,10 @@ impl Control {
             ..ReadHeads::from(pos)
         }) && window.read(frame, 0).is_some()
             && window.read((frame + 1).min(v.frames - 1), 0).is_some();
-        Some((window.available_frames().min(v.frames), ready))
+        let visible = window.available_frames().min(v.frames);
+        v.demand_epoch
+            .is_none_or(|epoch| self.demand_current(epoch))
+            .then_some((visible, ready))
     }
 
     pub fn active(&self) -> bool {
@@ -528,7 +554,9 @@ impl Control {
     }
     // CueSend consumes the frame the renderer actually produced. A new
     // request between channels takes effect on the next stereo frame.
-    fn publish_monitor(&self, lane: u8, frame: Option<[f32; 2]>) {
+    fn publish_monitor(&self, lane: u8, frame: Option<[f32; 2]>, epoch: Option<u64>) {
+        self.cue_epoch
+            .store(epoch.unwrap_or_default(), Ordering::Relaxed);
         let pair = frame.unwrap_or_default();
         self.cue.store(
             u64::from(pair[0].to_bits()) | (u64::from(pair[1].to_bits()) << 32),
@@ -544,6 +572,21 @@ impl Control {
         );
     }
 
+    fn demand_current(&self, epoch: u64) -> bool {
+        self.generation() == epoch
+            && self.audio.get().is_none()
+            && self.preview.get().is_some_and(|p| {
+                p.demand
+                    && p.generation.load(Ordering::Acquire) == epoch
+                    && !p.cancel.load(Ordering::Acquire)
+            })
+    }
+
+    fn stale_cue(&self) -> bool {
+        let epoch = self.cue_epoch.load(Ordering::Relaxed);
+        epoch != 0 && !self.demand_current(epoch)
+    }
+
     /// None releases the send. Lane zero means immediate silence on a
     /// paused or unavailable source, without replaying a previous frame.
     pub(crate) fn monitor_frame(&self) -> Option<(u8, [f32; 2])> {
@@ -551,7 +594,7 @@ impl Control {
         if lane == 0 {
             return None;
         }
-        if lane == u8::MAX || self.failed() {
+        if lane == u8::MAX || self.failed() || self.stale_cue() {
             return Some((0, [0.; 2]));
         }
         Some((lane, self.cue_frame()))
@@ -560,7 +603,7 @@ impl Control {
     pub fn cue_frame(&self) -> [f32; 2] {
         // Preserve the routing reservation until the controller releases it,
         // but never repeat a cached headphone frame on a failed reader.
-        if self.failed() {
+        if self.failed() || self.stale_cue() {
             return [0.; 2];
         }
         let a = self.cue.load(Ordering::Relaxed);
@@ -726,6 +769,8 @@ type StemFrame = ([f32; 2], Option<[f32; 2]>);
 pub struct Reader {
     preview: bool,
     preview_sample: bool,
+    sample_epoch: Option<u64>,
+    demand_epoch: Option<u64>,
     last: u64,
     mix: Mix,
     target: [f32; 4],
@@ -744,6 +789,8 @@ impl Reader {
         Self {
             preview: false,
             preview_sample: false,
+            sample_epoch: None,
+            demand_epoch: None,
             last: 0,
             mix: Mix::default(),
             target: [1.; 4],
@@ -812,8 +859,20 @@ impl Reader {
     /// reintroduce muted stems during the transport handoff.
     pub(crate) fn for_control(rate: u32, control: &Control) -> Self {
         let mut reader = Self::new(rate);
-        reader.preview = control.view().is_some_and(|v| v.preview);
+        let view = control.view();
         let bits = control.bits.load(Ordering::Acquire);
+        if let Some(view) = view {
+            if view
+                .demand_epoch
+                .is_some_and(|epoch| !control.demand_current(epoch))
+            {
+                return reader;
+            }
+            reader.preview = view.preview;
+            reader.demand_epoch = view.demand_epoch;
+        } else if control.preview.get().is_some_and(|p| p.demand) {
+            return reader;
+        }
         if bits >> 63 != 0 {
             reader.update(bits);
             reader.blend = if reader.edited { 1. } else { 0. };
@@ -847,7 +906,14 @@ impl Reader {
     fn unavailable(&mut self, c: &Control, audible: bool) {
         // No access to revoked samples. Only ramp the last
         // rendered stereo value, and never carry it across a seek.
-        if self.preview_sample && audible && self.blend > 0. && c.fading_preview() {
+        if self.preview_sample
+            && audible
+            && self.blend > 0.
+            && c.fading_preview()
+            && self
+                .sample_epoch
+                .is_none_or(|epoch| c.generation() == epoch)
+        {
             self.blend = (self.blend - self.step).max(0.);
         } else {
             self.preview_sample = false;
@@ -873,11 +939,25 @@ impl Reader {
     ) {
         let pos = heads.center;
         let was_preview = self.preview;
+        // The mix may have been cleared between an old control snapshot
+        // and acquisition of a newly bound ring. Re-read under this epoch.
+        let bits = if c.preview.get().is_some_and(|p| p.demand) {
+            c.bits.load(Ordering::Acquire)
+        } else {
+            bits
+        };
+        let source = source.filter(|v| v.demand_epoch.is_none_or(|epoch| c.demand_current(epoch)));
+        let old_epoch = self.demand_epoch;
+        self.demand_epoch = source.as_ref().and_then(|v| v.demand_epoch);
+        let rebound = self.demand_epoch.is_some()
+            && self.demand_epoch != old_epoch
+            && (was_preview || self.preview_sample);
         self.preview = source.as_ref().is_some_and(|v| v.preview);
         // Cancellation, release and a new prepared reader can all arrive
         // between two pulls. Flush preview state for one frame even when
         // the transient missing source was never observed here.
-        let retired = !self.preview && (was_preview || (self.preview_sample && source.is_some()));
+        let retired = rebound
+            || (!self.preview && (was_preview || (self.preview_sample && source.is_some())));
         let Some(audio) = source.filter(|_| !retired) else {
             if retired {
                 self.last = 0;
@@ -888,7 +968,7 @@ impl Reader {
                 self.effects = [EffectRamp::default(); 4];
                 self.outgoing_frame = None;
             }
-            self.unavailable(c, audible);
+            self.unavailable(c, audible && !rebound);
             let bits = c.bits.load(Ordering::Acquire);
             let lane = if bits >> 63 != 0 {
                 ((bits >> 60) & 7) as u8
@@ -906,6 +986,7 @@ impl Reader {
                         lane.max(previous)
                     },
                     None,
+                    None,
                 );
             }
             return;
@@ -914,7 +995,7 @@ impl Reader {
         if !self.edited && self.blend == 0. && (!self.mix.enabled || self.mix.cue == 0) {
             audio.request(pos, heads.region);
             if c.cue_lane.load(Ordering::Relaxed) != 0 {
-                c.publish_monitor(0, None);
+                c.publish_monitor(0, None, None);
             }
             // Prime the next change from a stable neutral state.
             self.settle();
@@ -934,19 +1015,25 @@ impl Reader {
             Some(([0.; 2], None))
         };
         audio.request(pos, heads.region);
-        let Some((frame, pfl)) = rendered else {
+        // The worker can reuse this ring after a seek between lane reads.
+        let Some((frame, pfl)) = rendered.filter(|_| {
+            audio
+                .demand_epoch
+                .is_none_or(|epoch| c.demand_current(epoch))
+        }) else {
             // All lanes or none. Preserve the dry deck on a seek miss,
             // clear headphone audio and ramp up only at the new position.
             // The guard can also stop the window after we acquired the view.
             self.blend = previous_blend;
             self.unavailable(c, audible);
-            c.publish_monitor(self.mix.cue, None);
+            c.publish_monitor(self.mix.cue, None, None);
             return;
         };
         self.preview_sample = self.preview && audible;
+        self.sample_epoch = audio.demand_epoch;
         self.frame = frame;
         if self.mix.cue != 0 || c.cue_lane.load(Ordering::Relaxed) != 0 {
-            c.publish_monitor(self.mix.cue, pfl);
+            c.publish_monitor(self.mix.cue, pfl, audio.demand_epoch);
         }
     }
     pub(crate) fn fading(&self) -> bool {
@@ -967,14 +1054,21 @@ impl Reader {
         let Some(audio) = c.view() else {
             return dry;
         };
+        if audio.demand_epoch != self.demand_epoch {
+            return dry;
+        }
         if ch == 0 {
-            let frame = self.sum(&audio, p.into());
+            let frame = self.sum(&audio, p.into()).filter(|_| {
+                audio
+                    .demand_epoch
+                    .is_none_or(|epoch| c.demand_current(epoch))
+            });
             self.outgoing_frame = frame.map(|pair| pair.0);
             if let Some((lane, new)) = c.monitor_frame().filter(|(lane, _)| *lane != 0) {
                 let mixed = frame.and_then(|pair| pair.1).map(|old| {
                     std::array::from_fn(|i| old[i] * (1. - incoming) + new[i] * incoming)
                 });
-                c.publish_monitor(lane, mixed);
+                c.publish_monitor(lane, mixed, audio.demand_epoch);
             }
         }
         if self.blend == 0. {

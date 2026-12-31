@@ -114,6 +114,7 @@ impl Slot {
 struct Buffer {
     slots: Vec<Slot>,
     wanted: AtomicUsize,
+    demand_target: AtomicU64,
     moving: usize,
     edges: AtomicU64,
     stop: AtomicBool,
@@ -132,6 +133,7 @@ impl Buffer {
         Ok(Self {
             slots,
             wanted: 0.into(),
+            demand_target: 0.into(),
             moving: if count > SLOTS { MOVING } else { count },
             edges: 0.into(),
             stop: false.into(),
@@ -292,6 +294,58 @@ impl Window {
             .spawn(move || worker.run(pages, count, Some(cancel)))
             .map_err(|e| e.to_string())?;
         Ok(Self(buffer))
+    }
+
+    #[cfg(any(test, feature = "ml-import"))]
+    pub(super) fn demand(frames: usize, capacity: usize) -> Result<Self, String> {
+        let pages = frames.div_ceil(PAGE_FRAMES);
+        let count = pages.min(capacity / PAGE_FRAMES);
+        if pages > PAGE_MASK as usize || count == 0 {
+            return Err("Invalid demand window".into());
+        }
+        let mut buffer = Buffer::new(count)?;
+        while buffer.slots.len() < count {
+            buffer.slots.push(Slot::new()?);
+        }
+        // All slots participate in this ring. A transport discontinuity
+        // retires the command, so no loop-edge reader is attached.
+        buffer.moving = count;
+        Ok(Self(Arc::new(buffer)))
+    }
+
+    #[cfg(any(test, feature = "ml-import"))]
+    pub(super) fn reset_demand(&self, epoch: u64, frame: usize) {
+        for slot in &self.0.slots {
+            // Clear page identity only. Preserve the monotonic write epoch.
+            slot.tag.fetch_and(!PAGE_MASK, Ordering::Release);
+        }
+        self.0.available.store(0, Ordering::Release);
+        self.0.demand_target.store(
+            (epoch << 16) | (frame / PAGE_FRAMES) as u64,
+            Ordering::Release,
+        );
+    }
+
+    pub(super) fn request_demand(&self, epoch: u64, frame: usize) {
+        let target = &self.0.demand_target;
+        let old = target.load(Ordering::Relaxed);
+        let new = (epoch << 16) | (frame / PAGE_FRAMES) as u64;
+        if old >> 16 == epoch && old != new {
+            // A stale audio pull can never replace a new stream's request.
+            let _ = target.compare_exchange(old, new, Ordering::Release, Ordering::Relaxed);
+        }
+    }
+
+    #[cfg(any(test, feature = "ml-import"))]
+    pub(super) fn wanted(&self) -> usize {
+        (self.0.demand_target.load(Ordering::Acquire) & PAGE_MASK) as usize * PAGE_FRAMES
+    }
+
+    #[cfg(any(test, feature = "ml-import"))]
+    pub(super) fn write_demand(&self, page: usize, data: &[[f32; 8]]) -> Result<(), String> {
+        self.0.slot(page).store(page, data)?;
+        self.0.available.store(page + 1, Ordering::Release);
+        Ok(())
     }
 
     pub(super) fn stop(&self) {
