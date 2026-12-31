@@ -261,6 +261,7 @@ pub(crate) enum Status {
 }
 
 pub(crate) struct Report {
+    pub demand_verified: bool,
     pub status: Status,
     pub key: Option<String>,
     pub details: String,
@@ -427,6 +428,7 @@ pub(crate) fn measure(setup: Setup, stop: &AtomicBool) -> Option<Report> {
         key.as_deref().and_then(|k| k.get(..12)).unwrap_or("?")
     );
     (!stop.load(Ordering::Acquire)).then_some(Report {
+        demand_verified: false,
         status,
         key,
         details,

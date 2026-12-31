@@ -19,12 +19,7 @@ impl Control {
     /// Reserve a fresh generation at the command boundary. A competing seek
     /// must never make this command valid at its new position.
     pub(crate) fn reserve_demand(&self, expected: u64) -> Result<u64, String> {
-        if self.active()
-            || self.audio.get().is_some()
-            || self.preview.get().is_some_and(|p| {
-                !p.demand || p.writing.load(Ordering::Acquire) || !p.cancel.load(Ordering::Acquire)
-            })
-        {
+        if !self.can_reserve_demand() {
             return Err("Stem source already in use".into());
         }
         let epoch = expected

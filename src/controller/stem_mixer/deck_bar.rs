@@ -53,6 +53,20 @@ impl State {
                 view.edited = mix.edited();
                 [view.vocals, view.drums, view.bass, view.other] = lanes(mix);
             }
+        } else if let Some((ready, start)) = self.on_load.demand.phase(index, control) {
+            view.on_demand = true;
+            view.pending_command = self.on_load.demand.command();
+            view.model_start = start;
+            view.phase = if ready {
+                StemPhase::Ready
+            } else {
+                StemPhase::Preparing
+            };
+            if ready {
+                let mix = control.mix();
+                view.edited = mix.edited();
+                [view.vocals, view.drums, view.bass, view.other] = lanes(mix);
+            }
         } else if let Some((progress, ready)) = position {
             view.on_load = true;
             view.model_start = self.on_load.start_state(index, control);
@@ -104,16 +118,38 @@ impl AudioController {
             let view = control
                 .as_ref()
                 .map(|ctl| {
-                    state.bar(
+                    let mut view = state.bar(
                         index,
                         ctl,
                         self.library_generation.get(),
                         engine.stem_channels_supported(id),
                         state.on_load.position(index, ctl, &engine),
-                    )
+                    );
+                    view.can_demand =
+                        state.can_demand(index, ctl, self.library_generation.get(), &engine);
+                    view
                 })
                 .unwrap_or_default();
-            if view.phase == StemPhase::Ready {
+            let previous = if index == 0 {
+                d.get_left_stems()
+            } else {
+                d.get_right_stems()
+            };
+            let epoch = control
+                .as_ref()
+                .filter(|_| view.can_demand || view.on_demand)
+                .map(|ctl| ctl.generation());
+            if state.demand_epoch[index] != epoch {
+                state.demand_epoch[index] = epoch;
+                state.ready_since[index] = None;
+            }
+            if previous.can_demand != view.can_demand
+                || previous.on_demand != view.on_demand
+                || previous.phase != view.phase
+            {
+                state.ready_since[index] = None;
+            }
+            if view.phase == StemPhase::Ready || view.can_demand || view.on_demand {
                 state.ready_since[index].get_or_insert_with(std::time::Instant::now);
             } else {
                 state.ready_since[index] = None;
@@ -144,11 +180,12 @@ impl AudioController {
         }
         // An event queued while the previous title was playing, or while
         // lookup was pending, cannot change a newly ready mix.
-        if self
-            .midi_onset
-            .get()
-            .is_some_and(|at| state.ready_since[index].is_none_or(|ready| at < ready))
-        {
+        if self.midi_onset.get().is_some_and(|at| {
+            // A pending Original remains valid through this command's
+            // handoff. A queued edit must still wait for a fresh onset.
+            state.ready_since[index].is_none_or(|ready| at < ready)
+                && !(command == 4 && state.on_load.demand.accepts_original(index, &control, at))
+        }) {
             return;
         }
         let generation = self.library_generation.get();
@@ -166,6 +203,15 @@ impl AudioController {
             return;
         }
         if state.policy.mode == StemMode::Off {
+            return;
+        }
+        if matches!(command, 4 | 6) && state.on_load.demand.stop(index, &control, command == 4) {
+            if command == 6 {
+                state.preload.failure(index, "Cancelled");
+            }
+            drop(state);
+            self.engine.borrow().release_failed_stems();
+            self.refresh_stems();
             return;
         }
         if command == 6 {
@@ -191,13 +237,20 @@ impl AudioController {
         let preview = state
             .on_load
             .position(index, &control, &self.engine.borrow());
-        drop(state);
-        if !control.audio.get().is_some_and(|a| !a.failed())
-            && !preview.is_some_and(|(_, ready)| ready || command == 4)
+        let ready = control.audio.get().is_some_and(|a| !a.failed())
+            || preview.is_some_and(|(_, ready)| ready || command == 4)
+            || state
+                .on_load
+                .demand
+                .phase(index, &control)
+                .is_some_and(|(ready, _)| ready);
+        if !ready
+            && (command == 4
+                || !state.can_demand(index, &control, generation, &self.engine.borrow()))
         {
             return;
         }
-        let mut mix = control.mix();
+        let mut mix = if ready { control.mix() } else { Mix::default() };
         match command {
             0..=3 => {
                 // Starting from dry, the first pad mutes exactly one lane. In
@@ -218,6 +271,8 @@ impl AudioController {
                 mix.enabled = true;
             }
             4 => mix = mix.quick(QuickMix::Original),
+            11 => mix = mix.quick(QuickMix::Acapella),
+            12 => mix = mix.quick(QuickMix::Instrumental),
             7..=10 => {
                 if !mix.enabled {
                     for strip in &mut mix.strips {
@@ -230,7 +285,13 @@ impl AudioController {
             }
             _ => return,
         }
-        if let Err(message) = self.engine.borrow().set_stem_mix(id, mix) {
+        let result = if ready {
+            self.engine.borrow().set_stem_mix(id, mix)
+        } else {
+            state.start_demand(self, index, &control, mix, command)
+        };
+        drop(state);
+        if let Err(message) = result {
             self.stem_status(&message);
         }
         self.refresh_stems();

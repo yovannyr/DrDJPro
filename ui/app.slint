@@ -1457,7 +1457,7 @@ export component AppWindow inherits Window {
                     : event.text == Key.F8 ? 3 : event.text == Key.F9 ? 4 : -1;
                 let side = event.modifiers.shift ? 1 : 0;
                 let data = side == 0 ? StemDialog.left-stems : StemDialog.right-stems;
-                if cmd >= 0 && data.phase == StemPhase.ready {
+                if cmd >= 0 && (data.phase == StemPhase.ready || (cmd < 4 && data.can-demand) || (cmd == 4 && data.on-demand)) {
                     if !event.repeat { StemDialog.deck-action(side, cmd); }
                     return accept;
                 }

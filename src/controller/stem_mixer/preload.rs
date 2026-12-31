@@ -6,6 +6,7 @@ struct Probe {
     owner: Weak<Control>,
     generation: u64,
     bound: bool,
+    miss: bool,
     transport: Option<u64>,
     cancelled: bool,
     error: slint::SharedString,
@@ -38,7 +39,20 @@ impl Preload {
         };
     }
 
+    pub(super) fn missed(&self, index: usize, ctl: &Control, library: u64) -> bool {
+        let p = &self.seen[index];
+        p.miss
+            && p.generation == library
+            && std::ptr::eq(p.owner.as_ptr(), ctl)
+            && self.pending[index].is_none()
+    }
+    #[cfg(feature = "ml-import")]
+    pub(super) fn clear_failure(&mut self, index: usize) {
+        self.seen[index].cancelled = false;
+        self.seen[index].error = Default::default();
+    }
     pub(super) fn finish(&mut self, index: usize, result: &Result<Reply, String>) {
+        self.seen[index].miss = result.as_ref().is_ok_and(|r| r.cache_miss);
         if let Err(message) = result {
             self.failure(index, message);
         }
@@ -157,6 +171,7 @@ impl Preload {
                     Err(TryRecvError::Empty) => continue,
                     Ok(Ok(reply)) => {
                         self.seen[index].bound = reply.bound;
+                        self.seen[index].miss = reply.cache_miss;
                         if !eligible || !reply.cache_miss {
                             self.seen[index].transport = None;
                         }

@@ -23,6 +23,27 @@ impl Drop for ProbeTask {
 }
 
 impl DeviceTest {
+    #[cfg(all(test, feature = "ml-import"))]
+    pub(super) fn simulate_demand(&mut self, engine: &Rc<DualDeckEngine>) {
+        self.engine = Rc::downgrade(engine);
+        self.setup = Some(Setup::capture(engine));
+        self.result = Some(Report {
+            demand_verified: true,
+            status: Status::EvidenceRequired,
+            key: None,
+            details: String::new(),
+        });
+    }
+    pub(super) fn allows_demand(&self, engine: &Rc<DualDeckEngine>, mode: StemMode) -> bool {
+        cfg!(feature = "ml-import")
+            && matches!(mode, StemMode::Auto | StemMode::OnDemand)
+            && self.current(engine)
+            && self
+                .result
+                .as_ref()
+                .is_some_and(|report| report.demand_verified)
+    }
+
     pub(super) fn allows_on_load(&self, engine: &Rc<DualDeckEngine>, mode: StemMode) -> bool {
         cfg!(feature = "ml-import")
             && matches!(mode, StemMode::Auto | StemMode::OnLoad)
@@ -207,6 +228,7 @@ mod tests {
             });
         }
         tx.send(Some(Report {
+            demand_verified: false,
             status: Status::OnLoad,
             key: Some("a".repeat(64)),
             details: "test".into(),

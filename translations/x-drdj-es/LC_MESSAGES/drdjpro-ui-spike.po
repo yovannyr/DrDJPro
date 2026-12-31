@@ -7328,3 +7328,6 @@ msgstr "Inicio en frío"
 
 msgid "Warm start"
 msgstr "Inicio en caliente"
+
+msgid "Waiting for stems"
+msgstr "Esperando stems"

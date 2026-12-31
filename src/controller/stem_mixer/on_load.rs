@@ -49,6 +49,7 @@ struct Published {
 
 #[derive(Default)]
 pub(super) struct Scheduler {
+    pub(super) demand: demand::Slot,
     pub(super) worker: model_worker::ModelWorker,
     running: Option<Task>,
     // A verified, pinned result can keep feeding an active preview. Never
@@ -59,13 +60,14 @@ pub(super) struct Scheduler {
 
 impl Scheduler {
     pub(super) fn busy(&self) -> bool {
-        self.running.is_some()
+        self.running.is_some() || self.demand.busy()
     }
 
     pub(super) fn monitoring(&self) -> bool {
         self.running
             .as_ref()
             .is_some_and(|t| !t.request.cancel.load(Ordering::Acquire))
+            || self.demand.busy()
             || self.published.iter().any(Option::is_some)
     }
 
@@ -75,6 +77,7 @@ impl Scheduler {
         preload: &mut preload::Preload,
         reason: &str,
     ) {
+        self.demand.protect(preload, reason);
         let engine = c.engine.borrow();
         for (i, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
             if let Some(ctl) = engine.stem_control(id) {
@@ -96,6 +99,7 @@ impl Scheduler {
     }
 
     pub(super) fn invalidate(&mut self) {
+        self.demand.invalidate();
         self.worker.clear();
         if let Some(task) = &mut self.running {
             task.request.cancel.store(true, Ordering::Release);
@@ -222,13 +226,14 @@ impl Scheduler {
         preload: &mut preload::Preload,
         eligible: bool,
         dispatch: bool,
+        allow_demand: bool,
     ) -> bool {
-        if !eligible {
+        if !eligible && !allow_demand {
             self.worker.clear();
         }
         let was_running = self.busy();
         self.receive(c, preload, eligible);
-        let mut changed = was_running != self.busy();
+        let mut changed = self.demand.poll(c, preload, allow_demand) || was_running != self.busy();
         let engine = c.engine.borrow();
         for (i, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
             let Some(ctl) = engine.stem_control(id) else {
@@ -256,7 +261,7 @@ impl Scheduler {
             }
             if !eligible {
                 let _ = preload.candidate(i, &ctl, generation);
-            } else if dispatch && self.running.is_none() {
+            } else if dispatch && !self.busy() {
                 if let Some(transport) = preload.candidate(i, &ctl, generation) {
                     match Task::start(c, &engine, i, ctl.clone(), transport, &mut self.worker) {
                         Ok(task) => self.running = Some(task),
@@ -463,7 +468,7 @@ pub(super) fn exercise() {
                 on_load, preload, ..
             } = &mut *s;
             preload.poll(&c, true);
-            on_load.poll(&c, preload, true, true);
+            on_load.poll(&c, preload, true, true, false);
             drop(s);
             c.refresh_stem_bars();
         };
@@ -502,7 +507,7 @@ pub(super) fn exercise() {
         let State {
             on_load, preload, ..
         } = &mut *s;
-        on_load.poll(&c, preload, true, false);
+        on_load.poll(&c, preload, true, false, false);
         drop(s);
         c.refresh_stems();
     };

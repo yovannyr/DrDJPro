@@ -2912,6 +2912,21 @@ impl DualDeckEngine {
             .as_ref()
             .is_some_and(|t| t.samples.channels() <= 2)
     }
+    /// Share the exact already-decoded samples for the verified live profile.
+    /// No copying or resampling on the UI or audio thread.
+    pub(crate) fn demand_pcm(&self, id: DeckId) -> Option<Arc<Vec<f32>>> {
+        let deck = self.decks[id.index()].borrow();
+        let track = deck.track.as_ref()?;
+        let render = deck.render.as_ref()?;
+        (render.frame() < track.samples.frames()
+            && !render.censoring()
+            && !render.scratching()
+            && render.active_pad_token() == 0
+            && track.samples.channels() == 2
+            && track.samples.sample_rate() == crate::stem_control::RATE
+            && track.disk_stamp.is_some())
+        .then(|| track.samples.shared_samples())
+    }
     pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<crate::stem_control::DeckSource> {
         self.decks[id.index()].borrow().track.as_ref()?.disk_stamp
     }

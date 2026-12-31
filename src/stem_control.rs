@@ -323,7 +323,6 @@ impl Mix {
 struct Preview {
     smooth_stop: AtomicBool,
     demand: bool,
-    #[cfg(any(test, feature = "ml-import"))]
     writing: AtomicBool,
     generation: AtomicU64,
     frames: usize,
@@ -462,6 +461,14 @@ impl Control {
             }
         }
         self.audio.set(audio).is_ok()
+    }
+
+    pub(crate) fn can_reserve_demand(&self) -> bool {
+        !self.active()
+            && self.audio.get().is_none()
+            && self.preview.get().is_none_or(|p| {
+                p.demand && !p.writing.load(Ordering::Acquire) && p.cancel.load(Ordering::Acquire)
+            })
     }
 
     pub(crate) fn has_samples(&self) -> bool {

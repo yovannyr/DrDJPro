@@ -6,6 +6,7 @@ use crate::{
 use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, StemCatalog};
 use std::sync::{atomic::AtomicBool, Weak};
 mod deck_bar;
+mod demand;
 mod files;
 mod guard;
 mod mode;
@@ -140,6 +141,7 @@ pub(super) struct State {
     guard: guard::Guard,
     probe: probe::DeviceTest,
     displayed: [Weak<Control>; 2],
+    demand_epoch: [Option<u64>; 2],
     ready_since: [Option<std::time::Instant>; 2],
     deck: i32,
     open: bool,
@@ -305,7 +307,7 @@ impl AudioController {
         } else {
             d.get_right_stems()
         };
-        if view.on_load {
+        if view.on_load || view.on_demand || view.can_demand {
             return;
         }
         match view.phase {
@@ -352,8 +354,13 @@ impl AudioController {
         let preview_ready = control.as_ref().is_some_and(|ctl| {
             state
                 .on_load
-                .position(state.deck as usize, ctl, &e)
-                .is_some_and(|(_, ready)| ready)
+                .demand
+                .phase(state.deck as usize, ctl)
+                .is_some_and(|(ready, _)| ready)
+                || state
+                    .on_load
+                    .position(state.deck as usize, ctl, &e)
+                    .is_some_and(|(_, ready)| ready)
         });
         d.set_ready(
             state.policy.mode != StemMode::Off
@@ -457,6 +464,23 @@ impl AudioController {
         }
     }
     fn stem_action(&self, op: i32) {
+        if matches!(op, 14..=16) {
+            if let Some(ui) = self.ui.upgrade() {
+                let d = ui.global::<StemDialog>();
+                let view = d.get_selected_stems();
+                if view.on_demand || view.can_demand {
+                    self.stem_deck_action(
+                        d.get_deck(),
+                        match op {
+                            14 => 11,
+                            15 => 12,
+                            _ => 4,
+                        },
+                    );
+                    return;
+                }
+            }
+        }
         if let Err(e) = self.start_stem_action(op) {
             self.stem_status(&e);
         }
@@ -639,13 +663,14 @@ impl AudioController {
         {
             let mut s = self.stems.borrow_mut();
             let eligible = s.probe.allows_on_load(&self.engine.borrow(), s.policy.mode);
+            let allow_demand = s.probe.allows_demand(&self.engine.borrow(), s.policy.mode);
             let loaded =
                 s.job.is_none() && s.policy.mode != StemMode::Off && s.preload.poll(self, eligible);
             let dispatch = s.job.is_none() && !s.probe.busy() && !s.guard.pressure;
             let State {
                 on_load, preload, ..
             } = &mut *s;
-            let changed = on_load.poll(self, preload, eligible, dispatch);
+            let changed = on_load.poll(self, preload, eligible, dispatch, allow_demand);
             if s.job.is_none() {
                 if !s.open {
                     return;
@@ -943,6 +968,14 @@ mod tests {
             return false;
         }
         true
+    }
+
+    #[cfg(feature = "ml-import")]
+    #[test]
+    fn demand_waits_for_current_audio_and_revokes_late_commands() {
+        if isolated_cache("demand_waits_for_current_audio_and_revokes_late_commands") {
+            super::demand::exercise();
+        }
     }
 
     #[test]
