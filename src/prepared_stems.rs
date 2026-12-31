@@ -6,10 +6,13 @@ mod stage;
 #[cfg(feature = "ml-import")]
 use crate::media::stems::StemCache;
 use crate::media::stems::{StemMixState, VoiceCategory};
-pub use catalog::{cache_directory, cache_usage, clear_cache};
+pub use catalog::{
+    cache_directory, cache_usage, clear_cache, CatalogTrack, PackageKey, StemCatalog, StemIdentity,
+    StemProfile,
+};
 #[cfg(feature = "ml-import")]
 use drdj_ml::stem_tracking::Separator;
-use flate2::read::ZlibDecoder;
+use flate2::{read::ZlibDecoder, Decompress, FlushDecompress, Status};
 #[cfg(feature = "ml-import")]
 use flate2::{write::ZlibEncoder, Compression};
 use sha2::{Digest, Sha256};
@@ -26,7 +29,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 // Keep existing sets readable if the user later lowers the write budget.
 const MAX_SLOT: u64 = 512 << 20;
 const MAX_FRAMES: u64 = 44_100 * 3600;
-const MAGIC: &[u8; 8] = b"DRDJST02";
+const LEGACY_MAGIC: &[u8; 8] = b"DRDJST02";
+// Same packed PCM16 codec, but both the header and checksum now bind the profile.
+const MAGIC: &[u8; 8] = b"DRDJST03";
 const FRAMES_OFFSET: u64 = 40;
 const PAYLOAD_OFFSET: u64 = FRAMES_OFFSET + 8 + 32;
 const STAGING: &str = "spleeter-preparation.partial";
@@ -54,86 +59,443 @@ fn reserve_writer(cache: &Path) -> Result<(File, tempfile::NamedTempFile)> {
     Ok((lock, temp))
 }
 
-#[cfg(feature = "ml-import")]
-fn identity(path: &Path, cancel: &impl Fn() -> bool) -> Result<[u8; 32]> {
-    let mut file = File::open(path)?;
-    hash_remaining(&mut file, Sha256::new_with_prefix(MAGIC), cancel)
+struct SourceHashes {
+    media: [u8; 32],
+    legacy: [u8; 32],
+}
+
+// A source or slot replaced with a FIFO must not strand the Prepare worker.
+fn open_input(path: &Path) -> Result<File> {
+    let mut opts = File::options();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("Expected a regular stem input".into());
+    }
+    Ok(file)
+}
+
+// Keep the hashed handle open while resolving the path again. A rename can leave
+// the old handle readable, with exactly the same length and mtime as its successor.
+#[cfg(unix)]
+fn source_id(file: &File) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn source_id(file: &File) -> Result<(u64, [u8; 16])> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{FileIdInfo, GetFileInformationByHandleEx, FILE_ID_INFO},
+    };
+    let mut info = FILE_ID_INFO::default();
+    // SAFETY: file owns the live handle and info is writable for the supplied size.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle() as isize),
+            FileIdInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    }
+    .map_err(std::io::Error::other)?;
+    if info.FileId.Identifier == [0; 16] {
+        return Err("Missing stem source file ID".into());
+    }
+    Ok((info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+/// Fingerprint a regular file on the decoder worker. Keep the handle alive
+/// until decoding completes so a path replacement can be detected.
+pub struct DecodeSource {
+    file: File,
+    digest: [u8; 32],
+}
+
+impl DecodeSource {
+    /// Hash before decoding using bounded reads and the same cancellation as playback.
+    pub fn capture(path: &Path, cancel: &dyn Fn() -> bool) -> Result<Self> {
+        let mut file = open_input(path)?;
+        let digest = hash_remaining(&mut file, Sha256::new(), None, cancel)?;
+        Ok(Self { file, digest })
+    }
+
+    /// Reject a renamed or replaced input, even if its length and timestamp agree.
+    pub fn finish(self, path: &Path) -> Result<[u8; 32]> {
+        if source_id(&self.file)? != source_id(&open_input(path)?)? {
+            return Err("Source changed during decoding".into());
+        }
+        Ok(self.digest)
+    }
+}
+
+impl SourceHashes {
+    // Both keys in one cancellable pass. Never trust a size/mtime match on its own.
+    fn read(file: &mut File, cancel: &dyn Fn() -> bool) -> Result<Self> {
+        let before = file.metadata()?;
+        if !before.is_file() || before.len() == 0 {
+            return Err("Missing or empty stem source".into());
+        }
+        file.rewind()?;
+        let mut legacy = Sha256::new_with_prefix(LEGACY_MAGIC);
+        let media = hash_remaining(file, Sha256::new(), Some(&mut legacy), cancel)?;
+        let after = file.metadata()?;
+        if after.len() != before.len() || before.modified().ok() != after.modified().ok() {
+            return Err("Stem source changed during hashing".into());
+        }
+        Ok(Self {
+            media,
+            legacy: legacy.finalize().into(),
+        })
+    }
+
+    fn versioned(&self, profile: &StemProfile<'_>) -> StemIdentity {
+        StemIdentity {
+            media_sha256: self.media,
+            key: PackageKey::Versioned(profile.package_key(&self.media)),
+        }
+    }
+}
+
+impl PackageKey {
+    fn header(self) -> (&'static [u8; 8], [u8; 32]) {
+        match self {
+            Self::Versioned(key) => (MAGIC, key),
+            Self::Legacy(key) => (LEGACY_MAGIC, key),
+        }
+    }
+
+    fn checksum(self, frames: u64) -> Sha256 {
+        let mut hash = Sha256::new();
+        if let Self::Versioned(key) = self {
+            hash.update(MAGIC);
+            hash.update(key);
+        }
+        hash.update(frames.to_le_bytes());
+        hash
+    }
 }
 
 fn hash_remaining(
     file: &mut File,
     mut hash: Sha256,
-    cancel: &impl Fn() -> bool,
+    mut legacy: Option<&mut Sha256>,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<[u8; 32]> {
     let mut chunk = [0; 65536];
+    let end = file.metadata()?.len();
+    let mut remaining = end
+        .checked_sub(file.stream_position()?)
+        .ok_or("Truncated stem input")?;
     loop {
         if cancel() {
             return Err("cancelled".into());
         }
-        let n = file.read(&mut chunk)?;
-        if n == 0 {
+        if remaining == 0 {
             break;
         }
+        let n = remaining.min(chunk.len() as u64) as usize;
+        file.read_exact(&mut chunk[..n])?;
+        remaining -= n as u64;
         hash.update(&chunk[..n]);
+        if let Some(other) = &mut legacy {
+            other.update(&chunk[..n]);
+        }
+    }
+    if file.metadata()?.len() != end {
+        return Err("Stem input changed during hashing".into());
     }
     Ok(hash.finalize().into())
 }
 
-/// Open snapshot of an atomically published cache entry.
-pub struct PreparedStems {
-    file: File,
+// Hash exactly the compressed bytes passed to the decoder. Check the entire
+// stream including its trailer, even when the advertised PCM is already full.
+fn read_payload(
+    file: &mut File,
+    key: PackageKey,
     frames: u64,
-}
-impl PreparedStems {
-    /// Read the existing versioned snapshot. This never prepares a replacement or loads inference models.
-    pub fn cached(source: &mut File, cancel: impl Fn() -> bool) -> Result<Self> {
-        let cache = cache_directory()?;
-        source.seek(SeekFrom::Start(0))?;
-        let key = hash_remaining(source, Sha256::new_with_prefix(MAGIC), &cancel)?;
-        Self::lookup(&cache, &key, &cancel)
+    cancel: &dyn Fn() -> bool,
+    mut consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
+) -> Result<[u8; 32]> {
+    let size = file.metadata()?.len();
+    if !(PAYLOAD_OFFSET + 1..=MAX_SLOT).contains(&size) || !(1..=MAX_FRAMES).contains(&frames) {
+        return Err("Invalid stem cache size or frame count".into());
     }
-    fn lookup(cache: &Path, key: &[u8; 32], cancel: &impl Fn() -> bool) -> Result<Self> {
-        let path = catalog::entry_path(cache, key);
-        if let Ok(hit) = Self::open(&path, key, cancel) {
-            if let Ok(file) = File::options().write(true).open(path) {
-                let _ = file.set_modified(std::time::SystemTime::now());
-            }
-            return Ok(hit);
-        }
+    let mut hash = key.checksum(frames);
+    let mut decoder = Decompress::new(true);
+    let mut buffers = vec![0; 2 * 65536];
+    let (input, output) = buffers.split_at_mut(65536);
+    let mut remaining = size - PAYLOAD_OFFSET;
+    let (mut start, mut end, mut filled) = (0, 0, 0);
+    loop {
         if cancel() {
             return Err("cancelled".into());
         }
-        Self::open(
-            &cache.join(format!("spleeter-v1-{}.stems", key[0] % 2)),
-            key,
-            cancel,
-        )
+        if start == end && remaining > 0 {
+            start = 0;
+            end = remaining.min(input.len() as u64) as usize;
+            file.read_exact(&mut input[..end])?;
+            remaining -= end as u64;
+            hash.update(&input[..end]);
+        }
+        let (before_in, before_out) = (decoder.total_in(), decoder.total_out());
+        let status = decoder.decompress(
+            &input[start..end],
+            &mut output[filled..],
+            FlushDecompress::None,
+        )?;
+        start += (decoder.total_in() - before_in) as usize;
+        filled += (decoder.total_out() - before_out) as usize;
+        if decoder.total_out() > frames * 16 {
+            return Err("Invalid stem payload length".into());
+        }
+        // An input boundary may split a frame. Only hand off whole blocks or
+        // the final aligned tail, so the visitor never drops partial samples.
+        if filled == output.len() || (status == Status::StreamEnd && filled > 0) {
+            let (block, tail) = output[..filled].as_chunks::<16>();
+            if !tail.is_empty() {
+                return Err("Invalid stem payload length".into());
+            }
+            consume(block)?;
+            filled = 0;
+        }
+        if status == Status::StreamEnd {
+            if decoder.total_out() != frames * 16
+                || decoder.total_in() != size - PAYLOAD_OFFSET
+                || file.metadata()?.len() != size
+            {
+                return Err("Invalid stem payload length".into());
+            }
+            return Ok(hash.finalize().into());
+        }
+        if decoder.total_in() == before_in && decoder.total_out() == before_out {
+            return Err("Invalid or incomplete stem stream".into());
+        }
+    }
+}
+
+impl StemIdentity {
+    /// Reopen the current path after a worker wait. Size and mtime cannot prove identity.
+    pub fn verify_path(&self, path: &Path, cancel: &dyn Fn() -> bool) -> Result<()> {
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        let mut source = open_input(path)?;
+        self.verify_source(&mut source, cancel)?;
+        if source_id(&source)? != source_id(&open_input(path)?)? {
+            return Err("Stem source changed during preparation".into());
+        }
+        Ok(())
+    }
+
+    fn verify_source(&self, source: &mut File, cancel: &dyn Fn() -> bool) -> Result<()> {
+        if hash_remaining(source, Sha256::new(), None, cancel)? != self.media_sha256 {
+            return Err("Stem source changed during preparation".into());
+        }
+        Ok(())
+    }
+}
+
+/// Exact validated package behind a deck's PCM, including its payload checksum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StemSnapshot {
+    identity: StemIdentity,
+    checksum: [u8; 32],
+}
+
+/// Immutable proof sent to the catalog worker. Recheck the selected slot
+/// after queue admission, without decompressing the same PCM a second time.
+pub struct PackageProof {
+    path: std::path::PathBuf,
+    snapshot: StemSnapshot,
+    frames: u64,
+}
+
+impl PackageProof {
+    /// Media and profile verified by the preparation worker.
+    pub fn identity(&self) -> StemIdentity {
+        self.snapshot.identity
+    }
+
+    /// Hash the bytes at the current path, including the legacy header checks.
+    pub fn verify(&self, cancel: &dyn Fn() -> bool) -> Result<()> {
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        let mut file = open_input(&self.path)?;
+        let key = self.identity().key;
+        let (magic, digest) = key.header();
+        let mut header = [0; PAYLOAD_OFFSET as usize];
+        file.read_exact(&mut header)?;
+        if file.metadata()?.len() > MAX_SLOT
+            || &header[..8] != magic
+            || header[8..40] != digest
+            || header[40..48] != self.frames.to_le_bytes()
+            || header[48..] != self.snapshot.checksum
+            || hash_remaining(&mut file, key.checksum(self.frames), None, cancel)?
+                != self.snapshot.checksum
+            || source_id(&file)? != source_id(&open_input(&self.path)?)?
+        {
+            return Err("Stem payload changed after validation".into());
+        }
+        Ok(())
+    }
+}
+
+/// Open snapshot of an atomically published cache entry.
+pub struct PreparedStems {
+    path: std::path::PathBuf,
+    file: File,
+    frames: u64,
+    snapshot: StemSnapshot,
+}
+impl PreparedStems {
+    /// Validated media and actual package key, including explicit legacy provenance.
+    pub fn identity(&self) -> StemIdentity {
+        self.snapshot.identity
+    }
+
+    /// Capture the exact validated package for delayed catalog publication.
+    pub fn proof(&self) -> PackageProof {
+        PackageProof {
+            path: self.path.clone(),
+            snapshot: self.snapshot,
+            frames: self.frames,
+        }
+    }
+
+    /// Compare this snapshot with already decoded audio before reusing a deck.
+    pub fn snapshot(&self) -> StemSnapshot {
+        self.snapshot
+    }
+
+    /// Read the existing versioned snapshot. This never prepares a replacement or loads inference models.
+    pub fn cached(source: &mut File, cancel: impl Fn() -> bool) -> Result<Self> {
+        Self::cached_for(source, &cache_directory()?, &StemProfile::CURRENT, cancel)
+    }
+
+    /// Cache-only deck preload. Reopen the path after validating the package to
+    /// catch replacements even when the original file handle is still valid.
+    pub fn cached_path(source: &Path, cancel: impl Fn() -> bool) -> Result<Self> {
+        let hashes = SourceHashes::read(&mut open_input(source)?, &cancel)?;
+        Self::lookup_path(source, &cache_directory()?, &hashes, &cancel)?
+            .ok_or_else(|| "No compatible prepared stems".into())
+    }
+
+    /// Worker-only lookup for a specific profile. Rehash even for a known catalog ID.
+    pub fn cached_for(
+        source: &mut File,
+        cache: &Path,
+        profile: &StemProfile<'_>,
+        cancel: impl Fn() -> bool,
+    ) -> Result<Self> {
+        if !cache.is_absolute() {
+            return Err("stem cache must be an absolute directory".into());
+        }
+        let hashes = SourceHashes::read(source, &cancel)?;
+        let hit = Self::lookup(cache, &hashes, profile, &cancel)?
+            .ok_or("No compatible prepared stems")?;
+        source.rewind()?;
+        hit.identity().verify_source(source, &cancel)?;
+        Ok(hit)
+    }
+
+    fn lookup_path(
+        source: &Path,
+        cache: &Path,
+        hashes: &SourceHashes,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Option<Self>> {
+        let hit = Self::lookup(cache, hashes, &StemProfile::CURRENT, cancel)?;
+        if let Some(hit) = &hit {
+            hit.identity().verify_path(source, cancel)?;
+        }
+        Ok(hit)
+    }
+
+    fn lookup(
+        cache: &Path,
+        hashes: &SourceHashes,
+        profile: &StemProfile<'_>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Option<Self>> {
+        if profile.channels != catalog::PCM16_V1.channels
+            || profile.sample_rate != 44_100
+            || profile.offset_frames != 0
+        {
+            return Err("Unsupported stem channel layout or timebase".into());
+        }
+        let current = hashes.versioned(profile);
+        let legacy = StemIdentity {
+            media_sha256: hashes.media,
+            key: PackageKey::Legacy(hashes.legacy),
+        };
+        let candidates = [
+            (catalog::entry_path(cache, current.key), current),
+            (catalog::entry_path(cache, legacy.key), legacy),
+            (
+                cache.join(format!("spleeter-v1-{}.stems", hashes.legacy[0] % 2)),
+                legacy,
+            ),
+        ];
+        // A corrupt candidate is a miss. Cancellation during validation must
+        // survive the fallback loop and must never start model discovery.
+        let stopped = std::cell::Cell::new(false);
+        let cancelled = || {
+            stopped.set(stopped.get() || cancel());
+            stopped.get()
+        };
+        for (path, identity) in candidates {
+            if identity == legacy && profile != &catalog::PCM16_V1 {
+                break;
+            }
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            let result = Self::open(&path, identity, &cancelled);
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            if let Ok(hit) = result {
+                if identity == current {
+                    if let Ok(file) = File::options().write(true).open(path) {
+                        let _ = file.set_modified(std::time::SystemTime::now());
+                    }
+                }
+                return Ok(Some(hit));
+            }
+        }
+        Ok(None)
     }
     /// Number of complete synchronized stereo frames on the 44.1 kHz source clock.
     pub fn frame_count(&self) -> u64 {
         self.frames
     }
     /// Visit each packed four-stem PCM16 frame once, including the final partial millisecond.
+    /// Stage the result until success. A writer may have changed the open file
+    /// since lookup, so the consumed stream must match the original checksum.
     pub fn visit_all(
-        self,
+        mut self,
         cancel: impl Fn() -> bool,
-        mut consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
+        consume: impl FnMut(&[[u8; 16]]) -> Result<()>,
     ) -> Result<()> {
-        let mut reader = ZlibDecoder::new(self.file);
-        let mut bytes = vec![0; 65536];
-        let mut left = self.frames;
-        while left > 0 {
-            if cancel() {
-                return Err("cancelled".into());
-            }
-            let n = left.min(4096);
-            let buf = &mut bytes[..n as usize * 16];
-            reader.read_exact(buf)?;
-            consume(buf.as_chunks::<16>().0)?;
-            left -= n;
-        }
-        if reader.read(&mut [0])? != 0 {
-            return Err("Invalid stem frame count".into());
+        let checksum = read_payload(
+            &mut self.file,
+            self.snapshot.identity.key,
+            self.frames,
+            &cancel,
+            consume,
+        )?;
+        if checksum != self.snapshot.checksum {
+            return Err("Stem payload changed after validation".into());
         }
         Ok(())
     }
@@ -141,12 +503,39 @@ impl PreparedStems {
     pub fn prepare(
         source: &Path,
         cancel: impl Fn() -> bool,
+        progress: impl FnMut(u64),
+    ) -> Result<Self> {
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        // The payload check can outlast a move or a replacement of the source.
+        // This extra check only vetoes hits. The full hash is always required.
+        let stamp =
+            || std::fs::metadata(source).map(|metadata| (metadata.len(), metadata.modified().ok()));
+        let before = stamp()?;
+        let hit = Self::prepare_source(source, &cancel, progress)?;
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        if stamp()? != before {
+            return Err("Stem source changed during preparation".into());
+        }
+        Ok(hit)
+    }
+
+    fn prepare_source(
+        source: &Path,
+        cancel: impl Fn() -> bool,
         mut progress: impl FnMut(u64),
     ) -> Result<Self> {
         #[cfg(not(feature = "ml-import"))]
         {
             let _ = &mut progress;
-            match Self::cached(&mut File::open(source)?, &cancel) { Ok(hit) => Ok(hit), Err(_) if cancel() => Err("cancelled".into()), Err(e) => Err(format!("Prepared stems unavailable ({e}). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models.").into()) }
+            match Self::cached_path(source, &cancel) {
+                Ok(hit) => Ok(hit),
+                Err(_) if cancel() => Err("cancelled".into()),
+                Err(e) => Err(format!("Prepared stems unavailable ({e}). New extraction needs the ml-import build, local ONNX Runtime and four Spleeter models.").into()),
+            }
         }
         #[cfg(feature = "ml-import")]
         {
@@ -266,37 +655,31 @@ impl PreparedStems {
         Self::prepare(source, cancel, |_| {})
     }
 
-    fn open(path: &Path, key: &[u8; 32], cancel: &impl Fn() -> bool) -> Result<Self> {
-        let mut opts = File::options();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(libc::O_NONBLOCK);
-        }
-        let mut file = opts.open(path)?;
+    fn open(path: &Path, identity: StemIdentity, cancel: &dyn Fn() -> bool) -> Result<Self> {
+        let mut file = open_input(path)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.len() > MAX_SLOT {
-            return Err("oversize stem cache".into());
+        if metadata.len() <= PAYLOAD_OFFSET || metadata.len() > MAX_SLOT {
+            return Err("Invalid stem cache size".into());
         }
         let mut header = [0; 48];
         file.read_exact(&mut header)?;
         let frames = u64::from_le_bytes(header[40..].try_into()?);
-        if &header[..8] != MAGIC || &header[8..40] != key || !(1..=MAX_FRAMES).contains(&frames) {
+        let (magic, key) = identity.key.header();
+        if &header[..8] != magic || header[8..40] != key || !(1..=MAX_FRAMES).contains(&frames) {
             return Err("stale or invalid stem cache".into());
         }
         let mut checksum = [0; 32];
         file.read_exact(&mut checksum)?;
-        if hash_remaining(
-            &mut file,
-            Sha256::new_with_prefix(frames.to_le_bytes()),
-            cancel,
-        )? != checksum
-        {
+        if read_payload(&mut file, identity.key, frames, cancel, |_| Ok(()))? != checksum {
             return Err("damaged stem payload".into());
         }
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
-        Ok(Self { file, frames })
+        Ok(Self {
+            path: path.to_owned(),
+            file,
+            frames,
+            snapshot: StemSnapshot { identity, checksum },
+        })
     }
 }
 
@@ -324,8 +707,8 @@ impl StemCache {
         if !cache.is_absolute() {
             return Err("stem cache must be an absolute directory".into());
         }
-        let key = identity(source, &cancel)?;
-        if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
+        let hashes = SourceHashes::read(&mut open_input(source)?, &cancel)?;
+        if let Some(hit) = PreparedStems::lookup_path(source, cache, &hashes, &cancel)? {
             return Ok(hit);
         }
         if cancel() {
@@ -333,26 +716,45 @@ impl StemCache {
         }
         // A hit needs neither inference settings nor a writable cache.
         let (models, runtime) = installation()?;
+        Self::prepare_cache_miss(
+            source,
+            cache,
+            &hashes,
+            models.as_ref(),
+            runtime.as_ref(),
+            &cancel,
+            &mut progress,
+        )
+    }
+
+    // Compile the separator pipeline once across worker, CLI and test callbacks.
+    fn prepare_cache_miss(
+        source: &Path,
+        cache: &Path,
+        hashes: &SourceHashes,
+        models: &Path,
+        runtime: &Path,
+        cancel: &dyn Fn() -> bool,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<PreparedStems> {
+        let profile = &StemProfile::CURRENT;
         std::fs::create_dir_all(cache)?;
-        let slot = catalog::entry_path(cache, &key);
         let (_reservation, mut temp) = reserve_writer(cache)?;
-        if let Ok(hit) = PreparedStems::lookup(cache, &key, &cancel) {
+        if let Some(hit) = PreparedStems::lookup_path(source, cache, hashes, cancel)? {
             return Ok(hit);
         }
         if cancel() {
             return Err("cancelled".into());
         }
         // Only the writer probes. All components must pass before ORT or FFmpeg.
-        let verified = Separator::probe(models.as_ref(), runtime.as_ref(), &cancel)?;
+        let verified = Separator::probe(models, runtime, cancel)?;
         let budget = catalog::budget()?;
         let mut stage = stage::Stage::new(temp.as_file_mut(), cache, budget)?;
-        let mut separator = Separator::from_verified(verified, &cancel)?;
+        let mut separator = Separator::from_verified(verified, cancel)?;
         if cancel() {
             return Err("cancelled".into());
         }
-        stage.write_all(MAGIC)?;
-        stage.write_all(&key)?;
-        stage.write_all(&[0; 40])?;
+        stage.write_all(&[0; PAYLOAD_OFFSET as usize])?;
         let mut encoder = ZlibEncoder::new(stage, Compression::fast());
         let mut child = Command::new("ffmpeg")
             .args([
@@ -395,7 +797,7 @@ impl StemCache {
                 }
                 Ok(())
             },
-            &cancel,
+            cancel,
         );
         if result.is_err() {
             let _ = child.kill();
@@ -406,26 +808,51 @@ impl StemCache {
             return Err("incomplete stem decode".into());
         }
         encoder.finish()?.flush()?;
-        if identity(source, &cancel)? != key {
-            return Err("source changed during stem separation".into());
-        }
+        Self::publish_file(
+            temp,
+            cache,
+            source,
+            hashes.versioned(profile),
+            frames,
+            budget,
+            cancel,
+        )
+    }
+
+    fn publish_file(
+        mut temp: tempfile::NamedTempFile,
+        cache: &Path,
+        source: &Path,
+        identity: StemIdentity,
+        frames: u64,
+        budget: u64,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<PreparedStems> {
+        let PackageKey::Versioned(key) = identity.key else {
+            return Err("Cannot write legacy stems".into());
+        };
         temp.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
-        let checksum = hash_remaining(
-            temp.as_file_mut(),
-            Sha256::new_with_prefix(frames.to_le_bytes()),
-            &cancel,
-        )?;
-        temp.seek(SeekFrom::Start(FRAMES_OFFSET))?;
+        let checksum = read_payload(temp.as_file_mut(), identity.key, frames, cancel, |_| Ok(()))?;
+        temp.rewind()?;
+        temp.write_all(MAGIC)?;
+        temp.write_all(&key)?;
         temp.write_all(&frames.to_le_bytes())?;
         temp.write_all(&checksum)?;
         temp.flush()?;
         temp.as_file().sync_all()?;
+        identity.verify_path(source, cancel)?;
         if cancel() {
             return Err("cancelled".into());
         }
+        let slot = catalog::entry_path(cache, identity.key);
         let mut file = catalog::publish(temp, cache, &slot, budget)?;
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
-        Ok(PreparedStems { file, frames })
+        Ok(PreparedStems {
+            path: slot,
+            file,
+            frames,
+            snapshot: StemSnapshot { identity, checksum },
+        })
     }
 }
 
@@ -508,6 +935,335 @@ pub fn mix_command(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result
 mod tests {
     use super::*;
 
+    fn compressed(pcm: &[u8]) -> Vec<u8> {
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::none());
+        z.write_all(pcm).unwrap();
+        z.finish().unwrap()
+    }
+
+    // Deliberately independent of the publishing checks: even malformed streams
+    // in these fixtures have a matching checksum over their compressed bytes.
+    fn write_package(path: &Path, key: PackageKey, frames: u64, payload: &[u8]) {
+        let (magic, digest) = key.header();
+        let mut bytes = magic.to_vec();
+        bytes.extend(digest);
+        bytes.extend(frames.to_le_bytes());
+        bytes.extend(key.checksum(frames).chain_update(payload).finalize());
+        bytes.extend(payload);
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn prepared_stems_rejects_checksummed_incomplete_or_extra_pcm_before_publication_or_hit() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path();
+        let source = cache.join("source");
+        std::fs::write(&source, b"source").unwrap();
+        let hashes = SourceHashes::read(&mut open_input(&source).unwrap(), &|| false).unwrap();
+        let identity = hashes.versioned(&StemProfile::CURRENT);
+        let slot = catalog::entry_path(cache, identity.key);
+        let exact = compressed(&[0; 32]);
+        let mut trailing = exact.clone();
+        trailing.push(1);
+        for invalid in [
+            compressed(&[0; 16]),
+            compressed(&[0; 33]),
+            exact[..exact.len() - 1].to_vec(),
+            trailing,
+            vec![1, 2, 3],
+        ] {
+            write_package(&slot, identity.key, 2, &invalid);
+            assert!(PreparedStems::open(&slot, identity, &|| false).is_err());
+            assert!(
+                PreparedStems::lookup_path(&source, cache, &hashes, &|| false)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        write_package(&slot, identity.key, 2, &exact);
+        let (_lock, mut temp) = reserve_writer(cache).unwrap();
+        temp.write_all(&[0; PAYLOAD_OFFSET as usize]).unwrap();
+        temp.write_all(&compressed(&[0; 16])).unwrap();
+        assert!(
+            StemCache::publish_file(temp, cache, &source, identity, 2, MAX_SLOT, &|| false)
+                .is_err()
+        );
+        assert_eq!(
+            PreparedStems::open(&slot, identity, &|| false)
+                .unwrap()
+                .frame_count(),
+            2
+        );
+    }
+
+    #[test]
+    fn prepared_stems_rechecks_identity_after_wait_and_cancels_between_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source");
+        let mut bytes = vec![3; 2 * 65536 + 1];
+        std::fs::write(&path, &bytes).unwrap();
+        let stamp = path.metadata().unwrap().modified().unwrap();
+        let identity = SourceHashes::read(&mut open_input(&path).unwrap(), &|| false)
+            .unwrap()
+            .versioned(&StemProfile::CURRENT);
+        identity.verify_path(&path, &|| false).unwrap();
+        let polls = std::cell::Cell::new(0);
+        let stopped = identity.verify_path(&path, &|| {
+            polls.set(polls.get() + 1);
+            polls.get() == 3
+        });
+        assert_eq!(stopped.unwrap_err().to_string(), "cancelled");
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, &bytes).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), stamp);
+        assert_eq!(
+            identity
+                .verify_path(&path, &|| false)
+                .unwrap_err()
+                .to_string(),
+            "Stem source changed during preparation"
+        );
+    }
+
+    #[test]
+    fn prepared_stems_reject_atomic_replacement_during_final_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source");
+        let replacement = dir.path().join("replacement");
+        std::fs::write(&path, vec![1; 131072]).unwrap();
+        let stamp = path.metadata().unwrap().modified().unwrap();
+        std::fs::write(&replacement, vec![2; 131072]).unwrap();
+        File::options()
+            .write(true)
+            .open(&replacement)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        let identity = SourceHashes::read(&mut open_input(&path).unwrap(), &|| false)
+            .unwrap()
+            .versioned(&StemProfile::CURRENT);
+        let polls = std::cell::Cell::new(0);
+        let result = identity.verify_path(&path, &|| {
+            polls.set(polls.get() + 1);
+            if polls.get() == 3 {
+                // The first half has already been read from the original handle.
+                std::fs::rename(&replacement, &path).unwrap();
+            }
+            false
+        });
+        assert!(!replacement.exists());
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), stamp);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Stem source changed during preparation"
+        );
+    }
+
+    #[test]
+    fn prepared_stems_rehashes_replaced_path_during_package_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        std::fs::write(&source, b"original").unwrap();
+        let stamp = source.metadata().unwrap().modified().unwrap();
+        let hashes = SourceHashes::read(&mut open_input(&source).unwrap(), &|| false).unwrap();
+        let key = hashes.versioned(&StemProfile::CURRENT).key;
+        let slot = catalog::entry_path(dir.path(), key);
+        // More than eight input and output buffers. Replace after the single
+        // source chunk and while the worker is still verifying the package.
+        write_package(&slot, key, 65536, &compressed(&vec![7; 65536 * 16]));
+        assert_eq!(
+            StemCache::prepare_file(&source, dir.path(), dir.path(), dir.path(), || false)
+                .unwrap()
+                .frame_count(),
+            65536
+        );
+        let polls = std::cell::Cell::new(0);
+        let hit = StemCache::prepare_file_progress(
+            &source,
+            dir.path(),
+            || -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+                panic!("source changes must not trigger inference")
+            },
+            || {
+                polls.set(polls.get() + 1);
+                if polls.get() == 8 {
+                    std::fs::rename(&source, dir.path().join("previous")).unwrap();
+                    std::fs::write(&source, b"replaced").unwrap();
+                    File::options()
+                        .write(true)
+                        .open(&source)
+                        .unwrap()
+                        .set_modified(stamp)
+                        .unwrap();
+                }
+                false
+            },
+            |_| unreachable!(),
+        );
+        assert!(polls.get() >= 8);
+        assert_eq!(source.metadata().unwrap().modified().unwrap(), stamp);
+        assert_eq!(std::fs::read(&source).unwrap(), b"replaced");
+        assert_eq!(
+            hit.err().unwrap().to_string(),
+            "Stem source changed during preparation"
+        );
+    }
+
+    #[test]
+    fn prepared_stems_skips_corrupt_candidates_only_within_the_compatible_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path();
+        let source = cache.join("source");
+        std::fs::write(&source, b"original").unwrap();
+        let hashes = SourceHashes::read(&mut open_input(&source).unwrap(), &|| false).unwrap();
+        let current = hashes.versioned(&StemProfile::CURRENT).key;
+        let legacy = PackageKey::Legacy(hashes.legacy);
+        let hashed = catalog::entry_path(cache, legacy);
+        let two_slot = cache.join(format!("spleeter-v1-{}.stems", hashes.legacy[0] % 2));
+        let lookup = |profile: &StemProfile<'_>| {
+            PreparedStems::cached_for(&mut open_input(&source).unwrap(), cache, profile, || false)
+        };
+        let valid = compressed(&[7; 16]);
+        write_package(&catalog::entry_path(cache, current), current, 2, &valid);
+        write_package(&hashed, legacy, 1, &valid);
+        assert_eq!(
+            lookup(&StemProfile::CURRENT).unwrap().identity().key,
+            legacy
+        );
+        std::fs::write(&hashed, b"broken").unwrap();
+        write_package(&two_slot, legacy, 1, &valid);
+        assert_eq!(
+            lookup(&StemProfile::CURRENT).unwrap().identity().key,
+            legacy
+        );
+        let other = StemProfile {
+            quality: "different",
+            ..StemProfile::CURRENT
+        };
+        let different = hashes.versioned(&other).key;
+        write_package(&catalog::entry_path(cache, different), different, 2, &valid);
+        assert!(lookup(&other).is_err());
+
+        // A one-shot cancellation during decoding must not continue to either
+        // legacy candidate, even if a subsequent poll would return false.
+        let polls = std::cell::Cell::new(0);
+        let result = PreparedStems::lookup(cache, &hashes, &StemProfile::CURRENT, &|| {
+            polls.set(polls.get() + 1);
+            polls.get() == 2
+        });
+        assert_eq!(result.err().unwrap().to_string(), "cancelled");
+    }
+
+    #[test]
+    fn prepared_stems_reopen_by_bytes_and_profile_without_inference() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path();
+        let source = cache.join("source");
+        let moved = cache.join("moved");
+        let copy = cache.join("copy");
+        let bytes = vec![3; 65_537];
+        std::fs::write(&source, &bytes).unwrap();
+        let hashes = SourceHashes::read(&mut File::open(&source).unwrap(), &|| false).unwrap();
+        assert_eq!(hashes.media, <[u8; 32]>::from(Sha256::digest(&bytes)));
+        let profile = StemProfile::CURRENT;
+        let identity = hashes.versioned(&profile);
+        let publish = |source: &Path, identity, sample| {
+            let (_lock, mut temp) = reserve_writer(cache).unwrap();
+            temp.write_all(&[0; PAYLOAD_OFFSET as usize]).unwrap();
+            let mut z = ZlibEncoder::new(&mut temp, Compression::fast());
+            z.write_all(&[sample; 16]).unwrap();
+            z.finish().unwrap();
+            StemCache::publish_file(temp, cache, source, identity, 1, MAX_SLOT, &|| false)
+        };
+        let check = |hit: PreparedStems, expected: StemIdentity, sample: u8| {
+            assert_eq!(hit.identity(), expected);
+            let mut frames = Vec::new();
+            hit.visit_all(
+                || false,
+                |block| {
+                    frames.extend_from_slice(block);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(frames, [[sample; 16]]);
+        };
+        check(publish(&source, identity, 1).unwrap(), identity, 1);
+        std::fs::rename(&source, &moved).unwrap();
+        std::fs::copy(&moved, &copy).unwrap();
+        let mut installation_requests = 0;
+        let mut prepare = |path: &Path| {
+            StemCache::prepare_file_progress(
+                path,
+                cache,
+                || -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+                    installation_requests += 1;
+                    Err("no test installation".into())
+                },
+                || false,
+                |_| panic!("unexpected inference"),
+            )
+        };
+        for path in [&moved, &copy] {
+            check(prepare(path).unwrap(), identity, 1);
+        }
+
+        let cached = |profile: &StemProfile<'_>| {
+            PreparedStems::cached_for(&mut File::open(&moved).unwrap(), cache, profile, || false)
+        };
+        let mut variants = [profile; 8];
+        variants[0].quality = "next";
+        variants[1].decoder = "v2";
+        variants[2].model = "v2";
+        variants[3].weights_sha256.swap(1, 2);
+        variants[4].parameters = "different";
+        variants[5].channels = "RL";
+        variants[6].sample_rate = 48_000;
+        variants[7].offset_frames = 1;
+        for changed in &variants {
+            assert_ne!(hashes.versioned(changed), identity);
+            assert!(cached(changed).is_err());
+        }
+        let next = variants[0];
+        let updated = hashes.versioned(&next);
+        let slot = catalog::entry_path(cache, updated.key);
+        // Even editing a copied header to match the new name cannot transplant the payload.
+        let mut transplanted = std::fs::read(catalog::entry_path(cache, identity.key)).unwrap();
+        transplanted[8..40].copy_from_slice(&next.package_key(&hashes.media));
+        std::fs::write(&slot, transplanted).unwrap();
+        assert!(cached(&next).is_err());
+        check(publish(&moved, updated, 2).unwrap(), updated, 2);
+        check(cached(&next).unwrap(), updated, 2);
+        check(cached(&profile).unwrap(), identity, 1);
+
+        let mut changed = bytes;
+        changed[65_536] ^= 1;
+        std::fs::write(&moved, changed).unwrap();
+        assert!(cached(&profile).is_err());
+        assert!(cached(&next).is_err());
+        // Only the changed source should reach the lazy installation lookup.
+        assert_eq!(
+            prepare(&moved).err().unwrap().to_string(),
+            "no test installation"
+        );
+        check(prepare(&copy).unwrap(), identity, 1);
+        assert_eq!(installation_requests, 1);
+        assert!(publish(&moved, updated, 3).is_err());
+        check(
+            PreparedStems::cached_for(&mut File::open(&copy).unwrap(), cache, &next, || false)
+                .unwrap(),
+            updated,
+            2,
+        );
+        assert!(!cache.join(STAGING).exists());
+    }
+
     #[test]
     fn concurrent_preparations_share_one_recoverable_staging_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -536,10 +1292,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let song = dir.path().join("source");
         std::fs::write(&song, b"source identity").unwrap();
-        let key = identity(&song, &|| false).unwrap();
+        let key: [u8; 32] = Sha256::digest(b"DRDJST02source identity").into();
         let slot = dir.path().join(format!("spleeter-v1-{}.stems", key[0] % 2));
         let mut f = File::create(&slot).unwrap();
-        f.write_all(MAGIC).unwrap();
+        f.write_all(b"DRDJST02").unwrap();
         f.write_all(&key).unwrap();
         f.write_all(&1u64.to_le_bytes()).unwrap();
         let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
@@ -554,6 +1310,12 @@ mod tests {
         drop(f);
         let hit =
             StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || false).unwrap();
+        let legacy = hit.identity();
+        assert_eq!(legacy.key, PackageKey::Legacy(key));
+        assert_eq!(
+            legacy.media_sha256,
+            <[u8; 32]>::from(Sha256::digest(b"source identity"))
+        );
         let mut mix = StemMixState::new();
         mix.set_gain(VoiceCategory::Drums, 0.);
         mix.toggle_phase(VoiceCategory::Vocals);
@@ -565,8 +1327,19 @@ mod tests {
 
         // Cover the CLI's actual settings lookup in a fresh process, without
         // changing the environment shared by the rest of the test suite.
-        let current = catalog::entry_path(dir.path(), &key);
+        let current = catalog::entry_path(dir.path(), legacy.key);
         std::fs::rename(&slot, &current).unwrap();
+        let different = StemProfile {
+            quality: "prepare-v2",
+            ..StemProfile::CURRENT
+        };
+        assert!(PreparedStems::cached_for(
+            &mut File::open(&song).unwrap(),
+            dir.path(),
+            &different,
+            || false
+        )
+        .is_err());
         let result = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -587,6 +1360,17 @@ mod tests {
         );
 
         assert!(!dir.path().join("spleeter-preparation.lock").exists());
+        // A new profile must not silently evict an existing DRDJST02 snapshot.
+        {
+            let old = std::fs::read(&current).unwrap();
+            let size = old.len() as u64;
+            let target = catalog::entry_path(dir.path(), PackageKey::Versioned([9; 32]));
+            let (_lock, mut temp) = reserve_writer(dir.path()).unwrap();
+            temp.write_all(&old).unwrap();
+            assert!(catalog::publish(temp, dir.path(), &target, size).is_err());
+            assert_eq!(std::fs::read(&current).unwrap(), old);
+            assert!(!target.exists());
+        }
         let blocked = || {
             StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || false)
                 .err()
@@ -604,7 +1388,10 @@ mod tests {
         };
         std::fs::write(&song, b"changed").unwrap();
         assert_eq!(*blocked(), expected(ProbeError::Manifest));
-        assert!(!catalog::entry_path(dir.path(), &identity(&song, &|| false).unwrap()).exists());
+        let changed = SourceHashes::read(&mut File::open(&song).unwrap(), &|| false).unwrap();
+        assert!(
+            !catalog::entry_path(dir.path(), changed.versioned(&StemProfile::CURRENT).key).exists()
+        );
         assert!(!dir.path().join(STAGING).exists());
 
         std::fs::write(&song, b"source identity").unwrap();
@@ -613,7 +1400,7 @@ mod tests {
         damaged.seek(SeekFrom::Start(PAYLOAD_OFFSET)).unwrap();
         damaged.write_all(&[0xff]).unwrap();
         drop(damaged);
-        assert!(PreparedStems::open(&slot, &key, &|| false).is_err());
+        assert!(PreparedStems::open(&slot, legacy, &|| false).is_err());
         assert!(
             StemCache::prepare_file(&song, dir.path(), dir.path(), dir.path(), || true).is_err()
         );

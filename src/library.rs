@@ -1000,6 +1000,9 @@ impl Track {
 }
 #[derive(Default)]
 pub struct Library {
+    /// Jobs may hold the endpoint while waiting, but only this library owns the generation.
+    pub(crate) stem_catalog: Option<Arc<dyn drdjpro_ui_spike::prepared_stems::StemCatalog>>,
+    pub(crate) stem_generation: Arc<()>,
     edit_clock: cloud_tracks::EditClock,
     cloud_edit: Option<(u64, cloud_tracks::Edit)>,
     key_counts: [usize; 24],

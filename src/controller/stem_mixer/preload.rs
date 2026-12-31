@@ -2,12 +2,38 @@
 use super::*;
 
 #[derive(Default)]
+struct Probe {
+    owner: Weak<Control>,
+    generation: u64,
+    bound: bool,
+}
+
+#[derive(Default)]
 pub(super) struct Preload {
-    seen: [Weak<Control>; 2],
+    seen: [Probe; 2],
     pending: Option<(usize, Job)>,
 }
 
 impl Preload {
+    pub(super) fn bound(&self, index: usize, owner: &Weak<Control>, generation: u64) -> bool {
+        let probe = &self.seen[index];
+        probe.bound && probe.generation == generation && probe.owner.ptr_eq(owner)
+    }
+
+    pub(super) fn record(
+        &mut self,
+        index: usize,
+        owner: Weak<Control>,
+        generation: u64,
+        bound: bool,
+    ) {
+        self.seen[index] = Probe {
+            owner,
+            generation,
+            bound,
+        };
+    }
+
     /// An explicit cache lookup can take over an already running background job.
     pub(super) fn take(&mut self, owner: &Weak<Control>, generation: u64) -> Option<Job> {
         if self
@@ -23,11 +49,11 @@ impl Preload {
 
     pub(super) fn cancel(&mut self) {
         if let Some((index, _)) = self.pending.take() {
-            self.seen[index] = Weak::new();
+            self.seen[index] = Probe::default();
         }
     }
 
-    /// Probe each new renderer once. Cache misses leave normal playback alone.
+    /// Probe each renderer once per catalog. A loaded deck can outlive its library.
     /// Returns true only if the visible mixer may need its plots refreshed.
     pub(super) fn poll(&mut self, c: &AudioController) -> bool {
         let engine = c.engine.borrow();
@@ -35,14 +61,13 @@ impl Preload {
         let mut installed = false;
         if let Some((index, job)) = &self.pending {
             let current = engine.stem_control(deck(*index as i32)).filter(|ctl| {
-                job.owner.ptr_eq(&Arc::downgrade(ctl))
-                    && job.generation == generation
-                    && ctl.audio.get().is_none()
+                job.owner.ptr_eq(&Arc::downgrade(ctl)) && job.generation == generation
             });
             if let Some(control) = current {
                 match job.rx.try_recv() {
                     Err(TryRecvError::Empty) => return false,
                     Ok(Ok(reply)) => {
+                        self.seen[*index].bound = reply.bound;
                         if let Some(audio) = reply.audio {
                             installed = control.audio.set(audio).is_ok();
                         }
@@ -58,19 +83,30 @@ impl Preload {
             let Some(control) = engine.stem_control(id) else {
                 continue;
             };
-            if control.audio.get().is_some() || self.seen[index].as_ptr() == Arc::as_ptr(&control) {
+            let probe = &self.seen[index];
+            if probe.generation == generation && probe.owner.as_ptr() == Arc::as_ptr(&control) {
                 continue;
             }
             let owner = Arc::downgrade(&control);
-            self.seen[index] = owner.clone();
+            self.record(index, owner.clone(), generation, false);
             let Some(stamp) = engine.stem_disk_stamp(id) else {
                 continue;
             };
             let snap = engine.snapshot(id);
             let Some(path) = snap.path else { continue };
+            let source = Source::new(
+                &c.library.borrow(),
+                path.to_path_buf(),
+                snap.duration.as_secs_f64(),
+            );
+            let loaded = control.audio.get().map(|audio| audio.snapshot);
+            if loaded.is_some() && source.binding.is_none() {
+                continue;
+            }
             let work = worker::Work {
                 op: 9,
-                sources: vec![(path.to_path_buf(), snap.duration.as_secs_f64())],
+                sources: vec![source],
+                loaded,
                 stamp: Some(stamp),
                 preset: None,
                 picker: None,

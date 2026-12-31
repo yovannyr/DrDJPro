@@ -117,7 +117,7 @@ impl MixerLevels {
 
 #[derive(Clone)]
 pub struct PreparedTrack {
-    disk_stamp: Option<(u64, std::time::SystemTime)>,
+    disk_stamp: Option<crate::stem_control::DeckSource>,
     keylock: Option<(f64, Arc<drdj_keylock::PreparedKeylock>)>,
     pub title: String,
     path: Arc<Path>,
@@ -161,10 +161,29 @@ impl PreparedTrack {
         cancel: &crate::cancellation::Cancellation,
         bpm_hint: f32,
     ) -> Result<Self, String> {
+        // Perform no speculative I/O for unsupported inputs. A failure to
+        // fingerprint disables stems for this load, never original playback.
+        cancel.check()?;
         let before = crate::stem_control::disk_stamp(path);
+        let source = before
+            .filter(|_| {
+                crate::audio_formats::supported(path) || crate::video_media::demux(path).is_some()
+            })
+            .and_then(|_| {
+                drdjpro_ui_spike::prepared_stems::DecodeSource::capture(path, &|| {
+                    cancel.is_cancelled()
+                })
+                .ok()
+            });
         let (canonical, channels, rate, samples) = decode_pcm(path, limit, cancel)?;
-        let disk_stamp =
-            before.filter(|stamp| Some(*stamp) == crate::stem_control::disk_stamp(&canonical));
+        let disk_stamp = before
+            .filter(|stamp| Some(*stamp) == crate::stem_control::disk_stamp(&canonical))
+            .and_then(|stamp| {
+                Some(crate::stem_control::DeckSource {
+                    stamp,
+                    media_sha256: source?.finish(&canonical).ok()?,
+                })
+            });
         let overview = crate::waveform::peak_overview(&samples, channels).into();
         cancel.check()?;
         let detail = Arc::new(crate::waveform::DetailPeaks::new(&samples, channels, rate));
@@ -2875,7 +2894,7 @@ impl DualDeckEngine {
     pub fn monitor_settings(&self) -> crate::output_routing::MonitorSettings {
         self.monitor_settings.get()
     }
-    pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<(u64, std::time::SystemTime)> {
+    pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<crate::stem_control::DeckSource> {
         self.decks[id.index()].borrow().track.as_ref()?.disk_stamp
     }
     pub(crate) fn stem_control(&self, id: DeckId) -> Option<Arc<crate::stem_control::Control>> {

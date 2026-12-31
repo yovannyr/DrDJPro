@@ -5,6 +5,7 @@ use std::io::{BufWriter, Write};
 pub(super) fn export(
     source: &Path,
     parent: &Path,
+    expected: [u8; 32],
     cancel: &impl Fn() -> bool,
     progress: &AtomicU8,
 ) -> Result<PathBuf, String> {
@@ -13,6 +14,9 @@ pub(super) fn export(
         cancel,
     )
     .map_err(|e| e.to_string())?;
+    if file.identity().media_sha256 != expected {
+        return Err("Source changed. Reload the deck before exporting stems.".into());
+    }
     let frames = file.frame_count();
     let need = frames * 16 + 176;
     if crate::recording::catalog::available(parent).map_err(|e| e.to_string())? < need + 1024 * 1024

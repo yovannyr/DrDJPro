@@ -3,15 +3,38 @@ use crate::{
     stem_control::{Audio, Control, Mix, Strip, NAMES, RATE},
     DialogPage, StemDialog, StemRow,
 };
-use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems};
+use drdjpro_ui_spike::prepared_stems::{cache_usage, clear_cache, PreparedStems, StemCatalog};
 use std::sync::{atomic::AtomicBool, Weak};
 mod files;
 mod preload;
 mod worker;
+
+struct Source {
+    path: PathBuf,
+    seconds: f64,
+    binding: Option<(i32, Weak<dyn StemCatalog>)>,
+}
+
+impl Source {
+    // Capture the ID at dispatch, using only the in-memory library index.
+    // A queued job cannot keep a closed catalog alive or adopt its successor.
+    fn new(library: &crate::library::Library, path: PathBuf, seconds: f64) -> Self {
+        let binding = library.stem_catalog.as_ref().and_then(|catalog| {
+            let id = library.track_id_for_path(&path)?;
+            (library.track_by_id(id)?.path == path).then(|| (id, Arc::downgrade(catalog)))
+        });
+        Self {
+            path,
+            seconds,
+            binding,
+        }
+    }
+}
 #[derive(Default)]
 struct Reply {
     message: String,
     audio: Option<Arc<Audio>>,
+    bound: bool,
     strips: Option<[Strip; 4]>,
     usage: Option<(usize, u64)>,
     ratio: Option<f64>,
@@ -338,14 +361,25 @@ impl AudioController {
         let mut sources = Vec::new();
         let snap = e.snapshot(id);
         if matches!(op, 0 | 2 | 9) {
-            sources.push((
+            sources.push(Source::new(
+                &self.library.borrow(),
                 snap.path
                     .ok_or("Load a track on the source deck.")?
                     .to_path_buf(),
                 snap.duration.as_secs_f64(),
             ));
         }
-        if matches!(op, 0 | 9) && control.as_ref().is_some_and(|c| c.audio.get().is_some()) {
+        let generation = self.library_generation.get();
+        let owner = control.as_ref().map(Arc::downgrade).unwrap_or_default();
+        let loaded = control
+            .as_ref()
+            .and_then(|c| c.audio.get())
+            .map(|audio| audio.snapshot);
+        if matches!(op, 0 | 9)
+            && loaded.is_some()
+            && (sources[0].binding.is_none()
+                || s.preload.bound(s.deck as usize, &owner, generation))
+        {
             return Ok(());
         }
         if op == 1 {
@@ -355,7 +389,8 @@ impl AudioController {
                     .track_by_id(id)
                     .filter(|t| t.available && t.path == *path)
                 {
-                    sources.push((
+                    sources.push(Source::new(
+                        &lib,
                         path.clone(),
                         t.metadata.duration_ms.unwrap_or(0) as f64 / 1000.,
                     ));
@@ -383,12 +418,10 @@ impl AudioController {
         };
         let stamp = e.stem_disk_stamp(id);
         let picker = (op == 2).then(|| ui.file_dialog());
-        let generation = self.library_generation.get();
-        let owner = control.as_ref().map(Arc::downgrade).unwrap_or_default();
         let estimate = sources
             .iter()
-            .try_fold(0.0, |sum, (_, seconds)| {
-                (*seconds > 0.0).then_some(sum + seconds)
+            .try_fold(0.0, |sum, source| {
+                (source.seconds > 0.0).then_some(sum + source.seconds)
             })
             .map(|seconds| seconds * s.ratio.unwrap_or(1.0));
         drop(e);
@@ -406,6 +439,7 @@ impl AudioController {
                 worker::Work {
                     op,
                     sources,
+                    loaded,
                     stamp,
                     preset,
                     picker,
@@ -465,6 +499,11 @@ impl AudioController {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("Stem worker stopped.".into()),
         };
+        let reply = if matches!(j.op, 0 | 1 | 9) && j.cancel.load(Ordering::Acquire) {
+            Err("Cancelled".into())
+        } else {
+            reply
+        };
         let stale = j.generation != self.library_generation.get()
             || matches!(j.op, 0 | 4 | 5 | 9)
                 && !control
@@ -473,6 +512,16 @@ impl AudioController {
         // A cancelled batch can also have published complete sets.
         if j.op == 1 {
             s.preload = preload::Preload::default();
+        } else if !stale && matches!(j.op, 0 | 9) {
+            // A cancelled explicit attempt must not restart as an idle preload
+            // on the next tick. A manual retry still needs a successful binding.
+            let (index, owner, generation) = (s.deck as usize, j.owner.clone(), j.generation);
+            s.preload.record(
+                index,
+                owner,
+                generation,
+                reply.as_ref().is_ok_and(|r| r.bound),
+            );
         }
         s.job = None;
         if stale {
@@ -509,5 +558,455 @@ impl AudioController {
         }
         drop(s);
         self.refresh_stems();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Library;
+    use crate::library_store::{Event, StemQueueEvent, Worker};
+    use drdjpro_ui_spike::prepared_stems::{
+        cache_directory, PackageKey, StemIdentity, StemProfile,
+    };
+    use flate2::{write::ZlibEncoder, Compression};
+    use sha2::{Digest, Sha256};
+    use std::{fs, io::Write, time::Instant};
+
+    fn load_catalog(name: &str) -> (Worker, Library) {
+        let worker = Worker::start(cache_directory().unwrap().join(name)).unwrap();
+        let Event::Loaded(Ok(loaded)) = worker.events.recv().unwrap() else {
+            panic!("failed to load test catalog")
+        };
+        (worker, loaded.library)
+    }
+
+    fn open_catalog(name: &str, paths: [PathBuf; 2]) -> (Worker, Library) {
+        let (worker, mut library) = load_catalog(name);
+        assert_eq!(library.insert(paths), 2);
+        worker.save_delta(library.changes()).unwrap();
+        assert!(matches!(
+            worker.events.recv().unwrap(),
+            Event::Saved(Ok(()))
+        ));
+        (worker, library)
+    }
+
+    fn verified(lib: &Library, path: &Path) -> Option<StemIdentity> {
+        lib.stem_catalog
+            .as_ref()
+            .unwrap()
+            .find(path)
+            .unwrap()
+            .unwrap()
+            .last_verified
+    }
+
+    fn wait(c: &AudioController, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "stem worker stalled");
+            c.poll_stems();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn wait_for_queue(worker: &Worker, expected: StemQueueEvent) {
+        let event = || {
+            worker
+                .stem_queue
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+        };
+        let first = event();
+        // The pause command itself can briefly occupy the pending slot.
+        if first == StemQueueEvent::Full && expected == StemQueueEvent::Enqueued {
+            assert_eq!(event(), expected);
+        } else {
+            assert_eq!(first, expected);
+        }
+    }
+
+    fn package(source: &Path, frames: u64) -> StemIdentity {
+        write_pcm(source, frames, 7)
+    }
+
+    fn write_pcm(source: &Path, frames: u64, sample: u8) -> StemIdentity {
+        let media_sha256 = Sha256::digest(fs::read(source).unwrap()).into();
+        let key = StemProfile::CURRENT.package_key(&media_sha256);
+        let hex = key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
+        z.write_all(&vec![sample; frames as usize * 16]).unwrap();
+        let compressed = z.finish().unwrap();
+        let mut bytes = b"DRDJST03".to_vec();
+        bytes.extend(key);
+        bytes.extend(4410u64.to_le_bytes());
+        let sum = Sha256::new_with_prefix(&bytes)
+            .chain_update(&compressed)
+            .finalize();
+        bytes.extend(sum);
+        bytes.extend(compressed);
+        fs::write(
+            cache_directory()
+                .unwrap()
+                .join(format!("spleeter-v3-{hex}.stems")),
+            bytes,
+        )
+        .unwrap();
+        StemIdentity {
+            media_sha256,
+            key: PackageKey::Versioned(key),
+        }
+    }
+
+    fn isolated_cache(name: &str) -> bool {
+        // Isolate both the CLI and the real desktop jobs from the user's cache.
+        const CHILD: &str = "DRDJ_H1_03_CONTROLLER_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let dir = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("--exact")
+                .arg(format!("controller::stem_mixer::tests::{name}"))
+                .env(CHILD, "1")
+                .env("DRDJ_STEM_CACHE", dir.path())
+                .env_remove("DRDJ_STEM_MODELS")
+                .env_remove("DRDJ_ORT_LIBRARY")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return false;
+        }
+        true
+    }
+
+    #[test]
+    fn prep_queue_order_filter_relocation_preload_and_prepare_use_own_catalog() {
+        if !isolated_cache("prep_queue_order_filter_relocation_preload_and_prepare_use_own_catalog")
+        {
+            return;
+        }
+        let song = crate::test_support::wav_file(8192, 4800);
+        let copy = crate::test_support::wav_file(8192, 4800);
+        let path = song.path().canonicalize().unwrap();
+        let duplicate = copy.path().canonicalize().unwrap();
+        let identity = package(&path, 4410);
+        let (worker_a, a) = open_catalog("a.sqlite3", [path.clone(), duplicate.clone()]);
+        let (worker_b, b) = open_catalog("b.sqlite3", [duplicate.clone(), path.clone()]);
+        assert_eq!(
+            PreparedStems::prepare(&path, || false, |_| unreachable!())
+                .unwrap()
+                .identity(),
+            identity
+        );
+        assert_eq!(verified(&a, &path), None);
+        assert_eq!(verified(&b, &path), None);
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48_000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let dialog = ui.global::<StemDialog>();
+        let ready = || {
+            engine
+                .stem_control(DeckId::A)
+                .unwrap()
+                .audio
+                .get()
+                .is_some()
+        };
+        *c.library.borrow_mut() = a;
+        // An external deck can use the same bytes without acquiring either ID.
+        let external = crate::test_support::wav_file(8192, 4800);
+        engine.load_b(external.path()).unwrap();
+        wait(&c, || {
+            engine
+                .stem_control(DeckId::B)
+                .unwrap()
+                .audio
+                .get()
+                .is_some()
+        });
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        assert_eq!(verified(&c.library.borrow(), &duplicate), None);
+        // No manual retry or second deck load after a busy one-slot storage queue.
+        let pause = worker_a.pause_storage(true);
+        engine.load_a(&path).unwrap();
+        c.poll_stems();
+        wait_for_queue(&worker_a, StemQueueEvent::Full);
+        assert!(!ready());
+        drop(pause);
+        wait(&c, ready);
+        wait_for_queue(&worker_a, StemQueueEvent::Enqueued);
+        assert_eq!(verified(&c.library.borrow(), &path), Some(identity));
+        assert_eq!(verified(&c.library.borrow(), &duplicate), None);
+        assert_eq!(verified(&b, &path), None);
+        dialog.invoke_action(0);
+        assert!(c.stems.borrow().job.is_none());
+
+        let original = engine.stem_control(DeckId::A).unwrap();
+        let delayed = Source::new(&c.library.borrow(), duplicate.clone(), 0.1);
+        c.reset_stems();
+        c.library_generation.set(c.library_generation.get() + 1);
+        *c.library.borrow_mut() = b;
+        let stale = Job::spawn(
+            worker::Work {
+                op: 1,
+                sources: vec![delayed],
+                loaded: None,
+                stamp: None,
+                preset: None,
+                picker: None,
+            },
+            0,
+            Weak::new(),
+            None,
+        )
+        .unwrap();
+        let reply = stale.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(reply.err().as_deref(), Some("Stem catalog closed"));
+        assert_eq!(verified(&c.library.borrow(), &duplicate), None);
+
+        // Explicit Prepare must bind B's ID without reloading the still-playing deck.
+        assert!(ready());
+        dialog.invoke_action(0);
+        assert_eq!(c.stems.borrow().job.as_ref().unwrap().op, 0);
+        let done = || c.stems.borrow().job.is_none();
+        wait(&c, done);
+        assert!(ready(), "{}", dialog.get_status());
+        assert!(Arc::ptr_eq(
+            &original,
+            &engine.stem_control(DeckId::A).unwrap()
+        ));
+        assert_eq!(verified(&c.library.borrow(), &path), Some(identity));
+        dialog.invoke_action(0);
+        assert!(c.stems.borrow().job.is_none());
+
+        // Correct compressed checksum, one missing PCM frame. The batch must
+        // neither record the duplicate nor report it prepared until repaired.
+        c.analysis_marks.borrow_mut().insert(1, duplicate.clone());
+        for (frames, expected, message) in [
+            (4409, None, "0/1 prepared"),
+            (4410, Some(identity), "1/1 prepared"),
+        ] {
+            package(&duplicate, frames);
+            dialog.invoke_action(1);
+            assert_eq!(c.stems.borrow().job.as_ref().unwrap().op, 1);
+            wait(&c, done);
+            assert!(
+                dialog.get_status().starts_with(message),
+                "{}",
+                dialog.get_status()
+            );
+            assert_eq!(verified(&c.library.borrow(), &duplicate), expected);
+        }
+        worker_a.close_delta(None).unwrap();
+        worker_b.close_delta(None).unwrap();
+    }
+
+    #[test]
+    fn prep_queue_order_filter_relocation_prepare_rechecks_queued_bindings() {
+        if !isolated_cache("prep_queue_order_filter_relocation_prepare_rechecks_queued_bindings") {
+            return;
+        }
+        let song = crate::test_support::wav_file(8192, 4800);
+        let copy = crate::test_support::wav_file(8192, 4800);
+        let path = song.path().canonicalize().unwrap();
+        let duplicate = copy.path().canonicalize().unwrap();
+        let identity = package(&path, 4410);
+        let (worker_a, a) = open_catalog("a.sqlite3", [path.clone(), duplicate.clone()]);
+        let (worker_b, b) = open_catalog("b.sqlite3", [duplicate.clone(), path.clone()]);
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48_000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48_000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        let dialog = ui.global::<StemDialog>();
+        *c.library.borrow_mut() = a;
+        engine.load_a(&path).unwrap();
+        let control = engine.stem_control(DeckId::A).unwrap();
+        let done = || c.stems.borrow().job.is_none();
+        let start = |worker: &Worker, full: bool| {
+            let pause = worker.pause_storage(full);
+            dialog.invoke_action(0);
+            assert_eq!(c.stems.borrow().job.as_ref().unwrap().op, 0);
+            wait_for_queue(
+                worker,
+                if full {
+                    StemQueueEvent::Full
+                } else {
+                    StemQueueEvent::Enqueued
+                },
+            );
+            pause
+        };
+
+        // The entire package and the original source have already passed verification.
+        let stamp = crate::stem_control::disk_stamp(&path).unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        let replace = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(stamp.1)
+                .unwrap();
+            assert_eq!(crate::stem_control::disk_stamp(&path), Some(stamp));
+        };
+        // A changed source with its own valid package must not supply the
+        // first PCM for a deck that decoded the previous revision.
+        bytes[44] ^= 1;
+        replace(&bytes);
+        assert_ne!(write_pcm(&path, 4410, 5), identity);
+        dialog.invoke_action(0);
+        wait(&c, done);
+        assert!(
+            dialog.get_status().contains("Reload the deck"),
+            "{}",
+            dialog.get_status()
+        );
+        assert!(control.audio.get().is_none());
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        bytes[44] ^= 1;
+        replace(&bytes);
+
+        let pause = start(&worker_a, false);
+        bytes[44] ^= 1;
+        replace(&bytes);
+        drop(pause);
+        wait(&c, done);
+        assert!(
+            dialog.get_status().contains("source changed"),
+            "{}",
+            dialog.get_status()
+        );
+        assert!(control.audio.get().is_none());
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        bytes[44] ^= 1;
+        replace(&bytes);
+
+        // Cancellation must finish while storage is still blocked, both before
+        // admission and after enqueue. The next read is a fence behind the write.
+        for full in [true, false] {
+            let pause = start(&worker_a, full);
+            dialog.invoke_action(7);
+            wait(&c, done);
+            assert_eq!(dialog.get_status().as_str(), "Cancelled");
+            c.poll_stems();
+            assert!(c
+                .stems
+                .borrow_mut()
+                .preload
+                .take(&Arc::downgrade(&control), c.library_generation.get())
+                .is_none());
+            drop(pause);
+            assert_eq!(verified(&c.library.borrow(), &path), None);
+            assert!(control.audio.get().is_none());
+        }
+
+        // Invalidate only the library generation. Keep the job and endpoint alive
+        // until storage drains to prove the queued command checks its own guard.
+        let old_endpoint = c.library.borrow().stem_catalog.clone().unwrap();
+        let pause = start(&worker_a, false);
+        c.library_generation.set(c.library_generation.get() + 1);
+        *c.library.borrow_mut() = b;
+        drop(pause);
+        worker_a.close_delta(None).unwrap();
+        assert!(!c
+            .stems
+            .borrow()
+            .job
+            .as_ref()
+            .unwrap()
+            .cancel
+            .load(Ordering::Acquire));
+        drop(old_endpoint);
+        wait(&c, done);
+        assert!(control.audio.get().is_none());
+        let (worker_a, a) = load_catalog("a.sqlite3");
+        assert_eq!(verified(&a, &path), None);
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+
+        // A different, well-formed stream replaces the verified PCM in place
+        // while storage is waiting. The staged samples must never reach the deck.
+        let pause = start(&worker_b, false);
+        assert_eq!(write_pcm(&path, 4410, 9), identity);
+        drop(pause);
+        wait(&c, done);
+        assert!(control.audio.get().is_none());
+        assert!(
+            dialog.get_status().contains("payload changed"),
+            "{}",
+            dialog.get_status()
+        );
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        package(&path, 4410);
+
+        // A batch has no renderer to catch a changed package during decode.
+        c.analysis_marks.borrow_mut().insert(2, path.clone());
+        let pause = worker_b.pause_storage(false);
+        dialog.invoke_action(1);
+        wait_for_queue(&worker_b, StemQueueEvent::Enqueued);
+        write_pcm(&path, 4410, 11);
+        drop(pause);
+        wait(&c, done);
+        assert!(
+            dialog.get_status().starts_with("0/1 prepared"),
+            "{}",
+            dialog.get_status()
+        );
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        package(&path, 4410);
+        c.analysis_marks.borrow_mut().clear();
+
+        // A fresh explicit Prepare installs the audio and binds only B's second ID.
+        dialog.invoke_action(0);
+        assert!(!done());
+        wait(&c, done);
+        let audio = control.audio.get().unwrap().clone();
+        assert_eq!(verified(&c.library.borrow(), &path), Some(identity));
+        assert_eq!(verified(&c.library.borrow(), &duplicate), None);
+
+        // A second valid package, for different bytes with the same source
+        // stamp and duration, cannot be bound to the existing renderer.
+        bytes[44] ^= 1;
+        replace(&bytes);
+        let other = write_pcm(&path, 4410, 5);
+        assert_ne!(other, identity);
+        PreparedStems::cached_path(&path, || false).unwrap();
+        c.library_generation.set(c.library_generation.get() + 1);
+        *c.library.borrow_mut() = a;
+        dialog.invoke_action(0);
+        wait(&c, done);
+        assert!(
+            dialog.get_status().contains("Reload the deck"),
+            "{}",
+            dialog.get_status()
+        );
+        assert_eq!(verified(&c.library.borrow(), &path), None);
+        assert!(Arc::ptr_eq(&audio, control.audio.get().unwrap()));
+        bytes[44] ^= 1;
+        replace(&bytes);
+
+        // Idle preload must notice the new catalog even though the renderer
+        // and its audio never changed and no explicit action was invoked.
+        c.library_generation.set(c.library_generation.get() + 1);
+        wait(&c, || {
+            c.stems
+                .borrow()
+                .preload
+                .bound(0, &Arc::downgrade(&control), c.library_generation.get())
+        });
+        assert_eq!(verified(&c.library.borrow(), &path), Some(identity));
+        assert_eq!(verified(&c.library.borrow(), &duplicate), None);
+        assert!(Arc::ptr_eq(&audio, control.audio.get().unwrap()));
+        worker_a.close_delta(None).unwrap();
+        worker_b.close_delta(None).unwrap();
     }
 }

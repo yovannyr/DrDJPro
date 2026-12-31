@@ -1,12 +1,19 @@
 //! Prepared stereo stems use the deck's existing source position and one atomic
 //! control word per deck. Samples are installed on the control plane, never decoded on render.
 mod quality;
-use drdjpro_ui_spike::prepared_stems::PreparedStems;
+use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, OnceLock,
 };
+/// Immutable source revision captured during worker-side deck decoding.
+#[derive(Clone, Copy)]
+pub(crate) struct DeckSource {
+    pub stamp: (u64, std::time::SystemTime),
+    pub media_sha256: [u8; 32],
+}
+
 /// Source revision observed by the decoder and later by the preparation worker.
 pub(crate) fn disk_stamp(path: &std::path::Path) -> Option<(u64, std::time::SystemTime)> {
     let meta = path.metadata().ok()?;
@@ -16,6 +23,7 @@ pub const RATE: u32 = 44_100;
 pub const NAMES: [&str; 4] = ["Vocals", "Drums", "Bass", "Other"];
 const MAX_LIVE_BYTES: u64 = 256 << 20;
 pub struct Audio {
+    pub(crate) snapshot: StemSnapshot,
     pcm: Vec<[i16; 8]>,
     pub peaks: [[f32; 192]; 4],
     pub db: [f32; 4],
@@ -24,6 +32,7 @@ pub struct Audio {
 }
 impl Audio {
     pub fn load(file: PreparedStems, cancel: impl Fn() -> bool) -> Result<Self, String> {
+        let snapshot = file.snapshot();
         let n = file.frame_count();
         if n > MAX_LIVE_BYTES / 16 {
             return Err("Prepared set exceeds the 256 MiB live memory limit. Individual WAV export is available.".into());
@@ -57,6 +66,7 @@ impl Audio {
         })
         .map_err(|e| e.to_string())?;
         Ok(Self {
+            snapshot,
             pcm,
             peaks,
             db: sum.map(|s| (10. * (s / (2. * n as f64)).max(1e-12).log10()) as f32),
