@@ -508,7 +508,8 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
         );
         return;
     }
-    if std::env::var(CHILD).as_deref() == Ok("crash") {
+    let scenario = std::env::var(CHILD).unwrap();
+    if matches!(scenario.as_str(), "full" | "crash") {
         let parent = PathBuf::from(std::env::var_os("DRDJ_H108_TEMP").unwrap());
         let root = parent.join("export");
         let selected = parent.join("selected.wav");
@@ -532,6 +533,22 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
             .unwrap()
             .stage(&p.set, &cancel)
             .unwrap();
+        if scenario == "full" {
+            let error = staged
+                .publish_indexed(&|| false, |indexes| {
+                    crate::library_store::portable::import_at_page_limit(
+                        parent.join("stage.sqlite3"),
+                        &p.set,
+                        indexes,
+                    )
+                })
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("database or disk is full"),
+                "{error}"
+            );
+            return;
+        }
         // Exit without unwinding or running the import guard's cleanup.
         let _ = staged.publish(&|| false, || std::process::exit(73));
         panic!("child did not reach publication");
@@ -565,6 +582,30 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
         };
         (worker, loaded.library)
     };
+    // A real SQLITE_FULL during publication must not survive process restart
+    // as a set, a derived index or a visible cache entry.
+    let full = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact","portable_set::acceptance::m06_stem_import_offline_rolls_back_then_reopens_by_target_identity"])
+        .env(CHILD,"full").env("DRDJ_H108_TEMP",dir.path()).output().unwrap();
+    let stdout = String::from_utf8_lossy(&full.stdout);
+    assert!(
+        full.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&full.stderr)
+    );
+    let (worker, _) = open();
+    assert!(worker.portable_sets().names().unwrap().is_empty());
+    worker.close(None).unwrap();
+    let db_rows: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT count(*) FROM stem_page_indexes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(db_rows, 0);
+    assert_eq!(cache_usage().unwrap(), (0, 0));
+    for (path, entry) in [&selected, &other].into_iter().zip(&entries) {
+        assert_eq!(fs::read(path).unwrap(), fs::read(&entry.path).unwrap());
+        assert!(PreparedStems::cached_path(path, || false).is_err());
+    }
     let crash = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact","portable_set::acceptance::m06_stem_import_offline_rolls_back_then_reopens_by_target_identity"])
         .env(CHILD,"crash").env("DRDJ_H108_TEMP",dir.path()).status().unwrap();
@@ -600,6 +641,15 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
     let preview = || inspect(&root, |after| sets.files(after), &cancel);
     let mut p = preview().unwrap();
     assert_eq!(p.set.paths, vec![None, Some(other.clone())]);
+    // Stable originals for the offline transfer matrix in MESSPROTOKOLL.md.
+    assert_eq!(
+        p.set.manifest.entries[0].sha256,
+        "77de9ea9be7ff1c675ef66196748d845c74ea46f40e7e875ac60c0c383af59b5"
+    );
+    assert_eq!(
+        p.set.manifest.entries[1].sha256,
+        "a716ea11732b84171186988b8eeac2cee31ec423e67c91bfa73fd62e204dd7af"
+    );
     let save = |p: &Preview| sets.save_preview("Gig".into(), p, &cancel);
     assert!(save(&p).is_err());
     resolve(&mut p.set, 0, &selected, &cancel).unwrap();
@@ -686,6 +736,45 @@ fn m06_stem_import_offline_rolls_back_then_reopens_by_target_identity() {
             Some(cached.identity())
         );
     }
+    worker.close(None).unwrap();
+
+    // Schema 50 already knew the verified identities, but had no page table.
+    // Keep the source and package inaccessible to inference during the upgrade.
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TABLE stem_page_indexes; PRAGMA user_version=50;")
+        .unwrap();
+    let (worker, library) = open();
+    let catalog = library.stem_catalog.as_ref().unwrap();
+    let track = catalog.find(&selected).unwrap().unwrap();
+    let saved = track.last_verified.unwrap();
+    assert!(catalog.seek_index(track.id, &selected, saved).is_none());
+    let cached = PreparedStems::cached_path(&selected, || false).unwrap();
+    assert_eq!(cached.identity(), saved);
+    catalog
+        .bind(track.id, &selected, &cached, &Default::default())
+        .unwrap();
+    assert!(catalog.seek_index(track.id, &selected, saved).is_some());
+    worker.close(None).unwrap();
+    // A later original swap must not reuse the persisted identity or page index.
+    let mut changed = fs::read(&selected).unwrap();
+    *changed.last_mut().unwrap() ^= 1;
+    fs::write(&selected, &changed).unwrap();
+    let (worker, library) = open();
+    let catalog = library.stem_catalog.as_ref().unwrap();
+    assert!(catalog.seek_index(track.id, &selected, saved).is_some());
+    assert!(saved.verify_path(&selected, &|| false).is_err());
+    assert!(PreparedStems::cached_path(&selected, || false).is_err());
+    assert!(catalog
+        .bind(track.id, &selected, &cached, &Default::default())
+        .is_err());
+    assert_eq!(fs::read(&selected).unwrap(), changed);
+    assert_eq!(
+        PreparedStems::cached_path(&duplicate, || false)
+            .unwrap()
+            .identity(),
+        saved
+    );
     worker.close(None).unwrap();
 }
 

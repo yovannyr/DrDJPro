@@ -231,3 +231,40 @@ impl Request {
         }
     }
 }
+
+/// Exercise the real import transaction on a volume with no new SQLite pages.
+/// Only this test connection has the page limit and the write-amplifying trigger.
+#[cfg(test)]
+pub(crate) fn import_at_page_limit(
+    path: PathBuf,
+    set: &ImportedSet,
+    indexes: Vec<drdjpro_ui_spike::prepared_stems::DeckIndex>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut store, _, _) = Store::open(path)?;
+    assert!(!indexes.is_empty());
+    let db = &store.connection;
+    let pages: i64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+    let limit: i64 = db.query_row("PRAGMA max_page_count=1", [], |r| r.get(0))?;
+    assert_eq!(limit, pages);
+    // The set row has already been inserted when the first derived index is saved.
+    db.execute_batch(
+        "CREATE TEMP TRIGGER fill_volume AFTER INSERT ON main.stem_page_indexes
+         BEGIN
+            INSERT INTO imported_sets(name,project) VALUES('pressure',hex(zeroblob(1048576)));
+         END;",
+    )?;
+    let (tx, rx) = channel();
+    Request::Save(
+        "Gig".into(),
+        serde_json::to_string(set)?,
+        Some(Box::new(Import {
+            indexes,
+            bindings: Default::default(),
+            cancel: Cancellation::default(),
+        })),
+        tx,
+    )
+    .run(&mut store);
+    rx.recv()??;
+    Ok(())
+}

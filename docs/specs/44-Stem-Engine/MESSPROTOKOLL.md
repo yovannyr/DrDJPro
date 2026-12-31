@@ -174,3 +174,25 @@ Das zusätzliche Objekt `sustained` braucht `deviceKey`, eine eigene `traceSha25
 | `cacheHit` | Falsch |
 
 Jeder Schritt muss RTF ≤ 0,8 erreichen. Unter `faults` zusätzlich die Fälle `loop`, `cancel`, `eof`, `latePad` und `unsupportedClock` belegen. Beim letzten Fall ist auch `inferencePrevented` erforderlich. Für einen Auftritt ist der vierstündige Zusatzlauf weiterhin erforderlich. Das Werkzeug prüft Struktur und Grenzwerte. Es erteilt keine Freigabe und enthält keine physische Messung.
+
+## H5-01 · Wiederanlauf und Offline-Transfer
+
+Der Test `m06_stem_import_offline_rolls_back_then_reopens_by_target_identity` erzeugt zwei konstante Mono-WAVs mit je 8000 Samples bei 8000 Hz in PCM16. Die Sollwerte sind SHA-256 über die vollständige Datei einschließlich RIFF-Header. Der Test vergleicht sie mit den Einträgen des exportierten Sets. Die künstlichen Stem-Pakete prüfen nur die Übertragung.
+
+| Original | SHA-256 |
+|---|---|
+| First, Samplewert 3 | `77de9ea9be7ff1c675ef66196748d845c74ea46f40e7e875ac60c0c383af59b5` |
+| Second, Samplewert 9 | `a716ea11732b84171186988b8eeac2cee31ec423e67c91bfa73fd62e204dd7af` |
+
+Der Test begrenzt die SQLite-Seitenzahl einer isolierten Verbindung und löst beim Schreiben des Index einen Speicherfehler aus. Ein eigener Prozess endet zusätzlich ohne Aufräumen während der Veröffentlichung. Beim Neustart dürfen keine unvollständigen Pakete sichtbar sein. Nach einer erfolgreichen Übertragung wird die Datenbank auf den Tabellenstand 50 ohne Seitenindex zurückgesetzt. Die Migration muss die Bindung erhalten, den Index aus dem Paket wieder aufbauen und eine später um ein Byte veränderte Originaldatei abweisen. Der Test für Version 49 und den gepackten v3-Altcache heißt `prep_queue_order_filter_relocation_binds_stems_by_id_across_restart`.
+
+| Richtung | Physische Abnahme |
+|---|---|
+| Windows → Intel MacBook Pro 2014 | Offen. Zuerst OS und Startfähigkeit klären. |
+| Intel-Mac → Windows | Offen |
+| Windows → Apple Silicon | Offen |
+| Apple Silicon → Windows | Offen |
+| Windows → Linux | Offen |
+| Linux → Windows | Offen |
+
+Je Richtung dasselbe exportierte Verzeichnis offline auf das andere Gerät übertragen. Vor dem Export und nach dem Import die tatsächlichen Original-Hashes, die vier Nutzdaten-Hashes und den Manifest-Hash im lokalen Prüfbericht festhalten. Zusätzlich Build, Architektur, OS, Datenträger, Dateisystem und Netzwerkzustand protokollieren. Mit verschobenem Original und Duplikat erneut öffnen und ohne Modell abspielen. An getrennten Kopien Original und Paket beschädigen und die Ablehnung prüfen. Einen realen Stromausfall und Schreibfehler am vollen Datenträger nur auf einem entbehrlichen Testmedium erproben. SQLite-Seitenlimit und Prozessende decken diese beiden Ausfälle nicht vollständig ab.
