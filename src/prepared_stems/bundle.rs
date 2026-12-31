@@ -12,7 +12,11 @@ use std::{
 };
 
 const ROLES: [&str; 4] = ["vocals", "drums", "bass", "other"];
-const MANIFEST: &str = "manifest.json";
+pub(super) const PARTIAL: &str = ".drdj-stems-v4.partial";
+pub(super) const MANIFEST: &str = "manifest.json";
+// Creating the empty marker is a single operation. No crash can leave a
+// half-written claim that makes the staging directory unrecoverable.
+const PENDING: &str = ".drdjpro-v4-4stems-publishing";
 const MAX_MANIFEST: u64 = 16384;
 const BLOCK: usize = 4096;
 const PROFILE: StemProfile<'static> = StemProfile::LOSSLESS;
@@ -90,16 +94,37 @@ pub(super) fn path(cache: &Path, media: &[u8; 32]) -> PathBuf {
     cache.join(format!("stems-v4-{hex}"))
 }
 
-pub(super) fn directory_size(root: &Path) -> Result<u64> {
+fn directory_size(root: &Path, pending: bool) -> Result<u64> {
+    let (size, count) = inspect(root, pending)?;
+    if count != 5 {
+        return Err("Incomplete package".into());
+    }
+    Ok(size)
+}
+
+pub(super) fn inventory(root: &Path) -> Result<(u64, usize)> {
+    inspect(root, false)
+}
+
+fn inspect(root: &Path, pending: bool) -> Result<(u64, usize)> {
     let meta = fs::symlink_metadata(root)?;
     if !meta.is_dir() || linked(&meta) {
         return Err("Invalid package directory".into());
     }
+    let mut marker = false;
     let mut total = 0u64;
     let mut count = 0;
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name();
+        if pending && name == PENDING {
+            let m = fs::symlink_metadata(entry.path())?;
+            if !m.is_file() || linked(&m) || m.len() != 0 {
+                return Err("Unrecognized stem staging marker".into());
+            }
+            marker = true;
+            continue;
+        }
         if name != MANIFEST && !(0..4).any(|i| name == filename(i).as_str()) {
             return Err("Unexpected package entry".into());
         }
@@ -110,13 +135,13 @@ pub(super) fn directory_size(root: &Path) -> Result<u64> {
         total = total.checked_add(m.len()).ok_or("Package size overflow")?;
         count += 1;
     }
-    if count != 5 {
-        return Err("Incomplete package".into());
+    if pending != marker {
+        return Err("Missing stem staging marker".into());
     }
-    Ok(total)
+    Ok((total, count))
 }
 
-fn linked(m: &fs::Metadata) -> bool {
+pub(super) fn linked(m: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -149,10 +174,19 @@ impl Bundle {
         identity: StemIdentity,
         cancel: &dyn Fn() -> bool,
     ) -> Result<PreparedStems> {
+        Self::open_at(root, identity, cancel, false)
+    }
+
+    fn open_at(
+        root: &Path,
+        identity: StemIdentity,
+        cancel: &dyn Fn() -> bool,
+        pending: bool,
+    ) -> Result<PreparedStems> {
         if cancel() {
             return Err("cancelled".into());
         }
-        directory_size(root)?;
+        directory_size(root, pending)?;
         let bytes = manifest_bytes(root)?;
         let manifest: Manifest = serde_json::from_slice(&bytes)?;
         let expected = Manifest::new(
@@ -177,7 +211,8 @@ impl Bundle {
             }
         }
         // The payload scan can take seconds. Never bind a stale manifest.
-        directory_size(root)?;
+        directory_size(root, pending)?;
+        let lease = super::CacheLease::acquire(&root.join(MANIFEST))?;
         if manifest_bytes(root)? != bytes {
             return Err("Stem manifest changed during validation".into());
         }
@@ -185,7 +220,7 @@ impl Bundle {
         Ok(PreparedStems {
             path: root.to_owned(),
             frames: bundle.manifest.frames,
-            data: super::Data::Planar(Box::new(bundle)),
+            data: super::Data::Planar(Box::new(bundle), lease),
             snapshot: StemSnapshot { identity, checksum },
         })
     }
@@ -247,12 +282,31 @@ pub(super) use writer::Writer;
 #[cfg(feature = "ml-import")]
 mod writer {
     use super::*;
-    use crate::prepared_stems::{catalog, stage};
+    use crate::prepared_stems::stage;
     use std::io::Write;
+
+    // Drop file handles before cleanup. Remove the ownership marker last,
+    // including on cancellation, so a second interruption is recoverable.
+    struct Pending {
+        root: PathBuf,
+        active: bool,
+    }
+    impl Pending {
+        fn path(&self) -> &Path {
+            &self.root
+        }
+    }
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            if self.active {
+                let _ = discard_pending(&self.root);
+            }
+        }
+    }
 
     pub(in crate::prepared_stems) struct Writer {
         files: [File; 4],
-        dir: tempfile::TempDir,
+        dir: Pending,
         hashes: [Sha256; 4],
         frames: u64,
         buf: Vec<u8>,
@@ -261,8 +315,14 @@ mod writer {
     impl Writer {
         pub(in crate::prepared_stems) fn new(cache: &Path, budget: u64) -> Result<Self> {
             let dir = tempfile::Builder::new()
-                .prefix(".stems-v4-")
+                .prefix(PARTIAL)
+                .rand_bytes(0)
                 .tempdir_in(cache)?;
+            File::create_new(dir.path().join(PENDING))?.sync_all()?;
+            let dir = Pending {
+                root: dir.keep(),
+                active: true,
+            };
             let [a, b, c, d] = [0, 1, 2, 3].map(|i| File::create_new(dir.path().join(filename(i))));
             Ok(Self {
                 files: [a?, b?, c?, d?],
@@ -336,40 +396,107 @@ mod writer {
             };
             // Windows denies directory renames while child files are open,
             // even with FILE_SHARE_DELETE. Release the staging handles first.
-            let expected = Bundle::open(root, identity, cancel)?.snapshot();
+            let expected = Bundle::open_at(root, identity, cancel, true)?.snapshot();
             let target = path(cache, &media);
-            let entries = catalog::entries(cache)?;
-            let size = entries
-                .iter()
-                .try_fold(directory_size(root)?, |sum, e| sum.checked_add(e.2))
-                .ok_or("Cache overflow")?;
-            if entries.len() >= 100 || size > self.budget || target.try_exists()? {
-                return Err("Cache full or target already exists".into());
-            }
+            let mut space = super::super::maintenance::Space::plan(
+                cache,
+                &target,
+                directory_size(root, true)?,
+                self.budget,
+                std::env::var("DRDJ_STEM_LRU").as_deref() == Ok("1"),
+                source,
+            )?;
             identity.verify_path(source, cancel)?;
             if cancel() {
                 return Err("cancelled".into());
             }
+            space.repair()?;
             fs::rename(root, &target)?;
-            let _ = self.dir.keep();
-            let prepared = Bundle::open(&target, identity, cancel)?;
+            let mut pending = self.dir;
+            pending.root = target;
+            // The marker makes this directory invisible to normal lookups.
+            // Removing it is the only commit point, after all fallible checks.
+            let target = pending.path();
+            let prepared = Bundle::open_at(target, identity, cancel, true)?;
             if prepared.snapshot() != expected {
                 return Err("Stem package changed at publication".into());
             }
             // The final payload scan can outlast a same-size source replacement.
             identity.verify_path(source, cancel)?;
+            if cancel() {
+                return Err("cancelled".into());
+            }
+            space.finish()?;
+            fs::remove_file(target.join(PENDING))?;
+            pending.active = false;
             Ok(prepared)
         }
     }
 }
 
-pub(super) fn remove(root: &Path) -> Result<()> {
-    directory_size(root)?;
-    for i in 0..4 {
-        fs::remove_file(root.join(filename(i)))?;
+/// Only admit packages whose manifest, name and media identity agree.
+pub(super) fn owned_key(root: &Path, pending: bool) -> Result<[u8; 32]> {
+    inspect(root, pending)?;
+    let m: Manifest = serde_json::from_slice(&manifest_bytes(root)?)?;
+    let expected = Manifest::new(
+        m.media_sha256,
+        m.frames,
+        m.created_unix_ms,
+        std::array::from_fn(|i| m.payloads[i].sha256),
+    )?;
+    if m != expected || path(root.parent().ok_or("Missing cache")?, &m.media_sha256) != root {
+        return Err("Unrecognized stem cache directory".into());
     }
-    fs::remove_file(root.join(MANIFEST))?;
+    Ok(m.package_key)
+}
+
+pub(super) fn remove_files(root: &Path, pending: bool) -> Result<()> {
+    inspect(root, pending)?;
+    for name in (0..4).map(filename).chain([MANIFEST.to_string()]) {
+        match fs::remove_file(root.join(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn discard_pending(root: &Path) -> Result<()> {
+    remove_files(root, true)?;
+    fs::remove_file(root.join(PENDING))?;
     fs::remove_dir(root)?;
+    Ok(())
+}
+
+pub(super) fn recover(cache: &Path) -> Result<()> {
+    for entry in fs::read_dir(cache)? {
+        let entry = entry?;
+        let root = entry.path();
+        let name = entry.file_name();
+        let partial = name == PARTIAL;
+        if !partial
+            && !name
+                .to_str()
+                .and_then(|s| s.strip_prefix("stems-v4-"))
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            continue;
+        }
+        let m = fs::symlink_metadata(&root)?;
+        if !m.is_dir() || linked(&m) {
+            continue;
+        }
+        if fs::read_dir(&root)?.next().is_none() {
+            // Interruption after unlinking the manifest or before creating the marker.
+            fs::remove_dir(&root)?;
+        } else if partial
+            || (root.join(PENDING).try_exists()?
+                && (matches!(inspect(&root, true), Ok((0, 0))) || owned_key(&root, true).is_ok()))
+        {
+            discard_pending(&root)?;
+        }
+    }
     Ok(())
 }
 

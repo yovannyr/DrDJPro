@@ -2,6 +2,8 @@
 //! share a byte budget. One staged set is bounded separately on the same drive.
 mod bundle;
 mod catalog;
+mod maintenance;
+pub use maintenance::{pin_playlist, CacheLease};
 #[cfg(feature = "ml-import")]
 mod stage;
 #[cfg(feature = "ml-import")]
@@ -35,9 +37,10 @@ const LEGACY_MAGIC: &[u8; 8] = b"DRDJST02";
 const MAGIC: &[u8; 8] = b"DRDJST03";
 const FRAMES_OFFSET: u64 = 40;
 const PAYLOAD_OFFSET: u64 = FRAMES_OFFSET + 8 + 32;
+#[cfg(feature = "ml-import")]
 const STAGING: &str = "spleeter-preparation.partial";
 
-fn reserve_writer(cache: &Path) -> Result<(File, tempfile::NamedTempFile)> {
+fn reserve_writer(cache: &Path) -> Result<File> {
     let lock = File::options()
         .read(true)
         .write(true)
@@ -46,18 +49,10 @@ fn reserve_writer(cache: &Path) -> Result<(File, tempfile::NamedTempFile)> {
         .open(cache.join("spleeter-preparation.lock"))?;
     lock.try_lock()
         .map_err(|e| format!("could not reserve stem cache: {e}"))?;
-    // Only the owner of the OS lock may reclaim this application's staging file.
-    // Process termination releases the lock on all supported platforms.
-    match std::fs::remove_file(cache.join(STAGING)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    let temp = tempfile::Builder::new()
-        .prefix(STAGING)
-        .rand_bytes(0)
-        .tempfile_in(cache)?;
-    Ok((lock, temp))
+    bundle::recover(cache)?;
+    // The old fixed PCM16 temporary name cannot prove ownership. Leave any
+    // such file untouched. Only the marked v4 stage is reused.
+    Ok(lock)
 }
 
 struct SourceHashes {
@@ -360,8 +355,8 @@ impl PackageProof {
 }
 
 enum Data {
-    Packed(File),
-    Planar(Box<bundle::Bundle>),
+    Packed(File, CacheLease),
+    Planar(Box<bundle::Bundle>, CacheLease),
 }
 
 /// Open snapshot of an atomically published cache entry.
@@ -380,7 +375,7 @@ impl PreparedStems {
     /// Capture the exact validated package for delayed catalog publication.
     pub fn proof(&self) -> PackageProof {
         PackageProof {
-            planar: matches!(self.data, Data::Planar(_)),
+            planar: matches!(self.data, Data::Planar(..)),
             path: self.path.clone(),
             snapshot: self.snapshot,
             frames: self.frames,
@@ -486,6 +481,14 @@ impl PreparedStems {
             if stop.get() || cancel() {
                 return Err("cancelled".into());
             }
+            if hit.is_ok() {
+                if let Ok(file) = File::options()
+                    .write(true)
+                    .open(path.join(bundle::MANIFEST))
+                {
+                    let _ = file.set_modified(std::time::SystemTime::now());
+                }
+            }
             return Ok(hit.ok());
         }
         let current = hashes.versioned(profile);
@@ -541,8 +544,8 @@ impl PreparedStems {
         mut consume: impl FnMut(&[[f32; 8]]) -> Result<()>,
     ) -> Result<()> {
         match self.data {
-            Data::Planar(mut b) => b.read(&cancel, consume),
-            Data::Packed(mut file) => {
+            Data::Planar(mut b, _lease) => b.read(&cancel, consume),
+            Data::Packed(mut file, _lease) => {
                 let mut decoded = Vec::with_capacity(4096);
                 let checksum = read_payload(
                     &mut file,
@@ -737,6 +740,10 @@ impl PreparedStems {
 
     fn open(path: &Path, identity: StemIdentity, cancel: &dyn Fn() -> bool) -> Result<Self> {
         let mut file = open_input(path)?;
+        let lease = CacheLease::packed(path, identity.key)?;
+        if source_id(&file)? != source_id(&open_input(path)?)? {
+            return Err("Stem slot changed before lock".into());
+        }
         let metadata = file.metadata()?;
         if metadata.len() <= PAYLOAD_OFFSET || metadata.len() > MAX_SLOT {
             return Err("Invalid stem cache size".into());
@@ -756,7 +763,7 @@ impl PreparedStems {
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         Ok(Self {
             path: path.to_owned(),
-            data: Data::Packed(file),
+            data: Data::Packed(file, lease),
             frames,
             snapshot: StemSnapshot { identity, checksum },
         })
@@ -818,7 +825,14 @@ impl StemCache {
         progress: &mut dyn FnMut(u64),
     ) -> Result<PreparedStems> {
         std::fs::create_dir_all(cache)?;
-        let (_reservation, _legacy_stage) = reserve_writer(cache)?;
+        let original = source.canonicalize()?;
+        let resolved = cache.canonicalize()?;
+        if original == resolved.join(STAGING)
+            || original.starts_with(resolved.join(bundle::PARTIAL))
+        {
+            return Err("Source inside reserved stem staging area".into());
+        }
+        let _reservation = reserve_writer(cache)?;
         if let Some(hit) = PreparedStems::lookup_path(source, cache, hashes, cancel)? {
             return Ok(hit);
         }
@@ -902,8 +916,8 @@ impl StemCache {
         let mut file = catalog::publish(temp, cache, &slot, budget)?;
         file.seek(SeekFrom::Start(PAYLOAD_OFFSET))?;
         Ok(PreparedStems {
+            data: Data::Packed(file, CacheLease::packed(&slot, identity.key)?),
             path: slot,
-            data: Data::Packed(file),
             frames,
             snapshot: StemSnapshot { identity, checksum },
         })
@@ -1027,7 +1041,8 @@ mod tests {
             );
         }
         write_package(&slot, identity.key, 2, &exact);
-        let (_lock, mut temp) = reserve_writer(cache).unwrap();
+        let _lock = reserve_writer(cache).unwrap();
+        let mut temp = tempfile::NamedTempFile::new_in(cache).unwrap();
         temp.write_all(&[0; PAYLOAD_OFFSET as usize]).unwrap();
         temp.write_all(&compressed(&[0; 16])).unwrap();
         assert!(
@@ -1221,7 +1236,8 @@ mod tests {
         let profile = StemProfile::CURRENT;
         let identity = hashes.versioned(&profile);
         let publish = |source: &Path, identity, sample| {
-            let (_lock, mut temp) = reserve_writer(cache).unwrap();
+            let _lock = reserve_writer(cache).unwrap();
+            let mut temp = tempfile::NamedTempFile::new_in(cache).unwrap();
             temp.write_all(&[0; PAYLOAD_OFFSET as usize]).unwrap();
             let mut z = ZlibEncoder::new(&mut temp, Compression::fast());
             z.write_all(&[sample; 16]).unwrap();
@@ -1312,17 +1328,49 @@ mod tests {
     }
 
     #[test]
+    fn prepared_stems_protect_packed_slots_during_reads_and_after_deck_load() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        for key in [PackageKey::Legacy([1; 32]), PackageKey::Versioned([2; 32])] {
+            let path = catalog::entry_path(cache, key);
+            write_package(&path, key, 1, &compressed(&[7; 16]));
+            let stems = PreparedStems::open(
+                &path,
+                StemIdentity {
+                    media_sha256: [0; 32],
+                    key,
+                },
+                &|| false,
+            )?;
+            maintenance::clear(cache)?;
+            assert!(path.exists());
+            let lease = stems.deck_lease();
+            drop(stems);
+            maintenance::clear(cache)?;
+            assert!(path.exists());
+            drop(lease);
+            maintenance::clear(cache)?;
+            assert!(!path.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn concurrent_preparations_share_one_recoverable_staging_file() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(STAGING), b"abandoned writer").unwrap();
-        let (lock, mut staging) = reserve_writer(dir.path()).unwrap();
-        assert_eq!(staging.path(), dir.path().join(STAGING));
-        assert_eq!(staging.as_file().metadata().unwrap().len(), 0);
-        staging.write_all(b"active writer").unwrap();
+        let old = dir.path().join(STAGING);
+        std::fs::write(&old, b"unknown ownership").unwrap();
+        let lock = reserve_writer(dir.path()).unwrap();
+        let mut writer = bundle::Writer::new(dir.path(), 1 << 20).unwrap();
+        writer.push(&[[0.25; 8]], &|| false).unwrap();
+        let active = dir.path().join(bundle::PARTIAL).join("vocals.f32le");
+        let before = std::fs::read(&active).unwrap();
+        assert_eq!(before.len(), 8);
         assert!(reserve_writer(dir.path()).is_err());
-        assert_eq!(std::fs::read(staging.path()).unwrap(), b"active writer");
-        drop(staging);
+        assert_eq!(std::fs::read(active).unwrap(), before);
+        drop(writer);
         drop(lock);
+        assert_eq!(std::fs::read(old).unwrap(), b"unknown ownership");
         assert!(reserve_writer(dir.path()).is_ok());
     }
 
@@ -1412,7 +1460,8 @@ mod tests {
             let old = std::fs::read(&current).unwrap();
             let size = old.len() as u64;
             let target = catalog::entry_path(dir.path(), PackageKey::Versioned([9; 32]));
-            let (_lock, mut temp) = reserve_writer(dir.path()).unwrap();
+            let _lock = reserve_writer(dir.path()).unwrap();
+            let mut temp = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
             temp.write_all(&old).unwrap();
             assert!(catalog::publish(temp, dir.path(), &target, size).is_err());
             assert_eq!(std::fs::read(&current).unwrap(), old);

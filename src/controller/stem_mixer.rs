@@ -685,6 +685,59 @@ mod tests {
     }
 
     #[test]
+    fn prep_queue_order_filter_relocation_wav_never_overwrites_or_publishes_cancelled_work() {
+        if !isolated_cache(
+            "prep_queue_order_filter_relocation_wav_never_overwrites_or_publishes_cancelled_work",
+        ) {
+            return;
+        }
+        let root = cache_directory().unwrap();
+        let source = root.join("song.wav");
+        fs::write(&source, b"original").unwrap();
+        let expected = package(&source, 4410).media_sha256;
+        let out = root.join("song-stems");
+        let progress = AtomicU8::new(0);
+        let result = files::export(
+            &source,
+            &root,
+            expected,
+            &|| progress.load(Ordering::Relaxed) > 0,
+            &progress,
+        );
+        assert!(result.is_err() && !out.exists());
+        progress.store(0, Ordering::Relaxed);
+        let changed = std::cell::Cell::new(false);
+        let result = files::export(
+            &source,
+            &root,
+            expected,
+            &|| {
+                if progress.load(Ordering::Relaxed) == 99 && !changed.replace(true) {
+                    fs::write(&source, b"replaced").unwrap();
+                }
+                false
+            },
+            &progress,
+        );
+        assert!(changed.get() && result.is_err() && !out.exists());
+        fs::write(&source, b"original").unwrap();
+        let other = root.join("export");
+        fs::create_dir(&other).unwrap();
+        let dest = files::export(&source, &other, expected, &|| false, &progress).unwrap();
+        for name in NAMES {
+            let bytes = fs::read(dest.join(format!("{name}.wav"))).unwrap();
+            assert_eq!(&bytes[..4], b"RIFF");
+            assert_eq!(bytes.len(), 44 + 4410 * 4);
+            assert_eq!(&bytes[40..44], &(4410u32 * 4).to_le_bytes());
+        }
+        fs::create_dir(&out).unwrap();
+        fs::write(out.join("Vocals.wav"), b"existing").unwrap();
+        assert!(files::export(&source, &root, expected, &|| false, &progress).is_err());
+        assert_eq!(fs::read(out.join("Vocals.wav")).unwrap(), b"existing");
+        assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+        assert_eq!(fs::read(source).unwrap(), b"original");
+    }
+    #[test]
     fn prep_queue_order_filter_relocation_preload_and_prepare_use_own_catalog() {
         if !isolated_cache("prep_queue_order_filter_relocation_preload_and_prepare_use_own_catalog")
         {

@@ -172,7 +172,8 @@ impl Work {
             }
             3 => {
                 clear_cache().map_err(|e| e.to_string())?;
-                reply.message = "Stem cache cleared.".into();
+                reply.message =
+                    "Cleared unprotected stem sets. Active and pinned sets remain.".into();
             }
             4 | 5 => {
                 let (db, name, strips) = self.preset.take().ok_or("No preset selected")?;

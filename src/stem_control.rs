@@ -23,6 +23,7 @@ pub const RATE: u32 = 44_100;
 pub const NAMES: [&str; 4] = ["Vocals", "Drums", "Bass", "Other"];
 const MAX_LIVE_BYTES: u64 = 256 << 20;
 pub struct Audio {
+    _lease: drdjpro_ui_spike::prepared_stems::CacheLease,
     pub(crate) snapshot: StemSnapshot,
     pcm: Vec<[i16; 8]>,
     pub peaks: [[f32; 192]; 4],
@@ -32,6 +33,7 @@ pub struct Audio {
 }
 impl Audio {
     pub fn load(file: PreparedStems, cancel: impl Fn() -> bool) -> Result<Self, String> {
+        let lease = file.deck_lease();
         let snapshot = file.snapshot();
         let n = file.frame_count();
         if n > MAX_LIVE_BYTES / 16 {
@@ -66,6 +68,7 @@ impl Audio {
         })
         .map_err(|e| e.to_string())?;
         Ok(Self {
+            _lease: lease,
             snapshot,
             pcm,
             peaks,

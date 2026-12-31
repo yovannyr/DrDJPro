@@ -1,4 +1,4 @@
-use super::{reserve_writer, PreparedStems, Result};
+use super::{PreparedStems, Result};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -141,11 +141,13 @@ pub(super) fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
             .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
             && entry.file_type()?.is_dir()
         {
-            if let Ok(size) = super::bundle::directory_size(&entry.path()) {
+            if let Ok((size, _)) = super::bundle::inventory(&entry.path()) {
                 list.push((
                     entry
-                        .metadata()?
-                        .modified()
+                        .path()
+                        .join(super::bundle::MANIFEST)
+                        .metadata()
+                        .and_then(|m| m.modified())
                         .unwrap_or(SystemTime::UNIX_EPOCH),
                     entry.path(),
                     size,
@@ -171,7 +173,7 @@ pub(super) fn entries(cache: &Path) -> Result<Vec<(SystemTime, PathBuf, u64)>> {
     }
     Ok(list)
 }
-/// Number of completed sets and on-disk bytes currently retained.
+/// Number of cache slots and on-disk bytes, including incomplete sets.
 pub fn cache_usage() -> Result<(usize, u64)> {
     let list = entries(&cache_directory()?)?;
     Ok((list.len(), list.iter().map(|r| r.2).sum()))
@@ -182,15 +184,7 @@ pub fn clear_cache() -> Result<()> {
     if !cache.exists() {
         return Ok(());
     }
-    let _guard = reserve_writer(&cache)?;
-    for (_, path, _) in entries(&cache)? {
-        if path.is_dir() {
-            super::bundle::remove(&path)?;
-        } else {
-            fs::remove_file(path)?;
-        }
-    }
-    Ok(())
+    super::maintenance::clear(&cache)
 }
 #[cfg(feature = "ml-import")]
 pub(super) fn budget() -> Result<u64> {

@@ -207,3 +207,23 @@ fn lossless_rechecks_source_after_publication_scan() -> Result<()> {
     assert!(reopen(cache).is_err());
     Ok(())
 }
+
+#[test]
+fn lossless_recovers_even_if_cleanup_itself_is_interrupted() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cache = dir.path();
+    let partial = cache.join(PARTIAL);
+    let slot = path(cache, &[2; 32]);
+    for root in [&partial, &slot] {
+        fs::create_dir(root)?;
+        File::create_new(root.join(PENDING))?;
+    }
+    recover(cache)?;
+    assert!(!slot.exists() && !partial.exists());
+    let published = publish(cache, &[[0.25; 8]])?.path;
+    File::create_new(published.join(PENDING))?;
+    assert!(reopen(cache).is_err());
+    recover(cache)?;
+    assert!(!published.exists());
+    Ok(())
+}
