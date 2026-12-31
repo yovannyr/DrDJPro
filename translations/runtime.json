@@ -3380,5 +3380,7 @@
   ["Stem solo · Drums", "Stem-Solo · Schlagzeug", "Solo de stem · Batería", "Stem solo · Drums"],
   ["Stem solo · Bass", "Stem-Solo · Bass", "Solo de stem · Bajo", "Stem solo · Bass"],
   ["Stem solo · Other", "Stem-Solo · Übrige", "Solo de stem · Otros", "Stem solo · Other"],
-  ["Stem buttons need a MIDI note or CC.", "Stem-Tasten benötigen eine MIDI-Note oder CC.", "Los botones de stems requieren una nota MIDI o CC.", "Stem buttons need a MIDI note or CC."]
+  ["Stem buttons need a MIDI note or CC.", "Stem-Tasten benötigen eine MIDI-Note oder CC.", "Los botones de stems requieren una nota MIDI o CC.", "Stem buttons need a MIDI note or CC."],
+  ["End hook practice and release its pads first.", "Zuerst die Hook-Übung beenden und die Pads loslassen.", "Termina la práctica de hooks y suelta los pads primero.", "End hook practice and release its pads first."],
+  ["Exit MC4000 stem pad mode before starting hook practice.", "Vor der Hook-Übung den MC4000-Stem-Pad-Modus beenden.", "Sal del modo de pads de stems del MC4000 antes de iniciar la práctica de hooks.", "Exit MC4000 stem pad mode before starting hook practice."]
 ]

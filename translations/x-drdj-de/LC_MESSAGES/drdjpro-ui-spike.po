@@ -7259,3 +7259,15 @@ msgstr "Außerhalb des Mixers: F5–F8 stumm oder aktive Sologruppe ändern · F
 
 msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
 msgstr "Stem-Tasten nutzen Noten oder CC (unter 64 aus). Nach Zuordnung oder Neuverbindung einmal loslassen. Noten-LEDs zeigen aktive Pads, Solos und Originalwiedergabe."
+
+msgid "MC4000 stem pads"
+msgstr "MC4000-Stem-Pads"
+
+msgid "Return to previous pad mode"
+msgstr "Zum vorherigen Pad-Modus zurückkehren"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Pads 1–4 für Stems verwenden"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"

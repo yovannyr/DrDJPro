@@ -506,7 +506,7 @@ export component AppWindow inherits Window {
     private property <bool> fluid-studio: root.view-mode == LayoutMode.Fluid && !root.four-decks && root.fluid-roomy;
     private property <bool> fluid-roomy: root.fluid-window-width >= (root.four-decks ? 1366px : 1330px);
     private property <length> fluid-pair-extra: root.fluid-roomy ? 0px : 104px;
-    private property <bool> stems-visible: StemDialog.left-stems.phase != StemPhase.empty || StemDialog.right-stems.phase != StemPhase.empty;
+    private property <bool> stems-visible: StemDialog.mc-left || StemDialog.mc-right || StemDialog.left-stems.phase != StemPhase.empty || StemDialog.right-stems.phase != StemPhase.empty;
     private property <bool> inline-stems: root.fluid-window-width >= 1330px;
     private property <length> stem-height: root.inline-stems ? 26px : 54px;
     private property <length> fluid-available: root.fluid-window-height - (root.stems-visible ? root.stem-height + 4px : 0px);
@@ -1635,7 +1635,7 @@ export component AppWindow inherits Window {
                 cancel-section => { root.cancel-section-jump(0); }
             row: 0; col: 0;
 
-                pad-sampler: root.left-pad-sampler; pad-mode => { root.pad-mode(0,true,false); }
+                pad-stems: StemDialog.mc-left; pad-sampler: root.left-pad-sampler; pad-mode => { root.pad-mode(0,true,false); }
                 platter-mouse-owned: root.left-platter-mouse-owned;
                 scratch-pointer(action, x, y) => { root.virtual-platter-pointer(0, action, x, y); }
                 deck-label: @tr("DECK A"); controller-mode: root.virtual-decks-visible; accent: DjTheme.deck-a; track-title: root.left-display-title; time-text: root.left-time;
@@ -1692,7 +1692,7 @@ export component AppWindow inherits Window {
                 cancel-section => { root.cancel-section-jump(1); }
             row: 0; col: 1;
 
-                pad-sampler: root.right-pad-sampler; pad-mode => { root.pad-mode(1,true,false); }
+                pad-stems: StemDialog.mc-right; pad-sampler: root.right-pad-sampler; pad-mode => { root.pad-mode(1,true,false); }
                 platter-mouse-owned: root.right-platter-mouse-owned;
                 scratch-pointer(action, x, y) => { root.virtual-platter-pointer(1, action, x, y); }
                 deck-label: @tr("DECK B"); controller-mode: root.virtual-decks-visible; accent: DjTheme.deck-b; track-title: root.right-display-title; time-text: root.right-time;
@@ -2414,8 +2414,8 @@ Rectangle {
         // beside the library and the first track's drag origin unchanged.
         if root.stems-visible : HorizontalLayout {
             height: root.stem-height; spacing: 8px;
-            StemDeckBar { inline-bar: root.inline-stems; side: 0; state: StemDialog.left-stems; }
-            StemDeckBar { inline-bar: root.inline-stems; side: 1; state: StemDialog.right-stems; }
+            StemDeckBar { mc-connected: root.mc4000-connected; inline-bar: root.inline-stems; side: 0; state: StemDialog.left-stems; }
+            StemDeckBar { mc-connected: root.mc4000-connected; inline-bar: root.inline-stems; side: 1; state: StemDialog.right-stems; }
         }
         HorizontalLayout { height: 24px; spacing: 6px;
             if root.view-mode == LayoutMode.Classic || root.modern-library-open : CrateFooter {

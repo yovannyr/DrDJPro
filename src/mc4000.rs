@@ -282,7 +282,32 @@ fn pad_color(tint: slint::Color) -> u8 {
         .unwrap()
         .0
 }
-fn feedback_messages(ui: &crate::AppWindow) -> [[u8; 3]; FEEDBACK_MESSAGES] {
+fn stem_leds(view: crate::StemDeckState) -> [u8; 4] {
+    use crate::{StemLane, StemPhase};
+    match view.phase {
+        StemPhase::Ready => {
+            [view.vocals, view.drums, view.bass, view.other].map(|lane| match lane {
+                StemLane::On => 1,
+                StemLane::Muted => 2,
+                StemLane::Solo => 3,
+                StemLane::Off => 0,
+            })
+        }
+        // Progress uses a partial blue bar. A ready mix never has unlit
+        // pads, so the two patterns stay distinct without a flashing timer.
+        StemPhase::Checking | StemPhase::Preparing => {
+            let count = 1 + (view.progress.clamp(0, 99) as usize * 3 / 100);
+            std::array::from_fn(|i| u8::from(i < count))
+        }
+        _ => [0; 4],
+    }
+}
+fn stem_modes(ui: &crate::AppWindow) -> [bool; 2] {
+    use slint::ComponentHandle;
+    let d = ui.global::<crate::StemDialog>();
+    [d.get_mc_left(), d.get_mc_right()]
+}
+pub(crate) fn feedback_messages(ui: &crate::AppWindow) -> [[u8; 3]; FEEDBACK_MESSAGES] {
     use slint::Model;
     let decks = [
         (
@@ -310,6 +335,9 @@ fn feedback_messages(ui: &crate::AppWindow) -> [[u8; 3]; FEEDBACK_MESSAGES] {
             ui.get_right_hot_cues(),
         ),
     ];
+    use slint::ComponentHandle;
+    let stems = ui.global::<crate::StemDialog>();
+    let modes = stem_modes(ui);
     let mut messages = [[0; 3]; FEEDBACK_MESSAGES];
     for (deck, (playing, loaded, keylock, monitor, fx, cues)) in decks.into_iter().enumerate() {
         let channel = deck as u8;
@@ -325,8 +353,17 @@ fn feedback_messages(ui: &crate::AppWindow) -> [[u8; 3]; FEEDBACK_MESSAGES] {
         {
             messages[deck * 9 + index] = [status, note, if active { 127 } else { 0 }];
         }
+        let colors = modes[deck].then(|| {
+            stem_leds(if deck == 0 {
+                stems.get_left_stems()
+            } else {
+                stems.get_right_stems()
+            })
+        });
         for slot in 0..4 {
-            let color = if [ui.get_left_pad_sampler(), ui.get_right_pad_sampler()][deck] {
+            let color = if let Some(colors) = colors {
+                colors[slot]
+            } else if [ui.get_left_pad_sampler(), ui.get_right_pad_sampler()][deck] {
                 ui.get_sampler_slots().row_data(slot).map_or(0, |sample| {
                     if !ui.get_sampler_ready() || sample.busy || !sample.loaded {
                         0
@@ -372,7 +409,17 @@ fn feedback_messages(ui: &crate::AppWindow) -> [[u8; 3]; FEEDBACK_MESSAGES] {
         .into_iter()
         .enumerate()
     {
-        messages[30 + deck] = [0x9a + deck as u8, 127, if sampler { 3 } else { 1 }];
+        messages[30 + deck] = [
+            0x9a + deck as u8,
+            127,
+            if modes[deck] {
+                2
+            } else if sampler {
+                3
+            } else {
+                1
+            },
+        ];
     }
     for slot in 0..4 {
         let ready = ui.get_sampler_ready()
@@ -685,9 +732,15 @@ impl Input {
         };
         let now = std::time::Instant::now();
         let result = (|| {
-            if let Some(messages) = self.greeting.messages(now) {
-                for message in messages {
-                    output.send(&message).map_err(|error| error.to_string())?;
+            if self.greeting.last != Some(GREETING_STEPS) && stem_modes(ui).contains(&true) {
+                self.greeting.last = Some(GREETING_STEPS);
+                self.feedback = Feedback::default();
+            }
+            if self.greeting.last != Some(GREETING_STEPS) {
+                if let Some(messages) = self.greeting.messages(now) {
+                    for message in messages {
+                        output.send(&message).map_err(|error| error.to_string())?;
+                    }
                 }
             }
             if self.greeting.last == Some(GREETING_STEPS) {
@@ -974,6 +1027,44 @@ fn hardware_meters(ui: &crate::AppWindow) -> [(f32, bool); 2] {
     })
 }
 pub fn apply(ui: &crate::AppWindow, command: Command) {
+    use slint::ComponentHandle;
+    let pad = match &command {
+        Command::DeckPadVelocity(deck, slot, _) => Some((*deck, *slot, true, false)),
+        Command::HotCue(deck, slot, held, delete) => Some((*deck, *slot, *held, *delete)),
+        _ => None,
+    };
+    if let Some((deck, slot, held, delete)) = pad {
+        ui.invoke_controller_cancel_load_gesture();
+        let previous = ui.get_midi_pad_velocity();
+        if let Command::DeckPadVelocity(_, _, v) = &command {
+            ui.set_midi_pad_velocity(i32::from(*v));
+        }
+        let handled =
+            ui.global::<crate::StemDialog>()
+                .invoke_mc_pad(deck as i32, slot as i32, held, delete);
+        ui.set_midi_pad_velocity(previous);
+        if handled {
+            return;
+        }
+    }
+    apply_shared(ui, command)
+}
+
+/// Ordinary actions shared by the Denon and other mapped MIDI inputs.
+/// Only the manufacturer's pad notes go through the Denon stem selector.
+pub(crate) fn apply_mapped(ui: &crate::AppWindow, command: Command) {
+    if let Command::PadMode(deck, held) = &command {
+        // Mapped notes have their own edge detection and hold count. Never
+        // change the physical Denon's debounce state on a generic release.
+        if *held && !stem_modes(ui).get(*deck).copied().unwrap_or(false) {
+            ui.invoke_controller_cancel_load_gesture();
+            ui.invoke_pad_mode(*deck as i32, true, false);
+        }
+        return;
+    }
+    apply_shared(ui, command)
+}
+fn apply_shared(ui: &crate::AppWindow, command: Command) {
     if !matches!(&command, Command::Load(_)) {
         ui.invoke_controller_cancel_load_gesture();
     }

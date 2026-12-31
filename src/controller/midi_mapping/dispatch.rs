@@ -524,5 +524,5 @@ fn hold_with_velocity(ui: &AppWindow, b: Binding, on: bool, holds: &mut Holds, v
         }
         _ => return,
     };
-    mc4000::apply(ui, c);
+    mc4000::apply_mapped(ui, c);
 }

@@ -7259,3 +7259,15 @@ msgstr "Outside mixer: F5–F8 mute or edit active solo group · F9 original · 
 
 msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
 msgstr "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+
+msgid "MC4000 stem pads"
+msgstr "MC4000 stem pads"
+
+msgid "Return to previous pad mode"
+msgstr "Return to previous pad mode"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Use pads 1–4 for stems"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"

@@ -7259,3 +7259,15 @@ msgstr "Fuera del mezclador: F5–F8 silenciar o modificar el grupo solista acti
 
 msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
 msgstr "Los botones de stems usan notas o CC (menos de 64 apaga). Suéltalos una vez tras asignarlos o reconectar. Los LED de notas indican pads activos, solos y reproducción original."
+
+msgid "MC4000 stem pads"
+msgstr "Pads de stems del MC4000"
+
+msgid "Return to previous pad mode"
+msgstr "Volver al modo de pads anterior"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Usar pads 1–4 para stems"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"

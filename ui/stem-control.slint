@@ -14,6 +14,10 @@ export global StemDialog {
     in property <StemDeckState> left-stems;
     in property <StemDeckState> right-stems;
     callback deck-action(int, int);
+    in property <bool> mc-left;
+    in property <bool> mc-right;
+    callback toggle-mc(int);
+    callback mc-pad(int,int,bool,bool) -> bool;
     in property <[StemQueueRow]> queue-rows;
     in property <[string]> pin-names;
     in-out property <int> pin-index;
@@ -39,6 +43,8 @@ export global StemDialog {
 // 5 opens the deck's editor, 6 cancels only this renderer's current load.
 export component StemDeckBar inherits Rectangle {
     in property <bool> inline-bar;
+    in property <bool> mc-connected;
+    private property <bool> mc-active: root.side == 0 ? StemDialog.mc-left : StemDialog.mc-right;
     private property <length> heading-width: root.inline-bar ? root.width - (root.working ? 348px : 400px) : root.width;
     in property <int> side;
     in property <StemDeckState> state;
@@ -63,6 +69,13 @@ export component StemDeckBar inherits Rectangle {
                     MessageText.display(root.state.reason.starts-with("Prepared stems unavailable (") ? "Extraction unavailable" : root.state.reason));
             accessible-description: MessageText.display(root.state.reason);
             clicked => { StemDialog.deck-action(root.side, 5); }
+        }
+        if root.mc-connected : DjButton {
+            text: root.mc-active ? "MC ✓" : "MC";
+            primary: root.mc-active;
+            accessible-label: root.deck-name + " · " + @tr("MC4000 stem pads");
+            accessible-description: root.mc-active ? @tr("Return to previous pad mode") : @tr("Use pads 1–4 for stems");
+            clicked => { StemDialog.toggle-mc(root.side); }
         }
         if root.working : DjButton {
             text: "× " + @tr("Cancel"); accessible-label: root.deck-name + " · " + @tr("Cancel");

@@ -854,6 +854,175 @@ mod tests {
     }
 
     #[test]
+    fn stem_pads_denon_banks_shift_velocity_and_return() {
+        if !isolated_cache("stem_pads_denon_banks_shift_velocity_and_return") {
+            return;
+        }
+        use crate::mc4000::{apply, apply_mapped, decode, feedback_messages, Command};
+        i_slint_backend_testing::init_no_event_loop();
+        let cache = cache_directory().unwrap();
+        let file = crate::test_support::wav_file(8100, 4800);
+        let path = file.path().canonicalize().unwrap();
+        crate::portable_set::fixture_frames(&cache, &path, 4410);
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _out) = rodio::mixer::mixer(2, 48000);
+        let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48000));
+        let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+        c.storage_ready.set(true);
+        c.library.borrow_mut().insert([path.clone()]);
+        c.library
+            .borrow_mut()
+            .set_hot_cue(
+                &path,
+                0,
+                Some(
+                    crate::hot_cues::HotCue::new(Duration::from_millis(10), "Cue".into(), 0x336699)
+                        .unwrap(),
+                ),
+            )
+            .unwrap();
+        engine.load_a(&path).unwrap();
+        engine.load_b(&path).unwrap();
+        let d = ui.global::<StemDialog>();
+        let midi = |bytes: [u8; 3]| apply(&ui, decode(&bytes).unwrap());
+        d.invoke_toggle_mc(0);
+        assert!(!d.get_mc_left());
+        ui.set_mc4000_connected(true);
+        ui.set_audio_enabled(true);
+        c.poll_stems();
+        d.invoke_toggle_mc(0);
+        assert!(d.get_mc_left() && !d.get_mc_right());
+        assert_eq!(
+            &feedback_messages(&ui)[5..9],
+            &[[0x94, 20, 1], [0x94, 21, 0], [0x94, 22, 0], [0x94, 23, 0]]
+        );
+        midi([0x94, 20, 100]);
+        wait(&c, || {
+            d.get_left_stems().phase == StemPhase::Ready
+                && d.get_right_stems().phase == StemPhase::Ready
+        });
+        midi([0x94, 20, 127]);
+        assert!(!d.get_left_stems().edited, "held while loading");
+        midi([0x84, 20, 64]);
+        ui.invoke_pad_mode(1, true, false);
+        d.invoke_toggle_mc(1);
+        assert!(d.get_mc_right());
+        for side in [0u8, 1] {
+            let channel = 0x94 + side;
+            let base = 5 + 9 * side as usize;
+            for (slot, velocity) in [1, 64, 126, 127].into_iter().enumerate() {
+                let note = 20 + slot as u8;
+                let before = feedback_messages(&ui);
+                assert_eq!(before[base + slot], [channel, note, 1]);
+                midi([channel, note, velocity]);
+                midi([channel, note, 127]);
+                let after = feedback_messages(&ui);
+                assert_eq!(after[base + slot], [channel, note, 2]);
+                assert_eq!(after[5 + 9 * (1 - side as usize) + slot][2], 1);
+                midi([channel, note, 0]);
+                midi([channel, note, 127]);
+                midi([channel - 16, note, 111]);
+                assert_eq!(feedback_messages(&ui)[base + slot][2], 1);
+            }
+            midi([0x9f, 50, 127]);
+            midi([channel, 28, 127]);
+            midi([channel, 20, 1]);
+            midi([channel, 28, 0]);
+            midi([0x8f, 50, 0]);
+            midi([channel, 20, 127]);
+            midi([channel - 16, 20, 0]);
+            assert_eq!(feedback_messages(&ui)[base][2], 1);
+            assert!(c.library.borrow().hot_cues(&path).slots()[0].is_some());
+        }
+        assert!(!engine.snapshot(DeckId::A).playing && !engine.snapshot(DeckId::B).playing);
+        assert!(c.hot_cue_holds.borrow().iter().all(Option::is_none));
+        assert!((0..4).all(|slot| !engine.sampler().active(slot)));
+        d.invoke_deck_action(1, 7);
+        let leds = feedback_messages(&ui);
+        assert_eq!(
+            &leds[14..18],
+            &[[0x95, 20, 3], [0x95, 21, 2], [0x95, 22, 2], [0x95, 23, 2]]
+        );
+        assert_eq!(&leds[30..32], &[[0x9a, 127, 2], [0x9b, 127, 2]]);
+        d.invoke_deck_action(1, 4);
+        d.invoke_toggle_mc(1);
+        assert!(ui.get_right_pad_sampler());
+        assert_eq!(feedback_messages(&ui)[31], [0x9b, 127, 3]);
+        // A generic controller's Hot Cue must not become a Denon stem event.
+        apply_mapped(&ui, Command::DeckPadVelocity(0, 0, 99));
+        assert!(engine.snapshot(DeckId::A).playing);
+        apply_mapped(&ui, Command::HotCue(0, 0, false, false));
+        assert!(!engine.snapshot(DeckId::A).playing && !d.get_left_stems().edited);
+        apply_mapped(&ui, Command::PadMode(0, true));
+        apply_mapped(&ui, Command::PadMode(0, false));
+        assert!(d.get_mc_left());
+        d.invoke_toggle_mc(0);
+        apply_mapped(&ui, Command::HotCue(0, 0, true, false));
+        d.invoke_toggle_mc(0);
+        assert!(engine.snapshot(DeckId::A).playing);
+        apply_mapped(&ui, Command::HotCue(0, 0, false, false));
+        assert!(!engine.snapshot(DeckId::A).playing);
+        let old = Instant::now() - Duration::from_secs(1);
+        c.with_midi_time(old, || midi([0x9a, 127, 127]));
+        apply_mapped(&ui, Command::PadMode(0, false));
+        midi([0x9a, 127, 127]);
+        midi([0x8a, 127, 0]);
+        assert!(d.get_mc_left());
+        let press = Instant::now();
+        let hit = Instant::now();
+        std::thread::sleep(Duration::from_millis(1));
+        c.with_midi_time(press, || midi([0x9a, 127, 127]));
+        c.with_midi_time(hit, || midi([0x94, 20, 127]));
+        assert!(!d.get_mc_left() && engine.snapshot(DeckId::A).playing);
+        midi([0x9a, 127, 0]);
+        midi([0x94, 20, 0]);
+        d.invoke_toggle_mc(0);
+        // A guarded Denon note cannot own a mapped cue on the same slot.
+        midi([0x94, 20, 127]);
+        d.invoke_toggle_mc(0);
+        apply_mapped(&ui, Command::HotCue(0, 0, true, false));
+        d.invoke_toggle_mc(0);
+        assert!(engine.snapshot(DeckId::A).playing);
+        midi([0x94, 20, 0]);
+        d.invoke_toggle_mc(0);
+        midi([0x94, 20, 127]);
+        midi([0x94, 20, 0]);
+        assert!(engine.snapshot(DeckId::A).playing);
+        apply_mapped(&ui, Command::HotCue(0, 0, false, false));
+        assert!(!engine.snapshot(DeckId::A).playing);
+        d.invoke_toggle_mc(0);
+        d.invoke_deck_action(0, 4);
+        // Return with pad down: no new cue, delete, or sample before release.
+        midi([0x94, 20, 122]);
+        d.invoke_toggle_mc(0);
+        assert!(!d.get_mc_left());
+        midi([0x94, 20, 127]);
+        midi([0x94, 28, 127]);
+        midi([0x94, 20, 0]);
+        midi([0x94, 28, 0]);
+        assert!(!engine.snapshot(DeckId::A).playing);
+        assert!(c.library.borrow().hot_cues(&path).slots()[0].is_some());
+        midi([0x94, 20, 127]);
+        assert!(engine.snapshot(DeckId::A).playing);
+        d.invoke_toggle_mc(0);
+        assert!(!engine.snapshot(DeckId::A).playing);
+        midi([0x94, 20, 127]);
+        assert_eq!(d.get_left_stems().vocals, StemLane::Muted);
+        midi([0x84, 20, 0]);
+        midi([0x94, 20, 50]);
+        c.mc4000_release_holds();
+        c.mc4000_release_holds();
+        assert!(!d.get_mc_left() && !ui.get_right_pad_sampler());
+        midi([0x94, 20, 127]);
+        assert!(!engine.snapshot(DeckId::A).playing);
+        midi([0x84, 20, 127]);
+        midi([0x94, 20, 127]);
+        assert!(engine.snapshot(DeckId::A).playing);
+        midi([0x84, 20, 0]);
+        assert!(!engine.snapshot(DeckId::A).playing);
+    }
+
+    #[test]
     fn deck_bar_keyboard_mouse_status_and_translation_without_hardware() {
         use i_slint_backend_testing::ElementHandle;
         use slint::platform::{Key, WindowEvent};

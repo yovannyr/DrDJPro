@@ -45,6 +45,7 @@ mod set_planning;
 mod set_timeline;
 mod source_monitor;
 mod stem_mixer;
+mod stem_pads;
 mod stream_catalog;
 mod tempo_comparison;
 mod tempo_sync;
@@ -3957,7 +3958,8 @@ impl AudioController {
     /// hold persists. GUI-held nudges are left untouched and remain effective.
     pub fn mc4000_release_holds(&self) {
         self.finish_pad_recording();
-        *self.pad_routing.borrow_mut() = crate::pad_mode::Routing::default();
+        let practice = self.hook_practice.borrow_mut().release_pads();
+        self.pad_routing.borrow_mut().reset_hardware(practice);
         self.publish_pad_modes();
         {
             let mut s = self.sampler.borrow_mut();
@@ -5332,38 +5334,108 @@ impl AudioController {
     fn publish_pad_modes(&self) {
         if let Some(ui) = self.ui.upgrade() {
             let routing = self.pad_routing.borrow();
+            let d = ui.global::<crate::StemDialog>();
+            d.set_mc_left(routing.stems(0));
+            d.set_mc_right(routing.stems(1));
             ui.set_left_pad_sampler(routing.mode(0) == crate::pad_mode::Mode::Sampler);
             ui.set_right_pad_sampler(routing.mode(1) == crate::pad_mode::Mode::Sampler);
         }
     }
-    fn toggle_pad_mode(&self, deck: usize) -> Result<(), String> {
+    fn release_deck_pads(&self, deck: usize, denon_only: bool) -> Result<(), String> {
         let id = if deck == 0 { DeckId::A } else { DeckId::B };
         // Nur der physische Hold gehoert zum umgeschalteten Pad. GUI/Keyboard
         // bleiben Hot Cues und behalten ihre eigene Input-Ownership.
         let slot = self.hot_cue_holds.borrow()[deck].as_ref().map(|s| s.slot);
-        let release = slot.map_or(Ok(()), |slot| self.hold_hot_cue(id, slot as i32, false, 16));
+        let release = slot
+            .filter(|&slot| !denon_only || self.pad_routing.borrow().denon_owns(deck, slot))
+            .map_or(Ok(()), |slot| self.hold_hot_cue(id, slot as i32, false, 16));
         {
             let mut s = self.sampler.borrow_mut();
             for slot in 0..crate::sampler::SLOT_COUNT {
-                if s.owners[slot] == crate::sampler::Owner::DeckPads(deck) {
+                if s.owners[slot] == crate::sampler::Owner::DeckPads(deck)
+                    || (!denon_only
+                        && s.owners[slot] == crate::sampler::Owner::MappedDeckPads(deck))
+                {
                     s.shared.stop(slot);
                     s.owners[slot] = crate::sampler::Owner::None;
                 }
             }
         }
-        self.pad_routing.borrow_mut().toggle(deck);
-        self.publish_pad_modes();
         self.publish_sampler();
         release
     }
+    fn toggle_pad_mode(&self, deck: usize) -> Result<(), String> {
+        if self.pad_routing.borrow().stems(deck) {
+            self.pad_routing.borrow_mut().set_stems_at(
+                deck,
+                false,
+                self.midi_onset
+                    .get()
+                    .unwrap_or_else(std::time::Instant::now),
+            );
+            self.publish_pad_modes();
+            return Ok(());
+        }
+        let release = self.release_deck_pads(deck, false);
+        self.pad_routing.borrow_mut().toggle(deck);
+        self.publish_pad_modes();
+        release
+    }
+    fn controller_pad(&self, deck: usize, slot: usize, held: bool, delete: bool, denon: bool) {
+        if self.practice_pad(deck, slot, held, delete) {
+            return;
+        }
+        let action = self
+            .pad_routing
+            .borrow_mut()
+            .pad_from(deck, slot, held, delete, denon);
+        let id = if deck == 0 { DeckId::A } else { DeckId::B };
+        let result = match action {
+            Some(crate::pad_mode::Action::Cue {
+                held: true,
+                delete: true,
+            }) => self
+                .hold_hot_cue(id, slot as i32, false, 16)
+                .and_then(|()| self.change_hot_cue(id, slot as i32, true)),
+            Some(crate::pad_mode::Action::Cue { held, .. }) => {
+                self.hold_hot_cue(id, slot as i32, held, 16)
+            }
+            Some(crate::pad_mode::Action::Sample { play }) => {
+                let result = self.sampler_action(slot as i32, if play { 0 } else { 1 }, true);
+                if result.is_ok() && play {
+                    self.sampler.borrow_mut().owners[slot] =
+                        if self.pad_routing.borrow().denon_owns(deck, slot) {
+                            crate::sampler::Owner::DeckPads(deck)
+                        } else {
+                            crate::sampler::Owner::MappedDeckPads(deck)
+                        };
+                }
+                self.publish_sampler();
+                result
+            }
+            None => Ok(()),
+        };
+        if let Err(error) = result {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_status(error.into());
+            }
+        }
+        self.refresh();
+    }
     fn wire_hot_cues(self: &Rc<Self>, ui: &AppWindow) {
+        self.wire_stem_pads(ui);
         let weak = Rc::downgrade(self);
         ui.on_pad_mode(move |deck, held, hardware| {
             let Some(c) = weak.upgrade() else { return };
             let Ok(deck @ 0..=1) = usize::try_from(deck) else {
                 return;
             };
-            let toggle = !hardware || c.pad_routing.borrow_mut().mode_edge(deck, held);
+            // Consume stale edges for debouncing but never let a queued
+            // pre-selection press undo a newer bank selection.
+            let toggle = !hardware || {
+                let mut pads = c.pad_routing.borrow_mut();
+                pads.mode_edge(deck, held) && !pads.stale_mode(deck, c.midi_onset.get())
+            };
             if toggle {
                 if let Err(error) = c.toggle_pad_mode(deck) {
                     if let Some(ui) = c.ui.upgrade() {
@@ -5381,37 +5453,7 @@ impl AudioController {
             else {
                 return;
             };
-            if c.practice_pad(deck, slot, held, delete) {
-                return;
-            }
-            let action = c.pad_routing.borrow_mut().pad(deck, slot, held, delete);
-            let id = if deck == 0 { DeckId::A } else { DeckId::B };
-            let result = match action {
-                Some(crate::pad_mode::Action::Cue {
-                    held: true,
-                    delete: true,
-                }) => c
-                    .hold_hot_cue(id, slot as i32, false, 16)
-                    .and_then(|()| c.change_hot_cue(id, slot as i32, true)),
-                Some(crate::pad_mode::Action::Cue { held, .. }) => {
-                    c.hold_hot_cue(id, slot as i32, held, 16)
-                }
-                Some(crate::pad_mode::Action::Sample { play }) => {
-                    let result = c.sampler_action(slot as i32, if play { 0 } else { 1 }, true);
-                    if result.is_ok() && play {
-                        c.sampler.borrow_mut().owners[slot] = crate::sampler::Owner::DeckPads(deck);
-                    }
-                    c.publish_sampler();
-                    result
-                }
-                None => Ok(()),
-            };
-            if let Err(error) = result {
-                if let Some(ui) = c.ui.upgrade() {
-                    ui.set_status(error.into());
-                }
-            }
-            c.refresh();
+            c.controller_pad(deck, slot, held, delete, false);
         });
         let engine = Rc::clone(&self.engine);
         let weak_ui = ui.as_weak();
@@ -12521,6 +12563,22 @@ pub(crate) mod tests {
             midi([0x84 + deck, 20, 0]);
             assert!(!engine.snapshot(id).playing);
         }
+        // Entering the Denon overlay cannot stop a voice triggered by a
+        // separately mapped pad, even on the same logical deck.
+        ui.set_mc4000_connected(true);
+        ui.invoke_pad_mode(1, true, false);
+        crate::mc4000::apply_mapped(&ui, crate::mc4000::Command::DeckPadVelocity(1, 1, 92));
+        crate::mc4000::apply_mapped(&ui, crate::mc4000::Command::HotCue(1, 1, false, false));
+        output.by_ref().take(128).for_each(drop);
+        assert!(engine.sampler().active(1));
+        let stems = ui.global::<crate::StemDialog>();
+        stems.invoke_toggle_mc(1);
+        assert!(stems.get_mc_right() && engine.sampler().active(1));
+        stems.invoke_toggle_mc(1);
+        assert!(engine.sampler().active(1));
+        ui.invoke_pad_mode(1, true, false);
+        assert!(!engine.sampler().active(1));
+        ui.set_mc4000_connected(false);
         // Two decks share the bank, but mode changes stop only that deck's voices.
         ui.invoke_pad_mode(0, true, false);
         ui.invoke_pad_mode(1, true, false);
