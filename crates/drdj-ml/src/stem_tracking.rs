@@ -15,6 +15,8 @@ use std::{
     sync::Arc,
 };
 
+mod segment;
+
 const FFT: usize = 4096;
 const HOP: usize = 1024;
 const FRAMES: usize = 512;

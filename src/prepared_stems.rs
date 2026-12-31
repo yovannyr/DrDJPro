@@ -5,6 +5,10 @@ mod bundle;
 pub use bundle::ProgressivePages;
 pub use bundle::{DeckIndex, DeckPages, IndexedDeck, Meter as StemMeter, PAGE_FRAMES};
 mod catalog;
+#[cfg(feature = "ml-import")]
+mod demand;
+#[cfg(feature = "ml-import")]
+pub use demand::{DemandStream, Segment, DEMAND_CAPACITY};
 mod maintenance;
 pub use maintenance::{pin_playlist, pinned_playlists, CacheLease};
 mod stage;
