@@ -72,6 +72,7 @@ mod set_planner;
 mod set_timeline;
 mod source_monitor;
 mod stem_control;
+mod stem_diagnostics;
 mod sync_control;
 mod table_columns;
 mod tempo;
@@ -97,6 +98,16 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Err(error) = result {
             eprintln!("Crash subsystem failed: {error}");
             std::process::exit(70);
+        }
+        return Ok(());
+    }
+    if let Some(result) = stem_diagnostics::dispatch() {
+        match result {
+            Ok(report) => println!("{report}"),
+            Err(error) => {
+                eprintln!("Stem check failed: {error}");
+                std::process::exit(1);
+            }
         }
         return Ok(());
     }

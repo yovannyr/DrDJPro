@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 
 from desktop import APP, ROOT
+from stem_checks import check_cache, check_files, fixture, inventory, offline_env, verify_offline
 
 
 def verify_exe(exe):
@@ -19,6 +20,7 @@ def verify_exe(exe):
     assert info["profile"] == "release"
     if os.environ.get("GITHUB_SHA"):
         assert info["commit"] == os.environ["GITHUB_SHA"]
+    verify_offline(exe)
     report = subprocess.check_output([exe, "--analyze", ROOT / "tests/fixtures/tone-9s.mp3"],
                                      timeout=60, text=True)
     assert "frames=" in report and "rate=" in report, report
@@ -39,12 +41,20 @@ def windows(msi, work, upgrade):
         pass
     if folder.exists() or shortcut.exists():
         raise RuntimeError("Test requires a clean profile without an existing Dr. DJ Pro installation")
-    subprocess.run(["msiexec", "/i", msi, "/qn", "/norestart", "/l*v", work / "install.log"], check=True)
+    # Same external files and cache path across the whole MSI lifecycle.
+    source, bundle, pcm = fixture(work)
+    before = inventory(source, bundle)
+    env = offline_env(bundle.parent)
+    subprocess.run(["msiexec", "/i", msi, "/qn", "/norestart", "/l*v", work / "install.log"], check=True, env=env)
     installed = msi
     try:
         if upgrade:
-            subprocess.run(["msiexec", "/i", upgrade, "/qn", "/norestart", "/l*v", work / "upgrade.log"], check=True)
+            check_files(folder.rglob("*"))
+            verify_exe(exe)
+            check_cache(exe, source, bundle.parent, pcm)
+            subprocess.run(["msiexec", "/i", upgrade, "/qn", "/norestart", "/l*v", work / "upgrade.log"], check=True, env=env)
             installed = upgrade
+        check_files(folder.rglob("*"))
         assert shortcut.is_file() and (folder / "Licenses.txt").is_file()
         for name in ("vcruntime140.dll", "DrDJCast.exe", "projectM-4.dll", "glew32.dll",
                      "libprojectM-4.1.8.tar.gz", "Visualizer-Licenses.txt"):
@@ -60,8 +70,13 @@ def windows(msi, work, upgrade):
             f.seek(pe + 24 + 68)
             assert struct.unpack("<H", f.read(2))[0] == 2, "Expected Windows GUI subsystem"
         verify_exe(exe)
+        check_cache(exe, source, bundle.parent, pcm)
+        if inventory(source, bundle) != before:
+            raise ValueError("Installer changed an external original or stem package")
     finally:
-        subprocess.run(["msiexec", "/x", installed, "/qn", "/norestart", "/l*v", work / "uninstall.log"], check=True)
+        subprocess.run(["msiexec", "/x", installed, "/qn", "/norestart", "/l*v", work / "uninstall.log"], check=True, env=env)
+    if inventory(source, bundle) != before:
+        raise ValueError("Uninstaller changed an external original or stem package")
     assert not exe.exists() and not shortcut.exists() and not (folder / "DrDJCast.exe").exists()
 
 
@@ -73,6 +88,7 @@ def mac(dmg, work):
         # Verify the same operation as dragging the application into Applications.
         app = work / f"{APP}.app"
         shutil.copytree(mount / app.name, app, symlinks=True)
+        check_files(app.rglob("*"))
         assert (mount / "Applications").readlink() == Path("/Applications")
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         assert info["CFBundleDisplayName"] == APP
@@ -95,6 +111,8 @@ def linux(deb):
     try:
         subprocess.run(["desktop-file-validate", "/usr/share/applications/dr-dj-pro.desktop"], check=True)
         assert Path("/usr/share/icons/hicolor/512x512/apps/dr-dj-pro.png").is_file()
+        paths = subprocess.check_output(["dpkg-query", "-L", "dr-dj-pro"], text=True)
+        check_files(map(Path, paths.splitlines()))
         verify_exe(Path("/usr/bin/dr-dj-pro"))
     finally:
         subprocess.run(["sudo", "dpkg", "--remove", "dr-dj-pro"], check=True)

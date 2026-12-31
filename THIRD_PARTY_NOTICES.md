@@ -59,6 +59,15 @@ requires a reviewed manifest and matching evidence. This repository supplies
 no such approval. Commercial use and redistribution require separate review.
 Cached playback needs none of these inference components.
 
+The desktop packaging workflow accepts only builds without the ml-import
+feature or embedded Prepare, On Load or On Demand approvals. The installer
+checks use a locally generated constant WAV and synthetic stereo test values.
+The four model digests in the v4 test manifest identify the storage profile.
+No model or third-party audio is included in that fixture. The installer does
+not manage externally installed weights or inference runtimes. Upgrading or
+uninstalling the desktop application must leave external files untouched.
+The application does not acquire or upload any audio or models for these checks.
+
 ## Windows visualizer
 
 The Windows MSI ships projectM 4.1.8 (LGPL-2.1-or-later) and GLEW 2.3.1 as
