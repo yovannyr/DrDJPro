@@ -50,6 +50,8 @@ impl MonitorSettings {
     }
 }
 pub struct RoutingControl {
+    // Sticky until the entire stream is replaced, including headphones and FX tails.
+    inhibited: AtomicBool,
     channels: u16,
     requested: AtomicU32,
     monitor: AtomicU64,
@@ -59,6 +61,7 @@ pub struct RoutingControl {
 impl Default for RoutingControl {
     fn default() -> Self {
         Self {
+            inhibited: false.into(),
             channels: 2,
             requested: AtomicU32::new(0),
             monitor: AtomicU64::new(MonitorSettings::default().bits()),
@@ -67,6 +70,10 @@ impl Default for RoutingControl {
     }
 }
 impl RoutingControl {
+    pub(crate) fn inhibit(&self) {
+        self.inhibited.store(true, Ordering::Release);
+    }
+
     /// Called only by the actual deck pull on this output frame.
     pub(crate) fn mark_stem_monitor(&self) {
         self.stem_frame.store(true, Ordering::Relaxed);
@@ -137,6 +144,7 @@ impl<S: Source> PairRouter<S> {
     pub fn new(source: S) -> (Self, Arc<RoutingControl>) {
         assert!(source.channels() > 0);
         let control = Arc::new(RoutingControl {
+            inhibited: false.into(),
             channels: source.channels(),
             requested: AtomicU32::new(0),
             monitor: AtomicU64::new(MonitorSettings::default().bits()),
@@ -178,6 +186,11 @@ impl<S: Source> Iterator for PairRouter<S> {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
         if self.channel == 0 {
+            // A stalled driver can resume at any time. Never pull the obsolete
+            // engine again, even if a transport command was queued before failure.
+            if self.control.inhibited.load(Ordering::Acquire) {
+                return Some(0.);
+            }
             self.control.stem_frame.store(false, Ordering::Relaxed);
             self.cue_prefetched = false;
             let was_monitoring = self.cue || self.monitor_tail;

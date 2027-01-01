@@ -28,6 +28,7 @@ mod midi_mapping;
 mod midi_scene;
 mod mix_history;
 mod mixer_session;
+mod output_health;
 mod pad_patterns;
 mod passages;
 mod performance_bank;
@@ -614,6 +615,8 @@ pub struct AudioController {
     pending_device_switch: RefCell<Option<crate::audio_devices::StartupSelection>>,
     recovery_key: RefCell<Option<crate::output_preferences::OutputDeviceKey>>,
     output_failure_handled: Cell<bool>,
+    output_watch: RefCell<output_health::Watch>,
+    output_candidate: RefCell<Option<output_health::Candidate>>,
     transport_accept_after: Cell<std::time::Instant>,
     output_profiles_cache: RefCell<Result<crate::output_preferences::OutputRoutes, String>>,
     device_catalog: DeviceCatalog,
@@ -828,6 +831,8 @@ impl AudioController {
             pending_device_switch: RefCell::new(None),
             recovery_key: RefCell::new(None),
             output_failure_handled: Cell::new(false),
+            output_watch: RefCell::default(),
+            output_candidate: RefCell::default(),
             transport_accept_after: Cell::new(std::time::Instant::now()),
             output_profiles_cache: RefCell::new(Ok(Default::default())),
             device_catalog,
@@ -8323,9 +8328,22 @@ impl AudioController {
         Ok(())
     }
     fn handle_output_failure(&self) {
-        if !self.engine.borrow().output_failed() || self.output_failure_handled.replace(true) {
+        if self.output_failure_handled.get() {
             return;
         }
+        let engine = self.engine.borrow().clone();
+        let stalled = !engine.output_failed()
+            && engine.watch_output_clock
+            && self.output_watch.borrow_mut().stalled(
+                engine.control_now(),
+                engine.rendered_frames(),
+                engine.output_rate(),
+            );
+        if !stalled && !engine.output_failed() {
+            return;
+        }
+        self.output_failure_handled.set(true);
+        engine.retire_output();
         self.stop_recording();
         self.stop_broadcast();
         self.release_mix("Audio output failed");
@@ -8336,7 +8354,11 @@ impl AudioController {
             self.engine.borrow().pause(id);
         }
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_audio_startup_warning("Audio output failed. Reconnect the device, then AUDIO → REOPEN CURRENT. Both decks are paused.".into());
+            ui.set_audio_startup_warning(if stalled {
+                "Audio clock stalled. Decks paused. Settings → Audio → REOPEN CURRENT."
+            } else {
+                "Audio output failed. Reconnect the device, then AUDIO → REOPEN CURRENT. Both decks are paused."
+            }.into());
         }
     }
     fn request_output_reopen(&self) {
@@ -8427,6 +8449,7 @@ impl AudioController {
         });
         if let Some(error) = error {
             self.pending_device_switch.borrow_mut().take();
+            self.output_candidate.borrow_mut().take();
             self.recovery_key.borrow_mut().take();
             ui.set_audio_device_switching(false);
             ui.set_audio_device_status(error.into());
@@ -8439,20 +8462,16 @@ impl AudioController {
             self.save_library();
             return;
         }
-        let selection = self.pending_device_switch.borrow_mut().take().unwrap();
         let old = self.engine.borrow().clone();
-        let recovery_key = self.recovery_key.borrow_mut().take();
-        let result = (self.device_opener)(selection.device.as_ref()).and_then(|engine| {
-            if engine.output_failed() { return Err("New audio output already reported a stream error".into()); }
-            if recovery_key.as_ref().is_some_and(|expected| !engine.output_device_key().is_some_and(|actual| expected.same_device(actual))) {
-                return Err("Output identity or channel shape changed; select the output explicitly instead".into());
-            }
-            engine.inherit_paused_decks(&old)?;
-            Ok(Rc::new(engine))
-        });
+        let Some(result) = self.poll_output_candidate(&ui, &old) else {
+            return;
+        };
+        self.pending_device_switch.borrow_mut().take();
+        self.recovery_key.borrow_mut().take();
         match result {
             Ok(engine) => {
                 self.output_failure_handled.set(false);
+                self.output_watch.replace(output_health::Watch::default());
                 if let (Ok(profiles), Some(route)) = (
                     &mut *self.output_profiles_cache.borrow_mut(),
                     self.output_route(),
@@ -8661,6 +8680,7 @@ impl AudioController {
     }
 
     pub fn tick(&self) {
+        self.handle_output_failure();
         self.poll_mix_history();
         self.poll_recorder();
         self.poll_broadcast();
@@ -8727,7 +8747,6 @@ impl AudioController {
                 self.engine.borrow().rendered_frames(),
             );
         }
-        self.handle_output_failure();
         self.poll_device_scan();
         self.engine.borrow().collect_retired();
         self.maintain_navigation();

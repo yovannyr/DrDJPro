@@ -588,6 +588,7 @@ pub struct DualDeckEngine {
     output_device_key: Option<crate::output_preferences::OutputDeviceKey>,
     output_device_label: String,
     output_failed: Arc<AtomicBool>,
+    pub(crate) watch_output_clock: bool,
     output_errors: Arc<std::sync::atomic::AtomicU64>,
     retired: RefCell<Vec<RetiredTrack>>,
     // Shared producer timeline; completed-frame stamps are consumed by one-shot sync.
@@ -699,6 +700,7 @@ impl DualDeckEngine {
             Box::new(std::time::Instant::now),
         )?;
         engine.output_failed = stream.failed.clone();
+        engine.watch_output_clock = host.id().name() == "WASAPI";
         engine.output_errors = stream.errors.clone();
         engine._stream = Some(stream);
         engine.output_device_label = name
@@ -857,6 +859,7 @@ impl DualDeckEngine {
             output_device_key: None,
             output_device_label: "Injected audio output".into(),
             output_failed: Arc::new(AtomicBool::new(false)),
+            watch_output_clock: false,
             output_errors: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             retired: RefCell::new(Vec::new()),
             render_clock,
@@ -2060,6 +2063,36 @@ impl DualDeckEngine {
     }
     pub fn output_failed(&self) -> bool {
         self.output_failed.load(Ordering::Acquire)
+    }
+    /// Retire this output permanently. Never let a returning driver resume a
+    /// stale render, even when it never delivered a stream error callback.
+    pub(crate) fn retire_output(&self) {
+        self.output_routing.inhibit();
+        self.output_failed.store(true, Ordering::Release);
+        for i in 0..2 {
+            let _ = self.extra_play(i, false);
+        }
+    }
+
+    /// Only for a verified reopen of the same endpoint, after paused handoff.
+    /// Keep prepared samples and mix, never re-arm a headphone send or live job.
+    pub(crate) fn restore_prepared_mix(&self, old: &Self) -> Result<(), String> {
+        for id in [DeckId::A, DeckId::B] {
+            let Some(source) = old.stem_control(id) else {
+                continue;
+            };
+            let Some(audio) = source.audio.get().filter(|a| !a.failed()) else {
+                continue;
+            };
+            let target = self.stem_control(id).ok_or("Missing paused deck")?;
+            if !target.install(audio.clone()) {
+                return Err("Cannot restore prepared stems".into());
+            }
+            let mut mix = source.mix();
+            mix.cue = 0;
+            self.set_stem_mix(id, mix)?;
+        }
+        Ok(())
     }
     /// Reports from the stream error callback. Silent glitches are not counted.
     pub(crate) fn output_error_reports(&self) -> u64 {

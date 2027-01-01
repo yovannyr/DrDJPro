@@ -1008,7 +1008,19 @@ The Rodio error callback now only publishes a sticky atomic fault flag. On the f
 
 REOPEN CURRENT uses the current guarded device identity and existing save-before-open/paused-state transfer transaction, independently of the device dropdown. It validates the newly opened backend/endpoint/channel shape before copying prepared tracks. Opening failure, missing identity, identity/shape mismatch or a candidate already reporting an error retain the old engine and data; an explicit output selection remains available for intentional changes. Success clears the failure warning, uses the matching output/monitor profile and keeps both decks paused. Delayed MIDI buttons during opening use the existing timestamp filter. Device renames that prevent named resolution require explicit selection; startup/direct ID opening remains a separate open item.
 
-This is explicit manual audio recovery after a reported stream failure, not automatic USB audio reconnection. CPAL must report an error for the pause/warning path; physical removal/error timing, reopened audio and headphones require native qualification. Mixer delay histories/meters/render clocks reset as in existing device replacement. No automatic playback restart is introduced.
+### DENON-01 · Silent WASAPI stall after standby
+
+The Windows output once stopped consuming frames even in a separate silent WASAPI test. The internal output continued normally. The driver or USB trigger is still unconfirmed. A successful stream open alone was insufficient evidence of recovery.
+
+On WASAPI, the controller samples the existing completed-frame counter even when decks are paused or muted. The bus renders silence continuously. Two seconds of no progress or sustained progress below a quarter of the nominal rate latch a fault. A gap over 500 ms between UI observations resets the observation window. The render counter measures mixer pulls and cannot detect a hardware fault that continues to consume samples normally.
+
+On failure the controller pauses A–D and retires the old route. One atomic check at the start of each physical frame prevents a returning driver from pulling more audio from that engine, including cue and effect tails. No allocation, clock call, lock or device access was added to the callback. Already submitted driver buffers cannot be recalled.
+
+Use **Settings → Audio → REOPEN CURRENT**. A replacement WASAPI stream renders silence first. It must show at least three advances spanning at least 200 ms at 75% or more of the nominal rate. Verification expires after four seconds. This deadline excludes synchronous driver open and teardown. A failed verification keeps the old engine and its paused tracks. Reconnect USB if needed, then retry. There is no automatic switch to speakers or automatic PLAY.
+
+Only an explicit reopen of a failed MC4000 can try a silent wake after 800 ms without stable progress. A single worker attempts one shared-mode silent buffer on each identifiable Line 1/2 and Line 3/4 sibling of the same Windows device container. Missing, ambiguous or generic identity skips the affected probe. Music is never routed to the probe. Only renewed progress on the requested output can qualify it. A successful same-device handoff retains available prepared stems and their mix, clears stem headphone sends and leaves playback paused. Mixer histories, meters and clocks reset.
+
+For native acceptance, repeat with and without standby on the same endpoint. Compare the Windows audio clock, rendered frames, deck positions and error reports before intervention. Verify silence until deliberate PLAY, prepared mutes, pads, monitoring and an audible restart. Check a disconnected device and an unsuccessful retry separately. A healthy-device silent test alone cannot establish standby recovery.
 
 ## Drag library tracks into either deck (2026-10-30)
 

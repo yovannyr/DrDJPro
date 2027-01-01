@@ -260,6 +260,9 @@ impl DualDeckEngine {
         })
     }
     pub(crate) fn extra_play(&self, i: usize, play: bool) -> Result<(), String> {
+        if play && self.output_failed() {
+            return Err("Audio output failed".into());
+        }
         if play && !self.extra.mode.get() {
             return Err("Switch to four-deck mode first".into());
         }
