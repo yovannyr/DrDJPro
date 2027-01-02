@@ -614,7 +614,8 @@ pub struct AudioController {
     device_opener: DeviceOpener,
     pending_device_switch: RefCell<Option<crate::audio_devices::StartupSelection>>,
     recovery_key: RefCell<Option<crate::output_preferences::OutputDeviceKey>>,
-    output_failure_handled: Cell<bool>,
+    output_fault: Cell<Option<&'static str>>,
+    output_recovery: Cell<output_health::Recovery>,
     output_watch: RefCell<output_health::Watch>,
     output_candidate: RefCell<Option<output_health::Candidate>>,
     transport_accept_after: Cell<std::time::Instant>,
@@ -830,7 +831,8 @@ impl AudioController {
             device_opener,
             pending_device_switch: RefCell::new(None),
             recovery_key: RefCell::new(None),
-            output_failure_handled: Cell::new(false),
+            output_fault: Cell::new(None),
+            output_recovery: Cell::default(),
             output_watch: RefCell::default(),
             output_candidate: RefCell::default(),
             transport_accept_after: Cell::new(std::time::Instant::now()),
@@ -1146,10 +1148,13 @@ impl AudioController {
                 if let Some(c) = weak.upgrade() {
                     if c.engine.borrow().output_failed() {
                         if let Some(ui) = c.ui.upgrade() {
-                            ui.set_status(
-                                "Audio output failed; reopen the output in AUDIO before playing"
-                                    .into(),
-                            );
+                            ui.set_status(if c.pending_device_switch.borrow().is_some() {
+                                "Checking audio output. Decks remain paused.".into()
+                            } else if c.output_fault.get().is_some() {
+                                ui.get_audio_startup_warning()
+                            } else {
+                                "Audio output failed. Check Settings → Audio.".into()
+                            });
                         }
                         return;
                     }
@@ -8328,7 +8333,7 @@ impl AudioController {
         Ok(())
     }
     fn handle_output_failure(&self) {
-        if self.output_failure_handled.get() {
+        if self.output_fault.get().is_some() {
             return;
         }
         let engine = self.engine.borrow().clone();
@@ -8340,9 +8345,30 @@ impl AudioController {
                 engine.output_rate(),
             );
         if !stalled && !engine.output_failed() {
+            if matches!(
+                self.output_recovery.get(),
+                output_health::Recovery::Settling { .. }
+            ) {
+                let mut recovery = self.output_recovery.get();
+                recovery.observe(
+                    engine.control_now(),
+                    engine.rendered_frames(),
+                    engine.output_rate(),
+                );
+                self.output_recovery.set(recovery);
+            }
             return;
         }
-        self.output_failure_handled.set(true);
+        self.output_fault.set(Some(if stalled {
+            "clock stall"
+        } else {
+            "stream error"
+        }));
+        if self.pending_device_switch.borrow().is_none() {
+            let mut recovery = self.output_recovery.get();
+            recovery.schedule(&engine);
+            self.output_recovery.set(recovery);
+        }
         engine.retire_output();
         self.stop_recording();
         self.stop_broadcast();
@@ -8354,11 +8380,13 @@ impl AudioController {
             self.engine.borrow().pause(id);
         }
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_audio_startup_warning(if stalled {
+            let reason = if stalled {
                 "Audio clock stalled. Decks paused. Settings → Audio → REOPEN CURRENT."
             } else {
-                "Audio output failed. Reconnect the device, then AUDIO → REOPEN CURRENT. Both decks are paused."
-            }.into());
+                "Audio output failed. Stream error. Decks paused. Settings → Audio → REOPEN CURRENT."
+            };
+            ui.set_audio_startup_warning(reason.into());
+            ui.set_status(reason.into());
         }
     }
     fn request_output_reopen(&self) {
@@ -8385,6 +8413,7 @@ impl AudioController {
                     }),
                 };
                 *self.recovery_key.borrow_mut() = Some(key);
+                self.output_recovery.set(output_health::Recovery::Manual);
                 *self.pending_device_switch.borrow_mut() = Some(selection);
                 ui.set_audio_device_switching(true);
                 ui.set_audio_device_status(
@@ -8427,6 +8456,7 @@ impl AudioController {
         })();
         match result {
             Ok(selection) => {
+                self.output_recovery.set(output_health::Recovery::Manual);
                 *self.pending_device_switch.borrow_mut() = Some(selection);
                 ui.set_audio_device_switching(true);
                 ui.set_audio_device_status(
@@ -8439,18 +8469,27 @@ impl AudioController {
     }
     fn poll_device_switch(&self) {
         if self.pending_device_switch.borrow().is_none() {
+            self.try_recover_output();
+        }
+        if self.pending_device_switch.borrow().is_none() {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
-        let error = self.device_switch_allowed().err().or_else(|| {
-            self.save_failed
-                .get()
-                .then(|| "Save failed; retry saving before changing audio device".to_string())
-        });
+        let expired = matches!(self.output_recovery.get(), output_health::Recovery::Opening(start)
+            if self.output_candidate.borrow().is_none() && self.engine.borrow().control_now().saturating_duration_since(start) > output_health::AUTO_WINDOW);
+        let error = expired
+            .then(|| "Automatic recovery expired. Use REOPEN CURRENT.".to_string())
+            .or_else(|| self.device_switch_allowed().err())
+            .or_else(|| {
+                self.save_failed
+                    .get()
+                    .then(|| "Save failed; retry saving before changing audio device".to_string())
+            });
         if let Some(error) = error {
             self.pending_device_switch.borrow_mut().take();
             self.output_candidate.borrow_mut().take();
             self.recovery_key.borrow_mut().take();
+            self.output_recovery.set(output_health::Recovery::Manual);
             ui.set_audio_device_switching(false);
             ui.set_audio_device_status(error.into());
             return;
@@ -8466,11 +8505,25 @@ impl AudioController {
         let Some(result) = self.poll_output_candidate(&ui, &old) else {
             return;
         };
+        let automatic = matches!(
+            self.output_recovery
+                .replace(output_health::Recovery::Manual),
+            output_health::Recovery::Opening(_)
+        );
+        let recovering = old.output_failed() && self.recovery_key.borrow().is_some();
         self.pending_device_switch.borrow_mut().take();
         self.recovery_key.borrow_mut().take();
         match result {
             Ok(engine) => {
-                self.output_failure_handled.set(false);
+                self.output_recovery.set(if automatic {
+                    output_health::Recovery::settling(
+                        engine.control_now(),
+                        engine.rendered_frames(),
+                    )
+                } else {
+                    output_health::Recovery::Armed
+                });
+                let fault = self.output_fault.take();
                 self.output_watch.replace(output_health::Watch::default());
                 if let (Ok(profiles), Some(route)) = (
                     &mut *self.output_profiles_cache.borrow_mut(),
@@ -8506,15 +8559,35 @@ impl AudioController {
                     .into(),
                 );
                 ui.set_audio_startup_warning("".into());
-                ui.set_audio_device_status(warning.map_or_else(||"Audio device changed; decks remain paused. Save separately for next start".to_string(),|warning|format!("Audio device changed; {warning}")).into());
+                let status = if recovering {
+                    let cause = fault.unwrap_or("stream error");
+                    let message = format!(
+                        "Audio restored after {cause}. Decks paused. Press PLAY to resume."
+                    );
+                    ui.set_status(message.clone().into());
+                    message
+                } else {
+                    "Audio device changed; decks remain paused. Save separately for next start"
+                        .into()
+                };
+                ui.set_audio_device_status(
+                    warning
+                        .map_or(status.clone(), |warning| format!("{status} {warning}"))
+                        .into(),
+                );
                 self.displayed_overviews.borrow_mut().fill(None);
                 self.displayed_details.borrow_mut().fill_with(|| None);
                 self.refresh();
                 drop(previous);
             }
-            Err(error) => ui.set_audio_device_status(
-                format!("Output change failed; previous device retained: {error}").into(),
-            ),
+            Err(error) => {
+                if automatic {
+                    ui.set_status("MC4000 recovery failed. Check USB, then Settings → Audio → REOPEN CURRENT.".into());
+                }
+                ui.set_audio_device_status(
+                    format!("Output change failed; previous device retained: {error}").into(),
+                );
+            }
         }
         drop(old);
         self.transport_accept_after.set(std::time::Instant::now());

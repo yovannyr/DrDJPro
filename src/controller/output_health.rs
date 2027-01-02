@@ -12,6 +12,104 @@ const STALL: Duration = Duration::from_secs(2);
 const MAX_GAP: Duration = Duration::from_millis(500);
 const VERIFY: Duration = Duration::from_millis(200);
 const TIMEOUT: Duration = Duration::from_secs(4);
+pub(super) const AUTO_WINDOW: Duration = Duration::from_secs(15);
+
+/// Only retry a known MC4000 endpoint. A failed retry stays latched until
+/// explicit intervention. A good stream must settle before another retry.
+#[derive(Clone, Copy, Default)]
+pub(super) enum Recovery {
+    #[default]
+    Armed,
+    Waiting(Instant),
+    Opening(Instant),
+    Settling {
+        start: Instant,
+        baseline: u64,
+        last: Instant,
+    },
+    Manual,
+}
+
+impl Recovery {
+    pub(super) fn settling(now: Instant, frames: u64) -> Self {
+        Self::Settling {
+            start: now,
+            baseline: frames,
+            last: now,
+        }
+    }
+
+    pub(super) fn observe(&mut self, now: Instant, frames: u64, rate: u32) {
+        let Self::Settling {
+            start,
+            baseline,
+            last,
+        } = self
+        else {
+            return;
+        };
+        let span = now.saturating_duration_since(*start);
+        if now.saturating_duration_since(*last) > MAX_GAP || frames < *baseline {
+            *self = Self::settling(now, frames);
+        } else if span < Duration::from_secs(30) {
+            *last = now;
+        } else if frames - *baseline >= expected_frames(span, rate) * 3 / 4 {
+            *self = Self::Armed;
+        } else {
+            *self = Self::settling(now, frames);
+        }
+    }
+
+    pub(super) fn schedule(&mut self, engine: &DualDeckEngine) {
+        let eligible = engine.watch_output_clock
+            && engine.output_device_key().is_some_and(|key| {
+                key.backend == "WASAPI" && key.endpoint_id.is_some() && mc4000(&key.name)
+            });
+        *self = if eligible && matches!(self, Self::Armed) {
+            Self::Waiting(engine.control_now())
+        } else {
+            Self::Manual
+        };
+    }
+}
+
+fn mc4000(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with("(denon dj mc4000)")
+}
+
+impl AudioController {
+    pub(super) fn try_recover_output(&self) {
+        let Recovery::Waiting(start) = self.output_recovery.get() else {
+            return;
+        };
+        let elapsed = self
+            .engine
+            .borrow()
+            .control_now()
+            .saturating_duration_since(start);
+        // Do not reopen unexpectedly long after a blocked restore or edit.
+        if elapsed > AUTO_WINDOW || self.save_failed.get() {
+            self.output_recovery.set(Recovery::Manual);
+            return;
+        }
+        if elapsed < Duration::from_millis(300)
+            || self.device_scan.borrow().is_some()
+            || self.startup_audio_saving.get()
+            || self.device_switch_allowed().is_err()
+        {
+            return;
+        }
+        // Reuse the save barrier, exact identity match, silent verification
+        // and paused handoff. Never apply the dropdown or system default.
+        self.request_output_reopen();
+        if self.pending_device_switch.borrow().is_some() {
+            self.output_recovery.set(Recovery::Opening(start));
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_status("MC4000 audio interrupted. Checking the same output…".into());
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Watch {
@@ -208,6 +306,181 @@ mod tests {
                 });
         engine.watch_output_clock = true;
         (engine, output)
+    }
+
+    fn denon(clock: Rc<Cell<Instant>>) -> (DualDeckEngine, MixerSource) {
+        let (engine, output) = fake(clock);
+        (
+            engine.with_output_device_key(OutputDeviceKey {
+                backend: "WASAPI".into(),
+                name: "Lautsprecher (Denon DJ MC4000)".into(),
+                endpoint_id: Some("test-denon".into()),
+                channels: 2,
+            }),
+            output,
+        )
+    }
+
+    #[test]
+    fn mc4000_stall_waits_for_storage_and_recovers_once_without_resuming() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let start = Instant::now();
+        let clock = Rc::new(Cell::new(start));
+        let at = |ms| clock.set(start + Duration::from_millis(ms));
+        let (old, _out) = denon(clock.clone());
+        let old = Rc::new(old);
+        let pending = Rc::new(RefCell::new(None));
+        let sink = pending.clone();
+        let time = clock.clone();
+        let c = AudioController::wire_with_audio_services(
+            &ui,
+            old.clone(),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| Ok(vec![])),
+            Rc::new(move |selection| {
+                assert_eq!(
+                    selection.unwrap().endpoint_id.as_deref(),
+                    Some("test-denon")
+                );
+                let (engine, source) = denon(time.clone());
+                assert!(sink.replace(Some(source)).is_none());
+                Ok(engine)
+            }),
+        );
+        let file = crate::test_support::wav_file(8192, 192000);
+        old.load_a(file.path()).unwrap();
+        old.play(DeckId::A);
+        c.storage_ready.set(false);
+        for n in 0..=25 {
+            at(n * 100);
+            c.handle_output_failure();
+            c.poll_device_switch();
+        }
+        assert!(old.output_failed());
+        assert!(!old.snapshot(DeckId::A).playing);
+        assert!(pending.borrow().is_none());
+        c.storage_ready.set(true);
+        c.poll_device_switch();
+        let mut output = pending.take().unwrap();
+        assert!(ui.get_audio_device_switching());
+        for ms in [2600, 2700, 2800] {
+            at(ms);
+            assert!(output.by_ref().take(9600).all(|sample| sample == 0.));
+            c.poll_device_switch();
+        }
+        assert!(!ui.get_audio_device_switching());
+        assert!(ui.get_audio_startup_warning().is_empty());
+        assert!(ui.get_status().contains("clock stall"));
+        let current = c.engine.borrow().clone();
+        assert!(!Rc::ptr_eq(&old, &current));
+        assert!(!current.snapshot(DeckId::A).playing);
+        assert!(current.snapshot(DeckId::A).path.is_some());
+        // No reopen loop if the replacement immediately fails again.
+        current.inject_output_failure();
+        c.handle_output_failure();
+        at(4000);
+        c.poll_device_switch();
+        assert!(pending.borrow().is_none());
+        assert!(ui.get_audio_startup_warning().contains("Stream error"));
+    }
+
+    #[test]
+    fn mc4000_stream_error_does_not_retry_failure_or_fall_back_to_default() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let start = Instant::now();
+        let clock = Rc::new(Cell::new(start));
+        let (engine, _out) = denon(clock.clone());
+        let old = Rc::new(engine);
+        let opens = Rc::new(Cell::new(0));
+        let count = opens.clone();
+        let c = AudioController::wire_with_audio_services(
+            &ui,
+            old.clone(),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| Ok(vec![])),
+            Rc::new(move |selector| {
+                assert_eq!(selector.unwrap().endpoint_id.as_deref(), Some("test-denon"));
+                count.set(count.get() + 1);
+                Err("USB disconnected".into())
+            }),
+        );
+        old.inject_output_failure();
+        c.handle_output_failure();
+        for ms in [0, 299, 300, 600, 20000, 60000] {
+            clock.set(start + Duration::from_millis(ms));
+            c.poll_device_switch();
+            assert_eq!(opens.get(), if ms < 300 { 0 } else { 1 });
+        }
+        assert!(Rc::ptr_eq(&old, &c.engine.borrow()));
+        assert!(ui.get_audio_device_status().contains("USB disconnected"));
+        ui.invoke_audio_device_reopen();
+        c.poll_device_switch();
+        assert_eq!(opens.get(), 2);
+    }
+
+    #[test]
+    fn automatic_recovery_requires_bound_mc4000_and_rearms_after_settling() {
+        let start = Instant::now();
+        let clock = Rc::new(Cell::new(start));
+        let (other, _a) = fake(clock.clone());
+        let (engine, _b) = denon(clock);
+        let mut recovery = Recovery::Armed;
+        recovery.schedule(&other);
+        assert!(matches!(recovery, Recovery::Manual));
+        recovery = Recovery::settling(start, 0);
+        let wake = start + Duration::from_secs(60);
+        recovery.observe(wake, 0, 48000);
+        assert!(matches!(recovery, Recovery::Settling { .. }));
+        for n in 1..=60 {
+            recovery.observe(wake + MAX_GAP * n, 0, 48000);
+        }
+        for n in 1..=60 {
+            assert!(matches!(recovery, Recovery::Settling { .. }));
+            recovery.observe(wake + MAX_GAP * (60 + n), u64::from(n) * 24000, 48000);
+        }
+        recovery.schedule(&engine);
+        assert!(matches!(recovery, Recovery::Waiting(_)));
+        let mut key = engine.output_device_key().unwrap().clone();
+        key.endpoint_id = None;
+        recovery = Recovery::Armed;
+        recovery.schedule(&engine.with_output_device_key(key));
+        assert!(matches!(recovery, Recovery::Manual));
+    }
+
+    #[test]
+    fn automatic_recovery_expires_behind_save_barrier() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let start = Instant::now();
+        let clock = Rc::new(Cell::new(start));
+        let (old, _out) = denon(clock.clone());
+        let old = Rc::new(old);
+        let c = AudioController::wire_with_audio_services(
+            &ui,
+            old.clone(),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| Ok(vec![])),
+            Rc::new(|_| panic!("No late automatic open")),
+        );
+        old.inject_output_failure();
+        c.handle_output_failure();
+        clock.set(start + Duration::from_secs(1));
+        c.saving.set(true);
+        c.poll_device_switch();
+        assert!(ui.get_audio_device_switching());
+        clock.set(start + Duration::from_secs(16));
+        c.saving.set(false);
+        c.poll_device_switch();
+        assert!(!ui.get_audio_device_switching());
+        assert!(c.pending_device_switch.borrow().is_none());
+        assert!(c.recovery_key.borrow().is_none());
+        assert!(old.output_failed());
+        assert!(ui.get_audio_device_status().contains("expired"));
     }
 
     #[test]

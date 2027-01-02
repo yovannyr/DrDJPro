@@ -1,6 +1,6 @@
-//! Best-effort, explicit MC4000 recovery only. No stream here receives a
-//! mixer or any user PCM. Success is decided by the original target's clock.
-use super::DualDeckEngine;
+//! Best-effort MC4000 recovery on a guarded automatic or manual reopen.
+//! Probes never receive user PCM. Success depends on the selected output's clock.
+use super::{mc4000, DualDeckEngine};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use windows::{
@@ -38,10 +38,6 @@ pub(super) fn try_wake(engine: &DualDeckEngine) -> Option<std::thread::JoinHandl
             let _ = probe(&id);
         })
         .ok()
-}
-
-fn mc4000(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with("(denon dj mc4000)")
 }
 
 fn same_unit(target: GUID, other: GUID) -> bool {
@@ -149,6 +145,57 @@ mod tests {
         assert!(!same_unit(root, root));
         assert!(mc4000("Lautsprecher (Denon DJ MC4000)"));
         assert!(!mc4000("Speakers (Realtek Audio)"));
+    }
+
+    #[test]
+    #[ignore = "injects a stream fault into an isolated silent MC4000 controller"]
+    fn attached_denon_automatic_reopen_after_injected_fault() {
+        use crate::{controller::AudioController, playback::DeckId};
+        use std::{rc::Rc, sync::Arc, time::Instant};
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = crate::desktop_window().unwrap();
+        let name = "Lautsprecher (Denon DJ MC4000)";
+        let id =
+            crate::audio_identity::unique_id(&crate::audio_identity::endpoints().unwrap(), name)
+                .unwrap();
+        let device = crate::audio_devices::DeviceSelector {
+            backend: "WASAPI".into(),
+            name: name.into(),
+            endpoint_id: Some(id.clone()),
+        };
+        let old = Rc::new(DualDeckEngine::open_selected(Some(&device)).unwrap());
+        assert_eq!(
+            old.output_device_key().unwrap().endpoint_id.as_ref(),
+            Some(&id)
+        );
+        let c = AudioController::wire(&ui, old.clone(), Arc::new(|| None), Arc::new(|| None));
+        let start = Instant::now();
+        old.inject_output_failure();
+        while Rc::ptr_eq(&old, &c.engine.borrow()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "{}",
+                ui.get_audio_device_status()
+            );
+            c.handle_output_failure();
+            c.poll_device_switch();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let new = c.engine.borrow();
+        assert!(old
+            .output_device_key()
+            .unwrap()
+            .same_device(new.output_device_key().unwrap()));
+        assert!(!new.output_failed() && ui.get_audio_startup_warning().is_empty());
+        assert!(!new.snapshot(DeckId::A).playing && !new.snapshot(DeckId::B).playing);
+        assert_eq!(ui.get_view_mode(), crate::LayoutMode::Fluid);
+        println!(
+            "Automatic MC4000 recovery after injected fault in {:?}, {} frames at {} Hz",
+            start.elapsed(),
+            new.rendered_frames(),
+            new.output_rate()
+        );
     }
 
     #[test]

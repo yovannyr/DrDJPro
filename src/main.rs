@@ -88,6 +88,14 @@ mod waveform_layers;
 
 use drdjpro_ui_spike::*;
 
+/// Apply the desktop launch layout before wiring controllers or showing the
+/// window. The View menu remains free to change it during the session.
+fn desktop_window() -> Result<AppWindow, slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    ui.set_view_mode(LayoutMode::Fluid);
+    Ok(ui)
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     #[cfg(all(windows, feature = "projectm"))]
     if drdj_projectm::run_if_helper() {
@@ -246,7 +254,7 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()?;
-    let ui = AppWindow::new()?;
+    let ui = desktop_window()?;
     ui.window().set_maximized(true);
     language::wire(&ui);
     let updates = desktop_updates::Updates::wire(&ui);
@@ -782,6 +790,28 @@ fn wire_decks(ui: &AppWindow) {
 mod ui_smoke_tests {
     use super::*;
     use i_slint_backend_testing::ElementHandle;
+
+    #[test]
+    fn desktop_launch_defaults_to_fluid_and_allows_layout_changes() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = desktop_window().unwrap();
+        assert_eq!(ui.get_view_mode(), LayoutMode::Fluid);
+        assert_eq!(ui.get_layout_index(), 3);
+        assert!(!ui.get_four_decks());
+        for (index, mode) in [
+            LayoutMode::Classic,
+            LayoutMode::Modern,
+            LayoutMode::Performance,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.set_view_mode(mode);
+            assert_eq!(ui.get_layout_index(), index as i32);
+        }
+        drop(ui);
+        assert_eq!(desktop_window().unwrap().get_view_mode(), LayoutMode::Fluid);
+    }
 
     #[test]
     fn play_pause_and_cue_are_connected_to_each_deck() {
