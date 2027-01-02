@@ -14,6 +14,8 @@ export global MidiMapping {
     in property <[string]> ports; in property <int> port-index:-1;
     in property <[string]> rows; in property <int> row-index:-1;
     in property <[string]> targets;
+    in property <int> stem-start: -1;
+    out property <bool> stem-button: self.stem-start >= 0 && self.target >= self.stem-start;
     in-out property <int> target; in-out property <int> deck; in-out property <int> mode; in-out property <int> curve;
     in property <bool> connected; in property <bool> writable; in property <bool> learning;
     in property <string> model; in property <string> activity; in property <bool> output;
@@ -39,7 +41,11 @@ export component MidiMappingPanel inherits Rectangle {
             ComboBox {model:[@tr("Deck A"),@tr("Deck B")];current-index <=> MidiMapping.deck;accessible-label:@tr("Deck");}
             ComboBox {model:MidiMapping.targets;current-index <=> MidiMapping.target;accessible-label:@tr("DJ function");}
         }
-        HorizontalLayout {
+        if MidiMapping.stem-button : Text {
+            text: @tr("Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback.");
+            color: DjTheme.text-secondary; wrap: word-wrap;
+        }
+        if !MidiMapping.stem-button : HorizontalLayout {
             ComboBox {model:[@tr("Toggle"),@tr("Momentary"),@tr("Absolute"),@tr("Relative (two’s complement)")];current-index <=> MidiMapping.mode;accessible-label:@tr("Control mode");}
             ComboBox {model:[@tr("Linear"),@tr("Logarithmic"),@tr("Exponential")];current-index <=> MidiMapping.curve;accessible-label:@tr("Response curve");}
         }

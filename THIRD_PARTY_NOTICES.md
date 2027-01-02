@@ -34,7 +34,7 @@ buildability and license notices. No claim of a completed legal release audit.
 
 ## Isolated optional ML backend experiment
 
-`crates/drdj-ml` has no application dependency and no backend enabled by default.
+`crates/drdj-ml` is optional via `ml-import` and has no backend enabled by default.
 Its optional `ort` 2.0.0-rc.15 and `tract` 0.23.8 dependencies carry MIT/Apache-2.0
 notices in their upstream source packages. The explicit Windows CPU runtime fetch
 uses Microsoft's ONNX Runtime 1.31.0 release and retains its `LICENSE` and
@@ -46,6 +46,27 @@ The generated A0 Conv/GRU fixture uses our synthetic constants and no trained or
 third-party weights. No rights for future beat/stem models or training datasets
 are established by this experiment. See `docs/adr/ML-BACKEND.md`.
 
+## Optional offline Spleeter preparation
+
+The worker identifies four FP16 ONNX graphs from the
+[Best-Practice conversion of Deezer Spleeter 4stems](https://huggingface.co/Best-Practice/spleeter-4stems-onnx/tree/486643021f18a4d057d282fff1d11b89a30e9887)
+and a separate Windows x64 ONNX Runtime CPU DLL (1.31.0.20261008.6.402979a).
+Neither the graphs nor the DLL are included here. The upstream Spleeter MIT
+notice alone does not establish rights for the converted files or their distribution.
+Retain and review the applicable model, conversion, runtime and third-party
+license texts for the exact installation. The [local Prepare check](docs/specs/44-Stem-Engine/ADR.md)
+requires a reviewed manifest and matching evidence. This repository supplies
+no such approval. Commercial use and redistribution require separate review.
+Cached playback needs none of these inference components.
+
+The desktop packaging workflow accepts only builds without the ml-import
+feature or embedded Prepare, On Load or On Demand approvals. The installer
+checks use a locally generated constant WAV and synthetic stereo test values.
+The four model digests in the v4 test manifest identify the storage profile.
+No model or third-party audio is included in that fixture. The installer does
+not manage externally installed weights or inference runtimes. Upgrading or
+uninstalling the desktop application must leave external files untouched.
+The application does not acquire or upload any audio or models for these checks.
 
 ## Windows visualizer
 

@@ -74,9 +74,23 @@ Vergleiche die verdächtige Stelle als Original und als bearbeitete Vorschau bei
 
 Ein Build mit ml-import kann beim Import oder der Analyse ein modellgestütztes Beatgrid vorschlagen. Dafür müssen FFmpeg, die ONNX-Laufzeit unter DRDJ_ORT_LIBRARY und die Beat-Modelle unter DRDJ_BEAT_MODELS eingerichtet sein. Erscheint Neural grid BPM proposal, prüfe den Vorschlag im Grid-Editor des Decks und speichere das Raster, wenn die Einsätze stimmen.
 
-Für Gesang, Schlagzeug, Bass und übrige Instrumente benötigt die Stem-Trennung zusätzlich die Modelle unter DRDJ_STEM_MODELS und einen beschreibbaren Ordner unter DRDJ_STEM_CACHE. Analysiere die Aufnahme, um die getrennten Spuren für unterstützte Werkzeuge vorzubereiten. Auf der Kommandozeile nimmt --stem-mix die Quelldatei und vier Anteile zwischen 0 und 1 in dieser Reihenfolge entgegen. Mit 1 0 0 0 erhältst du nur Gesang. Die Stereoausgabe im Format f32le bei 44,1 kHz kannst du mit FFmpeg als WAV speichern. Die Decks verwenden die reguläre Musikdatei.
+### Vorbereitete Stems auf dem Intel-Mac nutzen
 
-Die RC1-Installationspakete verwenden die Standardkonfiguration. Für einen eigenen Build findest du Modellpfade und die Ausgabekette in der [Anleitung zur Musikvorbereitung](https://github.com/yovannyr/DrDJPro/blob/main/docs/adr/AI-PREPARATION.md).
+Im Entwicklungsstand für Spec 44 liest die Desktop-Version vorhandene Stem-Pakete ohne KI-Modell. Für dein Set brauchst du pro Titel das unveränderte Original und die dazu passenden vier Spuren. Der normale Import und die Analyse von BPM oder Tonart erzeugen keine Stems.
+
+1. Prüfe vor dem Transfer die Betriebssystemversion. Das aktuelle Mac-Paket setzt macOS 14 voraus. Ob die App auf einem MacBook Pro von 2014 startet, ist offen. Die Stem-Wiedergabe und der Denon müssen auf dem konkreten Gerät geprüft werden.
+2. Nimm das [portable Set mit vorbereiteten Stems](07-setplanung.md#ein-set-auf-einen-anderen-rechner-mitnehmen) mit. Ohne beigefügte Originale benötigst du auf dem Zielgerät dieselben Dateien. Schon geänderte Tags können den Datei-Hash verändern.
+3. Markiere die Titel in **Vorbereiten**. Öffne dort **Werkzeuge → Stem-Mixer** und wähle **Nur vorbereitet**. Die Einstellung gilt für Deck A und B und wird lokal zur Bibliothek gespeichert. Falls **Modus nicht gespeichert** erscheint, versuche das Speichern erneut und kontrolliere die Einstellung nach dem Neustart.
+4. Öffne **Warteschlange vorbereiten**, wähle **Markierte Titel** und klicke **Cache prüfen**. Kontrolliere auch **Unvollständig**, **Veraltet** und **Fehler**. Lade anschließend einen Titel auf Deck A oder B und probiere die [Bedienung am Deck](08-audio-und-controller.md#vorbereitete-stems-auf-deck-a-und-b-steuern) offline aus. Fehlt das Paket, kannst du das abspielbare Original weiterverwenden.
+
+### Auf dem Vorbereitungsrechner
+
+Für neue Trennungen brauchst du einen gesonderten ML-Build mit geprüfter Freigabe, vier verifizierte Modell-Dateien, die passende ONNX-Laufzeit und FFmpeg. Im aktuellen Desktop-Paket fehlen diese Komponenten. Eine Freigabe für die Gewichte steht aus. Die [Installationshinweise](../specs/44-Stem-Engine/ADR.md#h5-02--installation-und-offline-prüfung) beschreiben die Voraussetzungen.
+
+- Lade den Titel auf Deck A oder B und wähle dieses Deck im **Stem-Mixer**. Wähle den Modus **Automatisch**. **Stems vorbereiten** startet den Auftrag für den angezeigten Titel. **Nur vorbereitet** und **Stems aus** sperren neue Trennungen.
+- Für mehrere Aufnahmen markiere zuerst die Titel in **Vorbereiten**, öffne eine Playlist oder filtere eine Crate. Wähle dann im Stem-Mixer **Warteschlange vorbereiten** und dann **Markierte Titel**, **Geöffnete Playlist** oder **Gefilterte Crate**. Kontrolliere Umfang, geschätzte Zeit und freien Speicher. **Alle vorbereiten** startet die Warteschlange.
+- Mit **Als Nächstes** ziehst du einen wartenden Titel vor. **Nach Titel pausieren** lässt den laufenden Titel fertig werden. **Abbrechen** beendet den Auftrag. Prüfe danach, welche Pakete vollständig vorliegen.
+- Eine vierminütige Aufnahme belegt bei 44,1 kHz rund 323 MiB für die vier Stereospuren. Standardmäßig sind 1024 MiB für den Cache vorgesehen. Mit **Schützen** sicherst du den aktuellen Stand der geöffneten Playlist vor automatischer Verdrängung. Nach einer Änderung der Titelliste prüfst du den Schutz erneut. Der Cache ist keine Sicherungskopie.
 
 ![Die vier getrennten Spuren entstehen offline. Drum- und Vocal-Stems ermöglichen unterschiedliche Passagenprüfungen.](bilder/stems.png)
 

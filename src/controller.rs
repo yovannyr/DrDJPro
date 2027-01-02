@@ -28,6 +28,7 @@ mod midi_mapping;
 mod midi_scene;
 mod mix_history;
 mod mixer_session;
+mod output_health;
 mod pad_patterns;
 mod passages;
 mod performance_bank;
@@ -45,6 +46,7 @@ mod set_planning;
 mod set_timeline;
 mod source_monitor;
 mod stem_mixer;
+mod stem_pads;
 mod stream_catalog;
 mod tempo_comparison;
 mod tempo_sync;
@@ -612,7 +614,10 @@ pub struct AudioController {
     device_opener: DeviceOpener,
     pending_device_switch: RefCell<Option<crate::audio_devices::StartupSelection>>,
     recovery_key: RefCell<Option<crate::output_preferences::OutputDeviceKey>>,
-    output_failure_handled: Cell<bool>,
+    output_fault: Cell<Option<&'static str>>,
+    output_recovery: Cell<output_health::Recovery>,
+    output_watch: RefCell<output_health::Watch>,
+    output_candidate: RefCell<Option<output_health::Candidate>>,
     transport_accept_after: Cell<std::time::Instant>,
     output_profiles_cache: RefCell<Result<crate::output_preferences::OutputRoutes, String>>,
     device_catalog: DeviceCatalog,
@@ -826,7 +831,10 @@ impl AudioController {
             device_opener,
             pending_device_switch: RefCell::new(None),
             recovery_key: RefCell::new(None),
-            output_failure_handled: Cell::new(false),
+            output_fault: Cell::new(None),
+            output_recovery: Cell::default(),
+            output_watch: RefCell::default(),
+            output_candidate: RefCell::default(),
             transport_accept_after: Cell::new(std::time::Instant::now()),
             output_profiles_cache: RefCell::new(Ok(Default::default())),
             device_catalog,
@@ -1140,10 +1148,13 @@ impl AudioController {
                 if let Some(c) = weak.upgrade() {
                     if c.engine.borrow().output_failed() {
                         if let Some(ui) = c.ui.upgrade() {
-                            ui.set_status(
-                                "Audio output failed; reopen the output in AUDIO before playing"
-                                    .into(),
-                            );
+                            ui.set_status(if c.pending_device_switch.borrow().is_some() {
+                                "Checking audio output. Decks remain paused.".into()
+                            } else if c.output_fault.get().is_some() {
+                                ui.get_audio_startup_warning()
+                            } else {
+                                "Audio output failed. Check Settings → Audio.".into()
+                            });
                         }
                         return;
                     }
@@ -3957,7 +3968,8 @@ impl AudioController {
     /// hold persists. GUI-held nudges are left untouched and remain effective.
     pub fn mc4000_release_holds(&self) {
         self.finish_pad_recording();
-        *self.pad_routing.borrow_mut() = crate::pad_mode::Routing::default();
+        let practice = self.hook_practice.borrow_mut().release_pads();
+        self.pad_routing.borrow_mut().reset_hardware(practice);
         self.publish_pad_modes();
         {
             let mut s = self.sampler.borrow_mut();
@@ -5332,38 +5344,108 @@ impl AudioController {
     fn publish_pad_modes(&self) {
         if let Some(ui) = self.ui.upgrade() {
             let routing = self.pad_routing.borrow();
+            let d = ui.global::<crate::StemDialog>();
+            d.set_mc_left(routing.stems(0));
+            d.set_mc_right(routing.stems(1));
             ui.set_left_pad_sampler(routing.mode(0) == crate::pad_mode::Mode::Sampler);
             ui.set_right_pad_sampler(routing.mode(1) == crate::pad_mode::Mode::Sampler);
         }
     }
-    fn toggle_pad_mode(&self, deck: usize) -> Result<(), String> {
+    fn release_deck_pads(&self, deck: usize, denon_only: bool) -> Result<(), String> {
         let id = if deck == 0 { DeckId::A } else { DeckId::B };
         // Nur der physische Hold gehoert zum umgeschalteten Pad. GUI/Keyboard
         // bleiben Hot Cues und behalten ihre eigene Input-Ownership.
         let slot = self.hot_cue_holds.borrow()[deck].as_ref().map(|s| s.slot);
-        let release = slot.map_or(Ok(()), |slot| self.hold_hot_cue(id, slot as i32, false, 16));
+        let release = slot
+            .filter(|&slot| !denon_only || self.pad_routing.borrow().denon_owns(deck, slot))
+            .map_or(Ok(()), |slot| self.hold_hot_cue(id, slot as i32, false, 16));
         {
             let mut s = self.sampler.borrow_mut();
             for slot in 0..crate::sampler::SLOT_COUNT {
-                if s.owners[slot] == crate::sampler::Owner::DeckPads(deck) {
+                if s.owners[slot] == crate::sampler::Owner::DeckPads(deck)
+                    || (!denon_only
+                        && s.owners[slot] == crate::sampler::Owner::MappedDeckPads(deck))
+                {
                     s.shared.stop(slot);
                     s.owners[slot] = crate::sampler::Owner::None;
                 }
             }
         }
-        self.pad_routing.borrow_mut().toggle(deck);
-        self.publish_pad_modes();
         self.publish_sampler();
         release
     }
+    fn toggle_pad_mode(&self, deck: usize) -> Result<(), String> {
+        if self.pad_routing.borrow().stems(deck) {
+            self.pad_routing.borrow_mut().set_stems_at(
+                deck,
+                false,
+                self.midi_onset
+                    .get()
+                    .unwrap_or_else(std::time::Instant::now),
+            );
+            self.publish_pad_modes();
+            return Ok(());
+        }
+        let release = self.release_deck_pads(deck, false);
+        self.pad_routing.borrow_mut().toggle(deck);
+        self.publish_pad_modes();
+        release
+    }
+    fn controller_pad(&self, deck: usize, slot: usize, held: bool, delete: bool, denon: bool) {
+        if self.practice_pad(deck, slot, held, delete) {
+            return;
+        }
+        let action = self
+            .pad_routing
+            .borrow_mut()
+            .pad_from(deck, slot, held, delete, denon);
+        let id = if deck == 0 { DeckId::A } else { DeckId::B };
+        let result = match action {
+            Some(crate::pad_mode::Action::Cue {
+                held: true,
+                delete: true,
+            }) => self
+                .hold_hot_cue(id, slot as i32, false, 16)
+                .and_then(|()| self.change_hot_cue(id, slot as i32, true)),
+            Some(crate::pad_mode::Action::Cue { held, .. }) => {
+                self.hold_hot_cue(id, slot as i32, held, 16)
+            }
+            Some(crate::pad_mode::Action::Sample { play }) => {
+                let result = self.sampler_action(slot as i32, if play { 0 } else { 1 }, true);
+                if result.is_ok() && play {
+                    self.sampler.borrow_mut().owners[slot] =
+                        if self.pad_routing.borrow().denon_owns(deck, slot) {
+                            crate::sampler::Owner::DeckPads(deck)
+                        } else {
+                            crate::sampler::Owner::MappedDeckPads(deck)
+                        };
+                }
+                self.publish_sampler();
+                result
+            }
+            None => Ok(()),
+        };
+        if let Err(error) = result {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_status(error.into());
+            }
+        }
+        self.refresh();
+    }
     fn wire_hot_cues(self: &Rc<Self>, ui: &AppWindow) {
+        self.wire_stem_pads(ui);
         let weak = Rc::downgrade(self);
         ui.on_pad_mode(move |deck, held, hardware| {
             let Some(c) = weak.upgrade() else { return };
             let Ok(deck @ 0..=1) = usize::try_from(deck) else {
                 return;
             };
-            let toggle = !hardware || c.pad_routing.borrow_mut().mode_edge(deck, held);
+            // Consume stale edges for debouncing but never let a queued
+            // pre-selection press undo a newer bank selection.
+            let toggle = !hardware || {
+                let mut pads = c.pad_routing.borrow_mut();
+                pads.mode_edge(deck, held) && !pads.stale_mode(deck, c.midi_onset.get())
+            };
             if toggle {
                 if let Err(error) = c.toggle_pad_mode(deck) {
                     if let Some(ui) = c.ui.upgrade() {
@@ -5381,37 +5463,7 @@ impl AudioController {
             else {
                 return;
             };
-            if c.practice_pad(deck, slot, held, delete) {
-                return;
-            }
-            let action = c.pad_routing.borrow_mut().pad(deck, slot, held, delete);
-            let id = if deck == 0 { DeckId::A } else { DeckId::B };
-            let result = match action {
-                Some(crate::pad_mode::Action::Cue {
-                    held: true,
-                    delete: true,
-                }) => c
-                    .hold_hot_cue(id, slot as i32, false, 16)
-                    .and_then(|()| c.change_hot_cue(id, slot as i32, true)),
-                Some(crate::pad_mode::Action::Cue { held, .. }) => {
-                    c.hold_hot_cue(id, slot as i32, held, 16)
-                }
-                Some(crate::pad_mode::Action::Sample { play }) => {
-                    let result = c.sampler_action(slot as i32, if play { 0 } else { 1 }, true);
-                    if result.is_ok() && play {
-                        c.sampler.borrow_mut().owners[slot] = crate::sampler::Owner::DeckPads(deck);
-                    }
-                    c.publish_sampler();
-                    result
-                }
-                None => Ok(()),
-            };
-            if let Err(error) = result {
-                if let Some(ui) = c.ui.upgrade() {
-                    ui.set_status(error.into());
-                }
-            }
-            c.refresh();
+            c.controller_pad(deck, slot, held, delete, false);
         });
         let engine = Rc::clone(&self.engine);
         let weak_ui = ui.as_weak();
@@ -6068,6 +6120,7 @@ impl AudioController {
         self.sample_browser
             .borrow_mut()
             .reset_catalog(path.as_ref().ok().map(PathBuf::as_path));
+        self.begin_stem_restore();
         let result = path.and_then(crate::library_store::Worker::start);
         match result {
             Ok(worker) => {
@@ -6082,6 +6135,7 @@ impl AudioController {
                 }
             }
             Err(error) => {
+                self.stem_storage_unavailable();
                 self.storage_error(&error, false);
                 if !initial_paths.is_empty() {
                     self.import_paths(initial_paths);
@@ -6536,6 +6590,7 @@ impl AudioController {
                 match result {
                     Ok(loaded) => {
                         let crate::library_store::LoadedLibrary {
+                            stem_mode,
                             sampler_patterns,
                             mixer,
                             sampler_preferences,
@@ -6550,6 +6605,7 @@ impl AudioController {
                             output_routes,
                             fx_preferences,
                         } = *loaded;
+                        self.finish_stem_restore(stem_mode);
                         let column_warning = match table_columns {
                             Ok(columns) => {
                                 if let Some(sort) = columns.sort {
@@ -6666,6 +6722,7 @@ impl AudioController {
                         }
                     }
                     Err(error) => {
+                        self.stem_storage_unavailable();
                         self.persistence.borrow_mut().take();
                         self.fx_writable.set(false);
                         if let Some(ui) = self.ui.upgrade() {
@@ -6779,6 +6836,7 @@ impl AudioController {
                 self.storage_error(&format!("Backup checkpoint: {error}"), true);
             }
             Some(Err(TryRecvError::Disconnected)) => {
+                self.stem_storage_unavailable();
                 self.persistence.borrow_mut().take();
                 self.startup_audio_saving.set(false);
                 self.fx_writable.set(false);
@@ -7026,6 +7084,7 @@ impl AudioController {
                     None
                 },
             );
+            saved = Self::combine_save_results(saved, self.finish_stem_mode_save());
             if let Err(error) = closed {
                 return Self::combine_save_results(
                     saved,
@@ -8274,9 +8333,43 @@ impl AudioController {
         Ok(())
     }
     fn handle_output_failure(&self) {
-        if !self.engine.borrow().output_failed() || self.output_failure_handled.replace(true) {
+        if self.output_fault.get().is_some() {
             return;
         }
+        let engine = self.engine.borrow().clone();
+        let stalled = !engine.output_failed()
+            && engine.watch_output_clock
+            && self.output_watch.borrow_mut().stalled(
+                engine.control_now(),
+                engine.rendered_frames(),
+                engine.output_rate(),
+            );
+        if !stalled && !engine.output_failed() {
+            if matches!(
+                self.output_recovery.get(),
+                output_health::Recovery::Settling { .. }
+            ) {
+                let mut recovery = self.output_recovery.get();
+                recovery.observe(
+                    engine.control_now(),
+                    engine.rendered_frames(),
+                    engine.output_rate(),
+                );
+                self.output_recovery.set(recovery);
+            }
+            return;
+        }
+        self.output_fault.set(Some(if stalled {
+            "clock stall"
+        } else {
+            "stream error"
+        }));
+        if self.pending_device_switch.borrow().is_none() {
+            let mut recovery = self.output_recovery.get();
+            recovery.schedule(&engine);
+            self.output_recovery.set(recovery);
+        }
+        engine.retire_output();
         self.stop_recording();
         self.stop_broadcast();
         self.release_mix("Audio output failed");
@@ -8287,7 +8380,13 @@ impl AudioController {
             self.engine.borrow().pause(id);
         }
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_audio_startup_warning("Audio output failed. Reconnect the device, then AUDIO → REOPEN CURRENT. Both decks are paused.".into());
+            let reason = if stalled {
+                "Audio clock stalled. Decks paused. Settings → Audio → REOPEN CURRENT."
+            } else {
+                "Audio output failed. Stream error. Decks paused. Settings → Audio → REOPEN CURRENT."
+            };
+            ui.set_audio_startup_warning(reason.into());
+            ui.set_status(reason.into());
         }
     }
     fn request_output_reopen(&self) {
@@ -8314,6 +8413,7 @@ impl AudioController {
                     }),
                 };
                 *self.recovery_key.borrow_mut() = Some(key);
+                self.output_recovery.set(output_health::Recovery::Manual);
                 *self.pending_device_switch.borrow_mut() = Some(selection);
                 ui.set_audio_device_switching(true);
                 ui.set_audio_device_status(
@@ -8356,6 +8456,7 @@ impl AudioController {
         })();
         match result {
             Ok(selection) => {
+                self.output_recovery.set(output_health::Recovery::Manual);
                 *self.pending_device_switch.borrow_mut() = Some(selection);
                 ui.set_audio_device_switching(true);
                 ui.set_audio_device_status(
@@ -8368,17 +8469,27 @@ impl AudioController {
     }
     fn poll_device_switch(&self) {
         if self.pending_device_switch.borrow().is_none() {
+            self.try_recover_output();
+        }
+        if self.pending_device_switch.borrow().is_none() {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
-        let error = self.device_switch_allowed().err().or_else(|| {
-            self.save_failed
-                .get()
-                .then(|| "Save failed; retry saving before changing audio device".to_string())
-        });
+        let expired = matches!(self.output_recovery.get(), output_health::Recovery::Opening(start)
+            if self.output_candidate.borrow().is_none() && self.engine.borrow().control_now().saturating_duration_since(start) > output_health::AUTO_WINDOW);
+        let error = expired
+            .then(|| "Automatic recovery expired. Use REOPEN CURRENT.".to_string())
+            .or_else(|| self.device_switch_allowed().err())
+            .or_else(|| {
+                self.save_failed
+                    .get()
+                    .then(|| "Save failed; retry saving before changing audio device".to_string())
+            });
         if let Some(error) = error {
             self.pending_device_switch.borrow_mut().take();
+            self.output_candidate.borrow_mut().take();
             self.recovery_key.borrow_mut().take();
+            self.output_recovery.set(output_health::Recovery::Manual);
             ui.set_audio_device_switching(false);
             ui.set_audio_device_status(error.into());
             return;
@@ -8390,20 +8501,30 @@ impl AudioController {
             self.save_library();
             return;
         }
-        let selection = self.pending_device_switch.borrow_mut().take().unwrap();
         let old = self.engine.borrow().clone();
-        let recovery_key = self.recovery_key.borrow_mut().take();
-        let result = (self.device_opener)(selection.device.as_ref()).and_then(|engine| {
-            if engine.output_failed() { return Err("New audio output already reported a stream error".into()); }
-            if recovery_key.as_ref().is_some_and(|expected| !engine.output_device_key().is_some_and(|actual| expected.same_device(actual))) {
-                return Err("Output identity or channel shape changed; select the output explicitly instead".into());
-            }
-            engine.inherit_paused_decks(&old)?;
-            Ok(Rc::new(engine))
-        });
+        let Some(result) = self.poll_output_candidate(&ui, &old) else {
+            return;
+        };
+        let automatic = matches!(
+            self.output_recovery
+                .replace(output_health::Recovery::Manual),
+            output_health::Recovery::Opening(_)
+        );
+        let recovering = old.output_failed() && self.recovery_key.borrow().is_some();
+        self.pending_device_switch.borrow_mut().take();
+        self.recovery_key.borrow_mut().take();
         match result {
             Ok(engine) => {
-                self.output_failure_handled.set(false);
+                self.output_recovery.set(if automatic {
+                    output_health::Recovery::settling(
+                        engine.control_now(),
+                        engine.rendered_frames(),
+                    )
+                } else {
+                    output_health::Recovery::Armed
+                });
+                let fault = self.output_fault.take();
+                self.output_watch.replace(output_health::Watch::default());
                 if let (Ok(profiles), Some(route)) = (
                     &mut *self.output_profiles_cache.borrow_mut(),
                     self.output_route(),
@@ -8438,15 +8559,35 @@ impl AudioController {
                     .into(),
                 );
                 ui.set_audio_startup_warning("".into());
-                ui.set_audio_device_status(warning.map_or_else(||"Audio device changed; decks remain paused. Save separately for next start".to_string(),|warning|format!("Audio device changed; {warning}")).into());
+                let status = if recovering {
+                    let cause = fault.unwrap_or("stream error");
+                    let message = format!(
+                        "Audio restored after {cause}. Decks paused. Press PLAY to resume."
+                    );
+                    ui.set_status(message.clone().into());
+                    message
+                } else {
+                    "Audio device changed; decks remain paused. Save separately for next start"
+                        .into()
+                };
+                ui.set_audio_device_status(
+                    warning
+                        .map_or(status.clone(), |warning| format!("{status} {warning}"))
+                        .into(),
+                );
                 self.displayed_overviews.borrow_mut().fill(None);
                 self.displayed_details.borrow_mut().fill_with(|| None);
                 self.refresh();
                 drop(previous);
             }
-            Err(error) => ui.set_audio_device_status(
-                format!("Output change failed; previous device retained: {error}").into(),
-            ),
+            Err(error) => {
+                if automatic {
+                    ui.set_status("MC4000 recovery failed. Check USB, then Settings → Audio → REOPEN CURRENT.".into());
+                }
+                ui.set_audio_device_status(
+                    format!("Output change failed; previous device retained: {error}").into(),
+                );
+            }
         }
         drop(old);
         self.transport_accept_after.set(std::time::Instant::now());
@@ -8612,6 +8753,7 @@ impl AudioController {
     }
 
     pub fn tick(&self) {
+        self.handle_output_failure();
         self.poll_mix_history();
         self.poll_recorder();
         self.poll_broadcast();
@@ -8678,7 +8820,6 @@ impl AudioController {
                 self.engine.borrow().rendered_frames(),
             );
         }
-        self.handle_output_failure();
         self.poll_device_scan();
         self.engine.borrow().collect_retired();
         self.maintain_navigation();
@@ -11514,7 +11655,7 @@ mod dvs_tests {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     include!("controller/analysis_batch_qualification.rs");
 
     mod sync_qualification {
@@ -12521,6 +12662,22 @@ mod tests {
             midi([0x84 + deck, 20, 0]);
             assert!(!engine.snapshot(id).playing);
         }
+        // Entering the Denon overlay cannot stop a voice triggered by a
+        // separately mapped pad, even on the same logical deck.
+        ui.set_mc4000_connected(true);
+        ui.invoke_pad_mode(1, true, false);
+        crate::mc4000::apply_mapped(&ui, crate::mc4000::Command::DeckPadVelocity(1, 1, 92));
+        crate::mc4000::apply_mapped(&ui, crate::mc4000::Command::HotCue(1, 1, false, false));
+        output.by_ref().take(128).for_each(drop);
+        assert!(engine.sampler().active(1));
+        let stems = ui.global::<crate::StemDialog>();
+        stems.invoke_toggle_mc(1);
+        assert!(stems.get_mc_right() && engine.sampler().active(1));
+        stems.invoke_toggle_mc(1);
+        assert!(engine.sampler().active(1));
+        ui.invoke_pad_mode(1, true, false);
+        assert!(!engine.sampler().active(1));
+        ui.set_mc4000_connected(false);
         // Two decks share the bank, but mode changes stop only that deck's voices.
         ui.invoke_pad_mode(0, true, false);
         ui.invoke_pad_mode(1, true, false);
@@ -15398,6 +15555,81 @@ mod tests {
         }
         finish_search(c);
     }
+
+    #[cfg(feature = "ml-import")]
+    pub(super) static STEM_JOBS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    #[cfg(feature = "ml-import")]
+    pub(crate) fn assert_no_stem_jobs() {
+        assert_eq!(STEM_JOBS.load(Ordering::Relaxed), 0);
+        // The old analyzer called PreparedStems::configured directly, bypassing
+        // the UI worker. Even a failed cache miss creates the cache directory.
+        let cache = drdjpro_ui_spike::prepared_stems::cache_directory().unwrap();
+        assert!(
+            !cache.try_exists().unwrap(),
+            "unexpected direct preparation"
+        );
+    }
+
+    #[cfg(feature = "ml-import")]
+    pub(crate) fn check_explicit_stem_preparation() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let (mixer, _output) = rodio::mixer::mixer(1, 48_000);
+        let c = AudioController::wire(
+            &ui,
+            Rc::new(DualDeckEngine::from_mixer(mixer, 1, 48_000)),
+            Arc::new(|| None),
+            Arc::new(|| None),
+        );
+        let file = wav_file(8192, 48_000);
+        c.import_paths(vec![file.path().into()]);
+        assert!(ui.get_library_busy());
+        finish_import(&c);
+        assert!(c.library.borrow().has_analysis_targets());
+        assert_no_stem_jobs();
+
+        for reanalyze in [false, true] {
+            if reanalyze {
+                ui.invoke_reanalyze_library();
+            } else {
+                ui.invoke_analyze_library();
+            }
+            assert!(ui.get_library_busy());
+            assert_eq!(ui.get_analysis_total(), 1);
+            assert_eq!(ui.get_analysis_succeeded(), 0);
+            finish_import(&c);
+            assert_eq!(ui.get_analysis_succeeded(), 1);
+            assert!(!c.library.borrow().has_analysis_targets());
+            assert_no_stem_jobs();
+        }
+
+        ui.invoke_toggle_analysis_mark(1);
+        let dialog = ui.global::<crate::StemDialog>();
+        let wait = || {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while dialog.get_busy() {
+                assert!(Instant::now() < deadline, "stem worker stalled");
+                c.tick();
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        dialog.invoke_open_editor();
+        wait();
+        assert_eq!(dialog.get_marked(), 1);
+        assert_no_stem_jobs();
+        dialog.invoke_action(1); // Prepare marked
+        assert!(dialog.get_busy());
+        wait();
+        assert_eq!(STEM_JOBS.load(Ordering::Relaxed), 1);
+        assert!(drdjpro_ui_spike::prepared_stems::cache_directory()
+            .unwrap()
+            .is_dir());
+        assert!(dialog.get_status().starts_with("0/1 prepared"));
+        assert!(!dialog.get_ready());
+    }
+
     #[test]
     fn import_completion_barrier_accepts_results_consumed_by_an_earlier_tick() {
         use slint::Model;

@@ -10,7 +10,8 @@ export global PackageDialog {
     in property <string> status;
     in property <bool> imported;
     in property <bool> busy;
-    in-out property <bool> playable:true;
+    in-out property <bool> playable:false;
+    in-out property <bool> prepared:false;
     in-out property <string> entry-start:"0";
     in-out property <string> entry-end:"";
     callback action(int);
@@ -39,7 +40,11 @@ export component PackagePanel inherits Rectangle {
             Button {text:@tr("Add prep queue");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(2);}}
             Button {text:@tr("Add crate");enabled:!PackageDialog.busy;clicked=>{PackageDialog.action(17);}}
             Button {text:@tr("Remove");enabled:PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(3);}}
-            CheckBox {text:@tr("Playable set (all media)");checked <=> PackageDialog.playable;}
+        }
+        if !PackageDialog.imported : HorizontalLayout {
+            spacing: 8px;
+            CheckBox {text:@tr("Include all originals");checked <=> PackageDialog.playable;enabled:!PackageDialog.busy;}
+            CheckBox {text:@tr("Include prepared stems (local only)");checked <=> PackageDialog.prepared;enabled:!PackageDialog.busy;}
         }
         ListView {vertical-stretch:1;
             for r[i] in PackageDialog.rows: Rectangle {
@@ -57,7 +62,7 @@ export component PackagePanel inherits Rectangle {
             }
         }
         if !PackageDialog.imported : HorizontalLayout {
-            spacing:4px; Button {text:@tr("Include / exclude clip");enabled:!PackageDialog.playable && PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(4);}}
+            spacing:4px; Button {text:@tr("Toggle full original");enabled:!PackageDialog.playable && PackageDialog.selected>=0 && !PackageDialog.busy;clicked=>{PackageDialog.action(4);}}
             Text { text:@tr("In (s)");color:DjTheme.text-secondary;vertical-alignment:center;}
             LineEdit {text <=> PackageDialog.entry-start; width:64px;accessible-label:@tr("Transition start seconds");}
             Text { text:@tr("Out (s)");color:DjTheme.text-secondary;vertical-alignment:center;}

@@ -11,215 +11,6 @@ pub struct Source {
     pub xml_url: String,
     pub media_root_url: Option<String>,
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{FileInfo, Track};
-    fn track(id: u64) -> PreparedTrack {
-        PreparedTrack {
-            track: Track {
-                id,
-                persistent_id: format!("P{id}"),
-                location: format!("file:///C:/Music/{id}.mp3"),
-                title: format!("Track{id}"),
-                artist: "Artist".into(),
-                album: "Album".into(),
-                album_artist: "Group".into(),
-                genre: "House".into(),
-                bpm: Some(128.),
-                rating: Some(80),
-                play_count: Some(12),
-                duration_ms: Some(120000),
-                date_added: Some("2020-01-02T03:04:05Z".into()),
-            },
-            file: FileInfo {
-                path_url: format!("file:///C:/Music/{id}.mp3"),
-                available: false,
-                size: None,
-                modified_ms: None,
-            },
-        }
-    }
-    fn source(dir: &Path) -> String {
-        url::Url::from_file_path(dir.join("Library.xml"))
-            .unwrap()
-            .to_string()
-    }
-    fn prepared() -> Prepared {
-        Prepared {
-            tracks: vec![track(1), track(2)],
-            playlists: vec![Playlist {
-                id: "P".into(),
-                name: "Ordered".into(),
-                tracks: vec![2, 1, 2],
-            }],
-            ..Default::default()
-        }
-    }
-    #[test]
-    fn reopen_preserves_all_metadata_order_and_incremental_noop_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("source.sqlite");
-        let xml = source(dir.path());
-        let p = prepared();
-        let mut store = Store::open(&path).unwrap();
-        let report = store.sync(&xml, None, &p, &|| false).unwrap();
-        assert_eq!(report.added, 2);
-        let before = store.connection.total_changes();
-        let report = store.sync(&xml, None, &p, &|| false).unwrap();
-        assert_eq!(report.unchanged, 2);
-        assert!(report.changed_ids.is_empty());
-        assert_eq!(report.playlists_changed, 0);
-        assert_eq!(store.connection.total_changes(), before);
-        drop(store);
-        let mut store = Store::open(&path).unwrap();
-        let snap = store.snapshot(report.source_id).unwrap();
-        assert_eq!(snap.tracks, p.tracks);
-        assert_eq!(snap.playlists, p.playlists);
-        let mut changed = p.clone();
-        changed.tracks[1].track.rating = Some(100);
-        let report = store.sync(&xml, None, &changed, &|| false).unwrap();
-        assert_eq!((report.updated, report.unchanged), (1, 1));
-        assert_eq!(report.changed_ids, HashSet::from([2]));
-    }
-    #[test]
-    fn cancelled_transaction_rolls_back_partial_source_and_track_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
-        let xml = source(dir.path());
-        let mut p = prepared();
-        p.playlists.clear();
-        let calls = std::cell::Cell::new(0);
-        let result = store.sync(&xml, None, &p, &|| {
-            calls.set(calls.get() + 1);
-            calls.get() >= 5
-        });
-        assert!(result.is_err());
-        assert!(store.sources().unwrap().is_empty());
-        let report = store.sync(&xml, None, &p, &|| false).unwrap();
-        p.tracks[0].track.title = "changed".into();
-        calls.set(0);
-        assert!(store
-            .sync(&xml, None, &p, &|| {
-                calls.set(calls.get() + 1);
-                calls.get() >= 5
-            })
-            .is_err());
-        assert_eq!(
-            store.snapshot(report.source_id).unwrap().tracks[0]
-                .track
-                .title,
-            "Track1"
-        );
-    }
-    #[test]
-    fn removed_source_records_are_archived_and_playlist_changes_are_ordered() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
-        let xml = source(dir.path());
-        let mut p = prepared();
-        store.sync(&xml, None, &p, &|| false).unwrap();
-        p.tracks.pop();
-        p.playlists[0].tracks = vec![1];
-        let r = store.sync(&xml, None, &p, &|| false).unwrap();
-        assert_eq!((r.deactivated, r.playlists_changed), (1, 1));
-        assert_eq!(store.snapshot(r.source_id).unwrap().tracks.len(), 1);
-        let archived: i64 = store
-            .connection
-            .query_row("SELECT count(*) FROM tracks WHERE active=0", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(archived, 1);
-    }
-    #[test]
-    fn invalid_inputs_and_corrupt_stored_identity_are_rejected() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
-        let xml = source(dir.path());
-        let mut p = prepared();
-        p.tracks[0].track.bpm = Some(f64::NAN);
-        assert!(store.sync(&xml, None, &p, &|| false).is_err());
-        assert!(store.sources().unwrap().is_empty());
-        let mut p = prepared();
-        p.playlists[0].tracks.push(99);
-        assert!(store.sync(&xml, None, &p, &|| false).is_err());
-        let r = store.sync(&xml, None, &prepared(), &|| false).unwrap();
-        store
-            .connection
-            .execute("UPDATE tracks SET track_id='999' WHERE track_id='1'", [])
-            .unwrap();
-        assert!(store.snapshot(r.source_id).is_err());
-    }
-    #[test]
-    fn unrelated_database_is_not_modified() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("other.sqlite");
-        {
-            let c = Connection::open(&path).unwrap();
-            c.execute("CREATE TABLE original(value TEXT)", []).unwrap();
-        }
-        assert!(Store::open(&path).is_err());
-        let c = Connection::open(path).unwrap();
-        assert_eq!(
-            c.query_row(
-                "SELECT count(*) FROM sqlite_schema WHERE name='sources'",
-                [],
-                |r| r.get::<_, i64>(0)
-            )
-            .unwrap(),
-            0
-        );
-    }
-    #[test]
-    fn incremental_store_budget_for_fifty_thousand_tracks() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("large.sqlite")).unwrap();
-        let xml = source(dir.path());
-        let mut p = Prepared {
-            tracks: (1..=50_000).map(track).collect(),
-            ..Default::default()
-        };
-        let r = store.sync(&xml, None, &p, &|| false).unwrap();
-        assert_eq!(r.added, 50_000);
-        for track in p.tracks.iter_mut().take(100) {
-            track.track.rating = Some(100);
-        }
-        let now = std::time::Instant::now();
-        let r = store.sync(&xml, None, &p, &|| false).unwrap();
-        let elapsed = now.elapsed();
-        eprintln!("iTunesSQLite50k/100changed sync{elapsed:?}");
-        assert_eq!((r.updated, r.unchanged), (100, 49_900));
-        assert!(
-            elapsed < Duration::from_secs(5),
-            "isolated SQLite sync budget; XML/filesystem/UI excluded"
-        );
-    }
-    #[test]
-    fn concurrent_writer_cannot_mix_snapshot_generations() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("source.sqlite");
-        let xml = source(dir.path());
-        let mut reader = Store::open(&path).unwrap();
-        let p = prepared();
-        let r = reader.sync(&xml, None, &p, &|| false).unwrap();
-        let mut writer = Store::open(&path).unwrap();
-        let mut next = p.clone();
-        next.tracks.pop();
-        next.playlists[0].tracks = vec![1];
-        next.tracks[0].track.title = "new generation".into();
-        let old = reader
-            .snapshot_with_checkpoint(r.source_id, || {
-                writer.sync(&xml, None, &next, &|| false).unwrap();
-            })
-            .unwrap();
-        assert_eq!(old.tracks, p.tracks);
-        assert_eq!(old.playlists, p.playlists);
-        let new = reader.snapshot(r.source_id).unwrap();
-        assert_eq!(new.tracks, next.tracks);
-        assert_eq!(new.playlists, next.playlists);
-    }
-}
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub source: Source,
@@ -659,5 +450,215 @@ impl Store {
         })()?;
         tx.commit().map_err(err)?;
         Ok(snapshot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FileInfo, Track};
+    fn track(id: u64) -> PreparedTrack {
+        PreparedTrack {
+            track: Track {
+                id,
+                persistent_id: format!("P{id}"),
+                location: format!("file:///C:/Music/{id}.mp3"),
+                title: format!("Track{id}"),
+                artist: "Artist".into(),
+                album: "Album".into(),
+                album_artist: "Group".into(),
+                genre: "House".into(),
+                bpm: Some(128.),
+                rating: Some(80),
+                play_count: Some(12),
+                duration_ms: Some(120000),
+                date_added: Some("2020-01-02T03:04:05Z".into()),
+            },
+            file: FileInfo {
+                path_url: format!("file:///C:/Music/{id}.mp3"),
+                available: false,
+                size: None,
+                modified_ms: None,
+            },
+        }
+    }
+    fn source(dir: &Path) -> String {
+        url::Url::from_file_path(dir.join("Library.xml"))
+            .unwrap()
+            .to_string()
+    }
+    fn prepared() -> Prepared {
+        Prepared {
+            tracks: vec![track(1), track(2)],
+            playlists: vec![Playlist {
+                id: "P".into(),
+                name: "Ordered".into(),
+                tracks: vec![2, 1, 2],
+            }],
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn reopen_preserves_all_metadata_order_and_incremental_noop_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.sqlite");
+        let xml = source(dir.path());
+        let p = prepared();
+        let mut store = Store::open(&path).unwrap();
+        let report = store.sync(&xml, None, &p, &|| false).unwrap();
+        assert_eq!(report.added, 2);
+        let before = store.connection.total_changes();
+        let report = store.sync(&xml, None, &p, &|| false).unwrap();
+        assert_eq!(report.unchanged, 2);
+        assert!(report.changed_ids.is_empty());
+        assert_eq!(report.playlists_changed, 0);
+        assert_eq!(store.connection.total_changes(), before);
+        drop(store);
+        let mut store = Store::open(&path).unwrap();
+        let snap = store.snapshot(report.source_id).unwrap();
+        assert_eq!(snap.tracks, p.tracks);
+        assert_eq!(snap.playlists, p.playlists);
+        let mut changed = p.clone();
+        changed.tracks[1].track.rating = Some(100);
+        let report = store.sync(&xml, None, &changed, &|| false).unwrap();
+        assert_eq!((report.updated, report.unchanged), (1, 1));
+        assert_eq!(report.changed_ids, HashSet::from([2]));
+    }
+    #[test]
+    fn cancelled_transaction_rolls_back_partial_source_and_track_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
+        let xml = source(dir.path());
+        let mut p = prepared();
+        p.playlists.clear();
+        let calls = std::cell::Cell::new(0);
+        let result = store.sync(&xml, None, &p, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() >= 5
+        });
+        assert!(result.is_err());
+        assert!(store.sources().unwrap().is_empty());
+        let report = store.sync(&xml, None, &p, &|| false).unwrap();
+        p.tracks[0].track.title = "changed".into();
+        calls.set(0);
+        assert!(store
+            .sync(&xml, None, &p, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() >= 5
+            })
+            .is_err());
+        assert_eq!(
+            store.snapshot(report.source_id).unwrap().tracks[0]
+                .track
+                .title,
+            "Track1"
+        );
+    }
+    #[test]
+    fn removed_source_records_are_archived_and_playlist_changes_are_ordered() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
+        let xml = source(dir.path());
+        let mut p = prepared();
+        store.sync(&xml, None, &p, &|| false).unwrap();
+        p.tracks.pop();
+        p.playlists[0].tracks = vec![1];
+        let r = store.sync(&xml, None, &p, &|| false).unwrap();
+        assert_eq!((r.deactivated, r.playlists_changed), (1, 1));
+        assert_eq!(store.snapshot(r.source_id).unwrap().tracks.len(), 1);
+        let archived: i64 = store
+            .connection
+            .query_row("SELECT count(*) FROM tracks WHERE active=0", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(archived, 1);
+    }
+    #[test]
+    fn invalid_inputs_and_corrupt_stored_identity_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("source.sqlite")).unwrap();
+        let xml = source(dir.path());
+        let mut p = prepared();
+        p.tracks[0].track.bpm = Some(f64::NAN);
+        assert!(store.sync(&xml, None, &p, &|| false).is_err());
+        assert!(store.sources().unwrap().is_empty());
+        let mut p = prepared();
+        p.playlists[0].tracks.push(99);
+        assert!(store.sync(&xml, None, &p, &|| false).is_err());
+        let r = store.sync(&xml, None, &prepared(), &|| false).unwrap();
+        store
+            .connection
+            .execute("UPDATE tracks SET track_id='999' WHERE track_id='1'", [])
+            .unwrap();
+        assert!(store.snapshot(r.source_id).is_err());
+    }
+    #[test]
+    fn unrelated_database_is_not_modified() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("other.sqlite");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute("CREATE TABLE original(value TEXT)", []).unwrap();
+        }
+        assert!(Store::open(&path).is_err());
+        let c = Connection::open(path).unwrap();
+        assert_eq!(
+            c.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name='sources'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
+    #[test]
+    fn incremental_store_budget_for_fifty_thousand_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("large.sqlite")).unwrap();
+        let xml = source(dir.path());
+        let mut p = Prepared {
+            tracks: (1..=50_000).map(track).collect(),
+            ..Default::default()
+        };
+        let r = store.sync(&xml, None, &p, &|| false).unwrap();
+        assert_eq!(r.added, 50_000);
+        for track in p.tracks.iter_mut().take(100) {
+            track.track.rating = Some(100);
+        }
+        let now = std::time::Instant::now();
+        let r = store.sync(&xml, None, &p, &|| false).unwrap();
+        let elapsed = now.elapsed();
+        eprintln!("iTunesSQLite50k/100changed sync{elapsed:?}");
+        assert_eq!((r.updated, r.unchanged), (100, 49_900));
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "isolated SQLite sync budget; XML/filesystem/UI excluded"
+        );
+    }
+    #[test]
+    fn concurrent_writer_cannot_mix_snapshot_generations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.sqlite");
+        let xml = source(dir.path());
+        let mut reader = Store::open(&path).unwrap();
+        let p = prepared();
+        let r = reader.sync(&xml, None, &p, &|| false).unwrap();
+        let mut writer = Store::open(&path).unwrap();
+        let mut next = p.clone();
+        next.tracks.pop();
+        next.playlists[0].tracks = vec![1];
+        next.tracks[0].track.title = "new generation".into();
+        let old = reader
+            .snapshot_with_checkpoint(r.source_id, || {
+                writer.sync(&xml, None, &next, &|| false).unwrap();
+            })
+            .unwrap();
+        assert_eq!(old.tracks, p.tracks);
+        assert_eq!(old.playlists, p.playlists);
+        let new = reader.snapshot(r.source_id).unwrap();
+        assert_eq!(new.tracks, next.tracks);
+        assert_eq!(new.playlists, next.playlists);
     }
 }

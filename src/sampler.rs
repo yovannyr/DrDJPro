@@ -939,10 +939,14 @@ pub enum Owner {
     Gui,
     Midi,
     DeckPads(usize),
+    MappedDeckPads(usize),
 }
 impl Owner {
     pub fn hardware(self) -> bool {
-        matches!(self, Self::Midi | Self::DeckPads(_))
+        matches!(
+            self,
+            Self::Midi | Self::DeckPads(_) | Self::MappedDeckPads(_)
+        )
     }
 }
 

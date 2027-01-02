@@ -69,9 +69,54 @@ impl DeckMixControl {
         self.1.load(Ordering::Acquire)
     }
 }
+/// A short stereo transition only on the headphone pair. The source
+/// can change again before a transition ends. Always restart from the
+/// last emitted pair and never keep stale audio after an invalid read.
+#[derive(Default)]
+struct StemMonitor {
+    lane: u8,
+    previous: [f32; 2],
+    origin: [f32; 2],
+    remaining: u32,
+}
+
+impl StemMonitor {
+    fn transition(
+        &mut self,
+        stem: Option<(u8, [f32; 2])>,
+        deck: [f32; 2],
+        ramp: u32,
+    ) -> Option<[f32; 2]> {
+        if matches!(stem, Some((0, _))) {
+            *self = Self::default();
+            return Some([0.; 2]);
+        }
+        let (lane, mut frame) = stem.unwrap_or((0, deck));
+        if self.lane != lane {
+            self.origin = self.previous;
+            self.lane = lane;
+            self.remaining = ramp;
+        }
+        if self.remaining == 0 && lane == 0 {
+            self.previous = deck;
+            return None;
+        }
+        if self.remaining != 0 {
+            self.remaining -= 1;
+            let old = self.remaining as f32 / ramp as f32;
+            frame = std::array::from_fn(|i| self.origin[i] * old + frame[i] * (1. - old));
+        }
+        self.previous = frame;
+        Some(frame)
+    }
+}
+
 pub struct CueSend<S> {
     render: Option<Arc<crate::deck_render::RenderControl>>,
-    stem_pfl: Option<[f32; 2]>,
+    stem_pfl: Option<(u8, [f32; 2])>,
+    monitor: StemMonitor,
+    routing: Option<Arc<crate::output_routing::RoutingControl>>,
+    headphones: Option<[f32; 2]>,
     source: S,
     control: Arc<DeckMixControl>,
     channel: u16,
@@ -89,6 +134,9 @@ impl<S: Source> CueSend<S> {
         Self {
             render: None,
             stem_pfl: None,
+            monitor: StemMonitor::default(),
+            routing: None,
+            headphones: None,
             source,
             control,
             channel: 0,
@@ -127,6 +175,16 @@ impl<S> CueSend<S> {
         }
     }
 
+    pub(crate) fn bind_routing(&mut self, routing: Arc<crate::output_routing::RoutingControl>) {
+        self.routing = Some(routing);
+    }
+    pub(crate) fn with_routing(
+        mut self,
+        routing: Arc<crate::output_routing::RoutingControl>,
+    ) -> Self {
+        self.bind_routing(routing);
+        self
+    }
     pub(crate) fn with_render(mut self, render: Arc<crate::deck_render::RenderControl>) -> Self {
         self.render = Some(render);
         self
@@ -150,15 +208,15 @@ impl<S: Source> Iterator for CueSend<S> {
             self.advance_gain(state);
             self.cue = state & CUE != 0;
             // Publish what this actual source frame contains, not a later UI request.
-            self.stem_pfl = self
-                .render
-                .as_ref()
-                .map(|r| &r.stems)
-                .filter(|s| s.cued())
-                .map(|s| s.cue_frame());
-            self.control
-                .1
-                .store(self.cue || self.stem_pfl.is_some(), Ordering::Release);
+            self.stem_pfl = self.render.as_ref().and_then(|r| r.stems.monitor_frame());
+            let stem =
+                self.stem_pfl.is_some() || self.monitor.lane != 0 || self.monitor.remaining != 0;
+            if stem {
+                if let Some(routing) = &self.routing {
+                    routing.mark_stem_monitor();
+                }
+            }
+            self.control.1.store(self.cue || stem, Ordering::Release);
         }
         let output = match self.channel {
             0..=1 => {
@@ -166,7 +224,13 @@ impl<S: Source> Iterator for CueSend<S> {
                 sample * self.gain
             }
             2..=3 if self.source.channels() >= 4 => {
-                if let Some(frame) = self.stem_pfl {
+                if self.channel == 2 {
+                    let deck = if self.cue { self.stereo } else { [0.; 2] };
+                    self.headphones =
+                        self.monitor
+                            .transition(self.stem_pfl, deck, self.ramp_frames);
+                }
+                if let Some(frame) = self.headphones {
                     frame[usize::from(self.channel - 2)]
                 } else if self.cue {
                     self.stereo[usize::from(self.channel - 2)]

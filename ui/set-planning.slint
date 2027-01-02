@@ -4,6 +4,7 @@ import { CheckBox, ComboBox, LineEdit, ListView, ScrollView, SpinBox } from "std
 import { DjButton as Button } from "dj-button.slint";
 import { DjTheme } from "theme.slint";
 import { LibraryButton } from "controls.slint";
+import { StemDialog } from "stem-control.slint";
 import { TrackTools } from "track-tools.slint";
 
 export struct PlaylistTransitionView {
@@ -397,6 +398,8 @@ export component PlanningPanel inherits Rectangle {
         if root.playlist && PlanningDialog.playlist-rows.length > 0 : HorizontalLayout {
             spacing: 6px;
             LibraryButton { text:@tr("Playlist analysis");active:root.show-analysis;clicked=>{root.show-analysis=!root.show-analysis;} }
+            if PlanningDialog.playlist-opened : Button { text: @tr("Prepare stems"); enabled: !PlanningDialog.playlist-storage-busy;
+                clicked => { StemDialog.open-editor(); } }
             if PlanningDialog.playlist-opened : Button { text: @tr("Automatic cues"); enabled: !PlanningDialog.playlist-storage-busy;
                 clicked => { TrackTools.open-tools(); } }
             if PlanningDialog.playlist-opened : Button { text: @tr("Export M3U"); enabled: !PlanningDialog.playlist-storage-busy;

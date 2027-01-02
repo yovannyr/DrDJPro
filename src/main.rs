@@ -71,7 +71,9 @@ mod scene_transcription;
 mod set_planner;
 mod set_timeline;
 mod source_monitor;
+mod startup_layout;
 mod stem_control;
+mod stem_diagnostics;
 mod sync_control;
 mod table_columns;
 mod tempo;
@@ -87,6 +89,14 @@ mod waveform_layers;
 
 use drdjpro_ui_spike::*;
 
+/// Apply the desktop launch layout before wiring controllers or showing the
+/// window. The View menu remains free to change it during the session.
+fn desktop_window() -> Result<AppWindow, slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    ui.set_view_mode(LayoutMode::Fluid);
+    Ok(ui)
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     #[cfg(all(windows, feature = "projectm"))]
     if drdj_projectm::run_if_helper() {
@@ -97,6 +107,16 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Err(error) = result {
             eprintln!("Crash subsystem failed: {error}");
             std::process::exit(70);
+        }
+        return Ok(());
+    }
+    if let Some(result) = stem_diagnostics::dispatch() {
+        match result {
+            Ok(report) => println!("{report}"),
+            Err(error) => {
+                eprintln!("Stem check failed: {error}");
+                std::process::exit(1);
+            }
         }
         return Ok(());
     }
@@ -235,9 +255,10 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()?;
-    let ui = AppWindow::new()?;
+    let ui = desktop_window()?;
     ui.window().set_maximized(true);
     language::wire(&ui);
+    startup_layout::wire(&ui);
     let updates = desktop_updates::Updates::wire(&ui);
     let weak = ui.as_weak();
     ui.on_quit_requested(move || {
@@ -771,6 +792,28 @@ fn wire_decks(ui: &AppWindow) {
 mod ui_smoke_tests {
     use super::*;
     use i_slint_backend_testing::ElementHandle;
+
+    #[test]
+    fn desktop_launch_defaults_to_fluid_and_allows_layout_changes() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = desktop_window().unwrap();
+        assert_eq!(ui.get_view_mode(), LayoutMode::Fluid);
+        assert_eq!(ui.get_layout_index(), 3);
+        assert!(!ui.get_four_decks());
+        for (index, mode) in [
+            LayoutMode::Classic,
+            LayoutMode::Modern,
+            LayoutMode::Performance,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.set_view_mode(mode);
+            assert_eq!(ui.get_layout_index(), index as i32);
+        }
+        drop(ui);
+        assert_eq!(desktop_window().unwrap().get_view_mode(), LayoutMode::Fluid);
+    }
 
     #[test]
     fn play_pause_and_cue_are_connected_to_each_deck() {

@@ -605,7 +605,10 @@ impl EnergyProfile {
             max = max.max(energy);
             sum += f64::from(energy);
         }
-        (measured > 0).then(|| Self {
+        if measured == 0 {
+            return None;
+        }
+        Some(Self {
             measured,
             min,
             max,

@@ -80,6 +80,7 @@ pub(crate) fn test_worker() -> (Worker, impl Fn(Result<GuideData, String>) -> bo
         requested_path: Default::default(),
         tx,
         events: mpsc::channel().1,
+        stem_queue: mpsc::channel().1,
         join: std::thread::spawn(|| Ok(())),
     };
     (worker, move |result| match queue.try_recv() {

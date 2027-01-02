@@ -1,0 +1,190 @@
+[
+  {
+    "id": "H1-01",
+    "objective": "Stem-Aufträge von Import und Standardanalyse trennen.",
+    "paths": ["src/library.rs", "src/controller/import_review.rs", "src/audio_analyzer.rs", "src/controller.rs", "src/controller/stem_mixer/worker.rs", "src/controller/analysis_batch_qualification.rs"],
+    "acceptance": [
+      "SC-H01 / SC-H14 – Nur ein expliziter Auftrag startet die Trennung. Test mit konfiguriertem Backend zählt bei Analyze, Import und Re-Analyze null Stem-Jobs. Q21 separat messen.",
+      "SC-H14 – Eigener Regressionstest für library::analyze_import_metadata mit ml-import und ausschließlich DRDJ_STEM_MODELS gesetzt. Beim Import eines lesbaren Titels 0 Aufrufe von AudioAnalyzer::analyze_cancellable prüfen. Separat konfigurierte A2- oder Beat-Analyse bleibt möglich."
+    ],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike analyzer_supports_library_formats", "cargo test --locked --offline --bin drdjpro-ui-spike --features ml-import library::tests::stem_models_alone_do_not_trigger_import_analysis -- --exact", "cargo test --locked --offline --bin drdjpro-ui-spike --features ml-import audio_analyzer::tests", "cargo test --locked --offline --bin drdjpro-ui-spike measure_library_batch_21_tracks_keeps_ui_responsive -- --ignored"]
+  },
+  {
+    "id": "H1-02",
+    "objective": "Den lokalen Spleeter-Worker an ein geprüftes Modellmanifest binden.",
+    "paths": ["crates/drdj-ml/src/stem_tracking.rs", "src/prepared_stems.rs", "docs/specs/44-Stem-Engine/ADR.md", "THIRD_PARTY_NOTICES.md"],
+    "acceptance": ["SC-H13 – Probe prüft Version, vier Hashes, Runtime und Nutzungsrechte vor Inferenz. Fehlende, manipulierte oder unzulässige Komponenten bleiben gesperrt. Offline-Cache funktioniert ohne Modell."],
+    "tests": ["cargo test --locked --offline -p drdj-ml --features ort", "cargo test --locked --offline --features ml-import --lib cached_stems_mix_by_category_without_loading_models"]
+  },
+  {
+    "id": "H1-03",
+    "objective": "Katalog-ID, Medienhash und versionierten Paketschlüssel verbinden.",
+    "paths": ["src/library.rs", "src/library_store.rs", "src/prepared_stems.rs", "src/prepared_stems/catalog.rs"],
+    "acceptance": ["SC-H01 / SC-H12 – Tests mit Umzug, identischen Dateien unter zwei IDs, Änderung bei gleicher Größe und neuem Profil trennen Treffer von veralteten Paketen. Altcache bleibt lesbar, soweit kompatibel."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike prep_queue_order_filter_relocation", "cargo test --locked --offline --features ml-import --lib prepared_stems"]
+  },
+  {
+    "id": "H1-04",
+    "objective": "Vier echte zeitgleiche Payloads erzeugen und validieren.",
+    "paths": ["crates/drdj-ml/src/stem_tracking.rs", "src/prepared_stems.rs", "src/prepared_stems/stage.rs"],
+    "acceptance": ["SC-H02 / SC-H11 – Lokaler Worker schreibt vier f32le-Spuren samt Hash, Rollen, Zeitbasis, Länge und Offset. Referenzimpuls maximal ein Sample Versatz. Fehlende Rolle, NaN, Kurzdatei und Hashfehler ablehnen. Transportprüfung folgt in H2."],
+    "tests": ["cargo test --locked --offline --features ml-import --lib prepared_stems", "cargo check --locked --offline --features ml-import --bin drdjpro-ui-spike"]
+  },
+  {
+    "id": "H1-05",
+    "objective": "Atomare Übergabe, Platzprüfung und geschützte Verdrängung absichern.",
+    "paths": ["src/prepared_stems/stage.rs", "src/prepared_stems/catalog.rs", "src/prepared_stems.rs", "src/controller/stem_mixer/files.rs"],
+    "acceptance": ["SC-H12 – Disk Full, Cancel, Prozessabbruch und Reopen hinterlassen weder falsches Ready noch blockierte Schreibrechte. LRU und Löschen schützen aktive und gepinnte Pakete. Original und vorhandenes Exportziel bleiben bytegleich."],
+    "tests": ["cargo test --locked --offline --features ml-import --lib concurrent_preparations_share_one_recoverable_staging_file", "cargo test --locked --offline --features ml-import --lib prepared_stems"]
+  },
+  {
+    "id": "H1-06",
+    "objective": "Prepare-Warteschlange für Auswahl, Playlist und Crate ergänzen.",
+    "paths": ["src/controller/stem_mixer.rs", "src/controller/stem_mixer/worker.rs", "ui/library.slint", "ui/stem-control.slint"],
+    "acceptance": ["SC-H01 / SC-H12 – Mindestens 20 berechtigte Tracks mit Einzel- und Gesamtfortschritt, Zeit- und Platzprognose, Filter, Pause, Priorität und Abbruch prüfen. Nach Neustart gültige Pakete ohne Inferenz laden."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike --features ml-import controller::tests", "cargo test --locked --offline --features ml-import --lib prepared_stems"]
+  },
+  {
+    "id": "H1-07",
+    "objective": "Lokalen Set-Export um optionale Stem-Pakete erweitern.",
+    "paths": ["src/portable_set.rs", "src/portable_set/acceptance.rs", "src/controller/portable.rs", "ui/portable-set.slint"],
+    "acceptance": ["SC-H09 / SC-H12 – v1 bleibt lesbar. Neue Version enthält ausschließlich relative, geprüfte Einträge. Original nur auf Auswahl. Abgebrochene Kopie und bestehendes Ziel testen. Cloud-Manifest bleibt frei von Payloads."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike d08_", "cargo test --locked --offline --bin drdjpro-ui-spike m06_metadata_only"]
+  },
+  {
+    "id": "H1-08",
+    "objective": "Import offline verifizieren und im Zielkatalog zuordnen.",
+    "paths": ["src/portable_set.rs", "src/controller/portable/acceptance.rs", "src/library_store/portable.rs", "src/prepared_stems.rs"],
+    "acceptance": ["SC-H09 / SC-H12 – Windows → Intel 2014 zuerst. Ohne Netz und Modell verschobene Datei per Hash zuordnen. Doppelte erkennen, geänderte Originale, beschädigte Payloads, Links und Traversierung ohne Teilimport ablehnen. OS-Blocker festhalten."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike m06_", "cargo test --locked --offline --bin drdjpro-ui-spike portable_entries_of_one_recording", "cargo test --locked --offline --bin drdjpro-ui-spike d08_"]
+  },
+  {
+    "id": "H1-09",
+    "objective": "Prepare-Profil an Rechte- und Korpusprüfung binden.",
+    "paths": ["docs/specs/44-Stem-Engine/ADR.md", "docs/specs/44-Stem-Engine/MESSPROTOKOLL.md", "docs/specs/44-Stem-Engine/harness.mjs", "docs/specs/44-Stem-Engine/harness.test.mjs"],
+    "acceptance": ["SC-H11 / SC-H13 – Für jedes Offline-Profil Rechtebelege, gepaarte SI-SDR-Werte aller vier Stems und blindes A/B nach Protokoll prüfen. Ohne vollständigen Nachweis keine Freigabe. H1-Transfer und Impulstest unter Transport in H2 abschließen."],
+    "tests": ["node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  },
+  {
+    "id": "H2-01",
+    "objective": "Validierte Prepare-Daten begrenzt am vorhandenen Deck vorpuffern.",
+    "paths": ["src/controller/stem_mixer/preload.rs", "src/controller/stem_mixer/worker.rs", "src/stem_control.rs", "src/playback/deck_input.rs"],
+    "acceptance": ["SC-H04 / SC-H09 – Intel 2014 zuerst ohne Backend und Netz. Original sofort spielbar, p95 Zusatzwartezeit ≤250 ms ab Deck-Bereitschaft. Lange Titel, Cache-Miss, Decktausch und Unload ohne veraltete Übergabe testen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike replacement_and_eject_finish_frames", "cargo test --locked --offline --bin drdjpro-ui-spike portable_entries_of_one_recording", "node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  },
+  {
+    "id": "H2-02",
+    "objective": "Alle vier Spuren an Transport und Keylock koppeln.",
+    "paths": ["src/deck_render.rs", "src/playback.rs", "src/stem_control.rs", "crates/drdj-keylock/src/lib.rs"],
+    "acceptance": ["SC-H02 / SC-H07 – Impulsabweichung höchstens ein Sample auch bei Cue, Seek, Loop, Jog, Tempo, Keylock und Sync. Callback ohne zusätzliche Locks, Allokationen oder I/O."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike keylock_preserves_pitch_source_position", "cargo test --locked --offline --bin drdjpro-ui-spike deck_render::tests", "node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  },
+  {
+    "id": "H2-03",
+    "objective": "Original, Stem-Summe und Kopfhörerpfad schaltfest machen.",
+    "paths": ["src/stem_control.rs", "src/cue_bus.rs", "src/playback.rs", "src/controller/section_jump/queue.rs"],
+    "acceptance": ["SC-H03 / SC-H07 / SC-H14 – Neutral signalgleich zum Original. Mute, Solo-Rückkehr, Gain, Acapella, Instrumental, FX, Abschnittswechsel und PFL ohne Doppelpegel, Klicks oder Master-Leck prüfen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike split_cue_engine_mono_stereo", "cargo test --locked --offline --bin drdjpro-ui-spike r08_", "cargo test --locked --offline --bin drdjpro-ui-spike linked_master_preserves_stereo_ratio"]
+  },
+  {
+    "id": "H2-04",
+    "objective": "Zustand und Bedienung je Deck in Slint und Tastatur zusammenführen.",
+    "paths": ["src/controller/stem_mixer.rs", "ui/stem-control.slint", "ui/deck.slint", "ui/modern-deck.slint", "translations/runtime.json"],
+    "acceptance": ["SC-H03 / SC-H04 / SC-H14 – Vier Spuren, Modus, Grund, Fortschritt, Fehler, Abbruch und Rückkehr zum Original mit Text und Symbol. Beide Layouts und bestehende Sprachen ohne Controller prüfen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike modern_layout_actions", "cargo test --locked --offline --bin drdjpro-ui-spike controller::tests"]
+  },
+  {
+    "id": "H2-05",
+    "objective": "Generische MIDI-Learn-Ziele und Feedback verdrahten.",
+    "paths": ["src/controller/midi_mapping/profile.rs", "src/controller/midi_mapping/dispatch.rs", "src/controller/midi_mapping/feedback.rs", "ui/midi-mapping.slint"],
+    "acceptance": ["SC-H08 / SC-H14 – Zweites Profil mit abweichender Padzahl, Learn, Wiederverbindung und LED-Zustand gegen dieselben Deckbefehle testen. Keine doppelten Aktionen oder hängenden Tasten."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike controller::tests", "cargo test --locked --offline --lib midi"]
+  },
+  {
+    "id": "H2-06",
+    "objective": "MC4000-Padmodus nach Konfliktprobe ergänzen.",
+    "paths": ["src/mc4000.rs", "src/pad_mode.rs", "src/controller.rs", "src/controller/performance_bank.rs"],
+    "acceptance": ["SC-H03 / SC-H08 – Geste erst nach realem MIDI-Mitschnitt festlegen. Pads 1–4 schalten Vocals, Drums, Bass, Other je Deck. Shift, LED, Velocity, Halten, Hotplug und Rückkehr ohne Cue-, Übungs- oder Sampler-Fehlauslösung prüfen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike pad_mode", "cargo test --locked --offline --bin drdjpro-ui-spike mc4000::tests"]
+  },
+  {
+    "id": "H2-07",
+    "objective": "Offline-Auftritt zuerst auf dem Intel-Mac qualifizieren.",
+    "paths": ["src/playback/extra_decks.rs", "src/playback/master_output.rs", "src/output_routing.rs", "docs/specs/44-Stem-Engine/MESSPROTOKOLL.md"],
+    "acceptance": ["SC-H03 / SC-H04 / SC-H07 / SC-H08 / SC-H09 – Reales Gerät, DN-MC4000, PA und Kopfhörer. Pad p95 ≤50 ms und max ≤100 ms mit und ohne Controller. 2/4 Decks je 60 min, Auftrittsprofil 4 h. Prepare separat von H3/H4 ausweisen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike four_decks_share_a_master", "cargo test --locked --offline --bin drdjpro-ui-spike mc4000_headphone_buttons", "node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  },
+  {
+    "id": "H3-01",
+    "objective": "Geräteprofil und gesperrte Modi dauerhaft abbilden.",
+    "paths": ["src/audio_devices.rs", "src/library_store.rs", "src/controller/stem_mixer.rs", "ui/stem-control.slint"],
+    "acceptance": ["SC-H10 – Probe und erneuter Test binden Backend, Modell, Profil, Treiber, Audioeinstellungen, Decks und Jobs. Änderungen entwerten Nachweise. Aus und Nur vorbereitet bleiben gespeichert. Override und fehlendes Backend dürfen keine Inferenz erzwingen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike audio_devices::tests", "cargo test --locked --offline --bin drdjpro-ui-spike controller::tests"]
+  },
+  {
+    "id": "H3-02",
+    "objective": "On Load mit priorisiertem Startfenster ergänzen.",
+    "paths": ["src/controller/stem_mixer/preload.rs", "src/controller/stem_mixer/worker.rs", "src/prepared_stems.rs", "src/stem_control.rs"],
+    "acceptance": ["SC-H05 / SC-H10 – Cache zuerst. Bei freigegebener Probe im Hintergrund starten. Play wartet nie. Seek, Deckwechsel oder Cancel verwerfen veraltete Ergebnisse. Teilcache bleibt sichtbar unvollständig."],
+    "tests": ["cargo test --locked --offline --features ml-import --lib prepared_stems", "cargo test --locked --offline --bin drdjpro-ui-spike --features ml-import controller::tests"]
+  },
+  {
+    "id": "H3-03",
+    "objective": "Auto-Auswahl, Überlastschutz und Qualität vor der On-Load-Freigabe prüfen.",
+    "paths": ["src/controller/stem_mixer.rs", "src/controller/stem_mixer/worker.rs", "src/playback.rs", "docs/specs/44-Stem-Engine/ADR.md", "docs/specs/44-Stem-Engine/MESSPROTOKOLL.md"],
+    "acceptance": [
+      "SC-H05 / SC-H07 / SC-H10 – Cold und warm ohne Cache getrennt. Warm erstes Fenster p95 ≤2 s und 4 min vollständig ≤60 s. Bei Überlast erst Batch pausieren, dann Trennung drosseln oder abbrechen. OOM, Workerfehler, Suspend und Gerätewechsel führen zum Original mit Grund.",
+      "SC-H11 – On Load erst freigeben, wenn für jedes betroffene Modell und Profil ein eigener On-Load-Nachweis am Referenzkorpus vorliegt. Gepaarte SI-SDR-Werte aller vier Stems und blinder pegelgleicher A/B-Hörtest müssen die ADR-Grenzen erfüllen. Prepare- oder Live-Ergebnisse genügen dafür nicht."
+    ],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike preferred_open_reports_fallback", "cargo test --locked --offline --bin drdjpro-ui-spike direct_deck_gate", "node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  },
+  {
+    "id": "H4-01",
+    "objective": "Segment-Inferenz mit begrenzter Queue und Vorlauf implementieren.",
+    "paths": ["crates/drdj-ml/src/stem_tracking.rs", "src/controller/stem_mixer/worker.rs", "src/prepared_stems.rs"],
+    "acceptance": ["SC-H06 / SC-H10 – Aktuelles Fenster bevorzugen, Überlappungen zeitgleich zusammenführen. Abbruch, Überlast, Lücken und gemischte Profile testen. Unvollständige Segmente niemals als vollständiges Paket veröffentlichen."],
+    "tests": ["cargo test --locked --offline -p drdj-ml --features ort", "cargo test --locked --offline --features ml-import --lib prepared_stems"]
+  },
+  {
+    "id": "H4-02",
+    "objective": "On-Demand-Befehl erst am synchronen Fenster ausführen.",
+    "paths": ["src/controller/stem_mixer.rs", "src/deck_render.rs", "src/stem_control.rs", "ui/stem-control.slint"],
+    "acceptance": ["SC-H06 / SC-H10 – Bis zum Buffer-Ready Original und sichtbare, abbrechbare Aktion. Nach Seek, Loop, Moduswechsel, Fehler und Unload weder alte Samples noch verspätetes Mute. Begrenzte Rampen und Ausgabephase testen."],
+    "tests": ["cargo test --locked --offline --bin drdjpro-ui-spike deck_render::tests", "cargo test --locked --offline --bin drdjpro-ui-spike direct_deck_gate", "cargo test --locked --offline --bin drdjpro-ui-spike controller::tests"]
+  },
+  {
+    "id": "H4-03",
+    "objective": "Live-Gate je Geräte- und Lastprofil nachweisen.",
+    "paths": ["docs/specs/44-Stem-Engine/ADR.md", "docs/specs/44-Stem-Engine/MESSPROTOKOLL.md", "src/controller/stem_mixer.rs", "src/audio_devices.rs"],
+    "acceptance": ["SC-H06 / SC-H07 / SC-H10 / SC-H11 – Warm am spielenden Deck ohne Cache p95 ≤1 s, max ≤2 s, RTF ≤0,8 inklusive Decode und Übergabe. Cold separat. Nur nach Dauertest und eigenem Korpus- und Hörnachweis freigeben. Intel 2014 bleibt ohne Beleg gesperrt."],
+    "tests": ["node --test docs/specs/44-Stem-Engine/harness.test.mjs", "cargo test --locked --offline --bin drdjpro-ui-spike audio_devices::tests"]
+  },
+  {
+    "id": "H5-01",
+    "objective": "Upgrade und Fehlerrückkehr der lokalen Pakete prüfen.",
+    "paths": ["src/prepared_stems.rs", "src/prepared_stems/catalog.rs", "src/portable_set/acceptance.rs", "src/library_store/portable.rs"],
+    "acceptance": ["SC-H01 / SC-H02 / SC-H09 / SC-H12 – Altcache, Schemawechsel, Duplikate, Medienänderung, Stromabbruch und volle Platte nach Neustart prüfen. Windows ↔ Linux/macOS sowie Apple Silicon und Intel getrennt mit Original-Hashes dokumentieren."],
+    "tests": ["cargo test --locked --offline --features ml-import --lib prepared_stems", "cargo test --locked --offline --bin drdjpro-ui-spike m06_", "cargo test --locked --offline --bin drdjpro-ui-spike d08_"]
+  },
+  {
+    "id": "H5-02",
+    "objective": "Installation und Offline-Verteilung je Plattform qualifizieren.",
+    "paths": ["packaging/desktop.py", "packaging/verify.py", ".github/workflows/desktop-installers.yml", "THIRD_PARTY_NOTICES.md"],
+    "acceptance": ["SC-H09 / SC-H13 – Reproduzierbaren Build, Installieren, Update, Integrität, Deinstallation der Modelle und Offline-Start prüfen. Keine ungefragten Downloads oder Uploads. Nur nachgewiesen zulässige Binärdateien und Gewichte ausliefern."],
+    "tests": ["cargo build --offline --locked --release --bin drdjpro-ui-spike", "cargo check --offline --locked --features ml-import --bin drdjpro-ui-spike"]
+  },
+  {
+    "id": "H5-03",
+    "objective": "Physische Abnahmematrix je angebotener Kombination schließen.",
+    "paths": ["docs/specs/44-Stem-Engine/MESSPROTOKOLL.md", "docs/specs/44-Stem-Engine/harness.mjs", "docs/specs/44-Stem-Engine/harness.test.mjs"],
+    "acceptance": ["SC-H03 / SC-H04 / SC-H05 / SC-H06 / SC-H07 / SC-H08 / SC-H10 / SC-H11 – Rohbelege und Grenzwerte pro Modus prüfen. Zwei und vier Decks, Auftrittslauf, Pad bis Ausgang, Hotplug, PFL, PA, Fehlerfälle und Blindvergleich separat dokumentieren. Lücken sperren das betroffene Profil."],
+    "tests": ["node --test docs/specs/44-Stem-Engine/harness.test.mjs", "cargo test --locked --offline --bin drdjpro-ui-spike four_decks_share_a_master", "cargo test --locked --offline --bin drdjpro-ui-spike pad_mode"]
+  },
+  {
+    "id": "H5-04",
+    "objective": "Regressionen, Bedienungsanleitung und Freigabeumfang abgleichen.",
+    "paths": ["docs/handbuch/06-vorbereitung.md", "docs/handbuch/08-audio-und-controller.md", ".github/workflows/rust-ui.yml", "docs/specs/44-Stem-Engine/BESTAND.md"],
+    "acceptance": ["SC-H14 – CI, Unit-, Integrations-, GUI- und Native-Smokes für Library, Prepare, Auto Play, Hot Cues, Beatgrid, Mixer, Crossfader, MIDI und normales Audio. SC-H01 bis SC-H14 mit Belegen einzeln ausweisen. Q04/Q12/Q20/Q21 separat lassen und nur geprüfte Modi dokumentieren."],
+    "tests": ["cargo fmt --all -- --check", "cargo clippy --workspace --locked --offline --all-targets -- -D warnings", "cargo test --workspace --locked --offline", "node --test docs/specs/44-Stem-Engine/harness.test.mjs"]
+  }
+]

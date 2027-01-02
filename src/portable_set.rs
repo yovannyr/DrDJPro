@@ -1,7 +1,9 @@
 //! A transportable set is a directory containing a bounded JSON manifest and content-addressed media.
+mod local;
 use crate::{
     audio_formats, cancellation::Cancellation, hot_cues::HotCue, library::Track, media_input,
 };
+pub(crate) use local::measure as measure_stems;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -96,6 +98,8 @@ pub(crate) struct Preview {
     pub set: ImportedSet,
     pub issues: Vec<String>,
     pub damaged: bool,
+    pub attachments: Option<local::Attachments>,
+    pub matched: HashMap<PathBuf, i32>,
 }
 
 fn plain_name(s: &str) -> bool {
@@ -194,7 +198,28 @@ pub(crate) fn inspect(
     cancel: &Cancellation,
 ) -> Result<Preview, String> {
     let root = folder.canonicalize().map_err(|e| e.to_string())?;
-    let path = package_path(&root, MANIFEST)?;
+    let bytes = read_manifest(&root)?;
+    if let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) {
+        manifest.validate()?;
+        return resolve_manifest(manifest, Some(&root), local_files, cancel);
+    }
+    let package: local::LocalSet = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    package.validate()?;
+    let attachments = local::Attachments::new(&root, &bytes, package.stems);
+    attachments.validate(&package.set, cancel)?;
+    let mut result = resolve_manifest(package.set, Some(&root), local_files, cancel)?;
+    if result.damaged {
+        return Err("Damaged original in stem package.".into());
+    }
+    for issue in &mut result.issues {
+        issue.push_str(" · 4 stems verified");
+    }
+    result.attachments = Some(attachments);
+    Ok(result)
+}
+
+fn read_manifest(root: &Path) -> Result<Vec<u8>, String> {
+    let path = package_path(root, MANIFEST)?;
     let mut bytes = Vec::new();
     media_input::open_regular(&path)
         .map_err(|e| e.to_string())?
@@ -204,9 +229,7 @@ pub(crate) fn inspect(
     if bytes.len() as u64 > MAX_JSON {
         return Err("Manifest exceeds 4 MiB.".into());
     }
-    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    manifest.validate()?;
-    resolve_manifest(manifest, Some(&root), local_files, cancel)
+    Ok(bytes)
 }
 
 /// Resolve a metadata-only cloud manifest against the target library.
@@ -234,6 +257,7 @@ fn resolve_manifest(
         .filter(|e| e.media.is_none())
         .map(|e| e.bytes)
         .collect();
+    let mut matched = HashMap::new();
     let mut candidates: HashMap<String, Vec<PathBuf>> = HashMap::new();
     if !wanted.is_empty() {
         let wanted_hash: HashSet<&str> = manifest
@@ -261,6 +285,7 @@ fn resolve_manifest(
                     }
                     let options = candidates.entry(hash).or_default();
                     if options.len() < 2 && !options.contains(&path) {
+                        matched.insert(path.clone(), id);
                         options.push(path);
                     }
                 }
@@ -319,6 +344,8 @@ fn resolve_manifest(
         set: ImportedSet { manifest, paths },
         issues,
         damaged,
+        attachments: None,
+        matched,
     })
 }
 
@@ -404,9 +431,35 @@ pub(crate) fn export(
     all_media: bool,
     cancel: &Cancellation,
 ) -> Result<(), String> {
-    export_with_media(entries, name, target, all_media, cancel, |path, file, c| {
-        copy_hash(path, Some(file), c)
-    })
+    export_with_media(
+        entries,
+        name,
+        target,
+        all_media,
+        None,
+        cancel,
+        |path, file, c| copy_hash(path, Some(file), c),
+    )
+}
+
+/// Include every selected lossless set or leave the destination untouched.
+pub(crate) fn export_prepared(
+    entries: &[Source],
+    name: &str,
+    target: &Path,
+    all_media: bool,
+    cache: &Path,
+    cancel: &Cancellation,
+) -> Result<(), String> {
+    export_with_media(
+        entries,
+        name,
+        target,
+        all_media,
+        Some(cache),
+        cancel,
+        |path, file, c| copy_hash(path, Some(file), c),
+    )
 }
 
 fn entry_from_source(
@@ -485,6 +538,7 @@ fn export_with_media(
     name: &str,
     target: &Path,
     all_media: bool,
+    stem_cache: Option<&Path>,
     cancel: &Cancellation,
     copy_media: impl Fn(&Path, &mut File, &Cancellation) -> Result<(String, u64), String>,
 ) -> Result<(), String> {
@@ -552,11 +606,14 @@ fn export_with_media(
         e.media = included.get(&e.sha256).cloned();
     }
     manifest.validate()?;
-    let data = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    let data = match stem_cache {
+        Some(cache) => local::encode(manifest, entries, stage.path(), cache, cancel)?,
+        None => serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    };
     if data.len() as u64 > MAX_JSON {
         return Err("Set manifest exceeds 4 MiB.".into());
     }
-    let mut file = File::create(stage.path().join(MANIFEST)).map_err(|e| e.to_string())?;
+    let mut file = File::create_new(stage.path().join(MANIFEST)).map_err(|e| e.to_string())?;
     file.write_all(&data)
         .and_then(|()| file.sync_all())
         .map_err(|e| e.to_string())?;
@@ -564,6 +621,7 @@ fn export_with_media(
     for (source, original) in &stamps {
         cancel.check()?;
         let changed = match original {
+            _ if stem_cache.is_some() => copy_hash(source, None, cancel)? != reads[source],
             Some(before) => {
                 crate::playback::SampleVersion::read(source, Duration::ZERO)?.as_ref()
                     != Some(before)
@@ -577,12 +635,34 @@ fn export_with_media(
             ));
         }
     }
+    if stem_cache.is_some() {
+        let root = stage.path().canonicalize().map_err(|e| e.to_string())?;
+        for (hash, relative) in &included {
+            let path = package_path(&root, relative)?;
+            if copy_hash(&path, None, cancel)?.0 != *hash {
+                return Err("Staged recording failed verification.".into());
+            }
+        }
+        let mut bytes = Vec::new();
+        media_input::open_regular(&package_path(&root, MANIFEST)?)
+            .map_err(|e| e.to_string())?
+            .take(MAX_JSON + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes != data {
+            return Err("Set manifest changed during export.".into());
+        }
+    }
     cancel.check()?;
     if target.try_exists().map_err(|e| e.to_string())? {
         return Err("Destination appeared during export.".into());
     }
-    fs::rename(stage.path(), target).map_err(|e| e.to_string())
+    local::publish(stage.path(), target).map_err(|e| e.to_string())?;
+    let _ = stage.keep();
+    Ok(())
 }
 
 #[cfg(test)]
 mod acceptance;
+#[cfg(test)]
+pub(crate) use acceptance::fixture_frames;

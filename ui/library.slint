@@ -1468,7 +1468,7 @@ export component TrackLibrary inherits Rectangle {
                                     enabled: root.selection > 0;
                                     clicked => { root.open-clip-check(); }
                                 }
-                                LibraryButton { text: @tr("Stem mixer"); clicked => { StemDialog.open-editor(); } }
+                                LibraryButton { text: @tr("Stem mixer"); accessible-label: @tr("Stem mixer and Prepare queue"); clicked => { StemDialog.open-editor(); } }
                                 LibraryButton { text: @tr("Live remix"); clicked => { RemixDialog.open-editor(); } }
                                 Rectangle { horizontal-stretch: 1; }
                             }

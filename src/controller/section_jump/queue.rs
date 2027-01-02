@@ -534,6 +534,18 @@ impl Queue {
 }
 
 impl AudioController {
+    /// Only invalidate plans carrying a stem edit. Pending independent
+    /// deck jumps and transport changes keep their original boundary.
+    pub(in crate::controller) fn cancel_stem_boundaries(&self) {
+        let mut states = self.section_jumps.borrow_mut();
+        for id in [DeckId::A, DeckId::B] {
+            let plan = &mut states[Self::grid_index(id)].queue;
+            if plan.stems != 0 {
+                plan.cancel(self, id, "Section jump cancelled.");
+            }
+        }
+    }
+
     pub(in crate::controller) fn cancel_section_actions(&self, id: DeckId) {
         let mut decks = self.section_jumps.borrow_mut();
         let state = &mut decks[Self::grid_index(id)];

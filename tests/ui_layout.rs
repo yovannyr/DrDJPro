@@ -140,6 +140,11 @@ fn external_display_controls_require_a_session_and_restore_keyboard_shortcuts() 
         .unwrap();
     hide.mock_single_click(PointerEventButton::Left);
     assert!(!controls.get_expanded());
+    ui.invoke_menu_dispatch(MenuAction::Remote);
+    assert!(controls.get_expanded());
+    assert_eq!(controls.get_mode(), 2);
+    chord(&ui, &[Key::Control, Key::Shift], "d", false);
+    assert!(!controls.get_expanded());
     chord(&ui, &[Key::Control, Key::Shift], "d", false);
     assert!(controls.get_expanded());
     assert_eq!(controls.get_mode(), 2);
@@ -2707,6 +2712,35 @@ fn live_queue_fits_lower_library_and_preserves_decks() {
         assert_eq!(p.get_auto_index(), 7);
         assert_eq!(p.get_queue_pending(), next);
         ui.hide().unwrap();
+    }
+}
+
+#[test]
+fn fluid_bar_jump_fits_both_headers_at_compact_and_roomy_widths() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    slint::select_bundled_translation("x-drdj-en").unwrap();
+    ui.invoke_menu_dispatch(MenuAction::Fluid);
+    ui.show().unwrap();
+    for width in [850., 1366., 1920.] {
+        ui.window().set_size(slint::LogicalSize::new(width, 960.));
+        for mode in [MenuAction::TwoDecks, MenuAction::FourSlots] {
+            ui.invoke_menu_dispatch(mode);
+            ui.set_section_mark_left(0.5);
+            ui.set_section_status_left("Armed for next bar".into());
+            slint::platform::update_timers_and_animations();
+            for (deck, start) in [("A", 0.), ("B", width / 2.)] {
+                let label = format!("Deck {deck} choose next-bar jump target");
+                let button = ElementHandle::find_by_accessible_label(&ui, &label)
+                    .find(|e| e.size().width > 0. && e.size().height > 0.)
+                    .unwrap_or_else(|| panic!("missing {label} at {width} {mode:?}"));
+                let pos = button.absolute_position();
+                assert!(
+                    pos.x >= start && pos.x + button.size().width <= start + width / 2.,
+                    "{label} at {width} {mode:?} {pos:?}"
+                );
+            }
+        }
     }
 }
 

@@ -2593,7 +2593,7 @@ msgid "Measure loudness"
 msgstr "Medir volumen"
 
 msgid "Measure size"
-msgstr "Tamaño de medida"
+msgstr "Calcular tamaño del paquete"
 
 msgid "Melody"
 msgstr "Melodía"
@@ -7184,3 +7184,174 @@ msgstr "Enlace de navegador"
 
 msgid "Select TV above, then Send live"
 msgstr "Seleccionar TV arriba y pulsar Enviar directo"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Check cache"
+msgstr "Verificar caché"
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Filtered crate"
+msgstr "Crate filtrada"
+
+msgid "Marked tracks"
+msgstr "Pistas marcadas"
+
+msgid "Not prepared"
+msgstr "Sin preparar"
+
+msgid "Open playlist"
+msgstr "Lista abierta"
+
+msgid "Partial"
+msgstr "Parcial"
+
+msgid "Pause after track"
+msgstr "Pausar tras la pista"
+
+msgid "Pin"
+msgstr "Proteger"
+
+msgid "Prepare all"
+msgstr "Preparar todo"
+
+msgid "Protected playlists"
+msgstr "Listas protegidas"
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Release selected pin"
+msgstr "Quitar protección seleccionada"
+
+msgid "Run next"
+msgstr "Preparar a continuación"
+
+msgid "Stale"
+msgstr "Obsoleto"
+
+msgid "Unpin"
+msgstr "Quitar protección"
+
+msgid "Working"
+msgstr "En curso"
+
+msgid "Empty deck"
+msgstr "Deck vacío"
+
+msgid "Prepared stems"
+msgstr "Stems preparados"
+
+msgid "Muted"
+msgstr "Silenciado"
+
+msgid "Acapella"
+msgstr "A capela"
+
+msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+msgstr "Fuera del mezclador: F5–F8 silenciar o modificar el grupo solista activo · F9 original · Mayús para el deck B"
+
+msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+msgstr "Los botones de stems usan notas o CC (menos de 64 apaga). Suéltalos una vez tras asignarlos o reconectar. Los LED de notas indican pads activos, solos y reproducción original."
+
+msgid "MC4000 stem pads"
+msgstr "Pads de stems del MC4000"
+
+msgid "Return to previous pad mode"
+msgstr "Volver al modo de pads anterior"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Usar pads 1–4 para stems"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"
+
+msgid "Stem mode"
+msgstr "Modo de stems"
+
+msgid "Stems off"
+msgstr "Stems desactivados"
+
+msgid "Prepared only"
+msgstr "Solo preparados"
+
+msgid "On load"
+msgstr "Al cargar"
+
+msgid "On demand"
+msgstr "A petición"
+
+msgid "Mode not saved · Retry"
+msgstr "Modo sin guardar · Reintentar"
+
+msgid "On load and live locked · Use prepared stems"
+msgstr "Al cargar y en vivo bloqueados · Usa stems preparados"
+
+msgid "Test device"
+msgstr "Probar dispositivo"
+
+msgid "Local backend missing"
+msgstr "Falta el motor local"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Modelo, entorno o derechos sin verificar"
+
+msgid "Audio device or buffer unverified"
+msgstr "Dispositivo de audio o búfer sin verificar"
+
+msgid "Device profile incomplete"
+msgstr "Perfil de dispositivo incompleto"
+
+msgid "Audio stress test too slow"
+msgstr "Prueba de carga de audio demasiado lenta"
+
+msgid "Performance and listening evidence required"
+msgstr "Se requieren pruebas de rendimiento y escucha"
+
+msgid "Device test failed"
+msgstr "Falló la prueba de dispositivo"
+
+msgid "Audio setup changed · Retest"
+msgstr "Configuración de audio cambiada · Repetir prueba"
+
+msgid "On load verified · Live locked"
+msgstr "Al cargar verificado · En vivo bloqueado"
+
+msgid "Cold start"
+msgstr "Inicio en frío"
+
+msgid "Warm start"
+msgstr "Inicio en caliente"
+
+msgid "Waiting for stems"
+msgstr "Esperando stems"
+
+msgid "Live verified · On load locked"
+msgstr "En vivo verificado · Al cargar bloqueado"
+
+msgid "On load and live verified"
+msgstr "Al cargar y en vivo verificados"
+
+msgid "Include all originals"
+msgstr "Incluir todos los originales"
+
+msgid "Toggle full original"
+msgstr "Incluir o excluir original"
+
+msgid "Include prepared stems (local only)"
+msgstr "Incluir stems preparados (solo local)"
+
+msgid "Startansicht"
+msgstr "Vista inicial"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "No se pudo guardar la vista inicial."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Alternar controles de pantalla"

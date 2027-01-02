@@ -103,7 +103,11 @@ impl State {
                         s.cues.len(),
                         seconds(s.in_ns),
                         s.out_ns.map(seconds).unwrap_or_else(|| "end".into()),
-                        if s.attach { " · include clip" } else { "" }
+                        if s.attach {
+                            " · full original included"
+                        } else {
+                            ""
+                        }
                     )
                 })));
         }
@@ -134,6 +138,12 @@ impl AudioController {
             return Ok(());
         }
         let v = self.ui.upgrade().ok_or("Main window closed.")?;
+        // Slint globals outlive a closed draft. Never carry consent between sets.
+        v.package_dialog().set_playable(false);
+        v.package_dialog().set_prepared(false);
+        v.package_dialog().set_selected(-1);
+        v.package_dialog().set_imported(false);
+        v.package_dialog().set_rows(ModelRc::default());
 
         let weak = Rc::downgrade(self);
         v.package_dialog().on_action(move |n| {
@@ -181,6 +191,8 @@ impl AudioController {
                         set,
                         issues,
                         damaged: false,
+                        attachments: None,
+                        matched: Default::default(),
                     }))
                 });
             }
@@ -232,6 +244,8 @@ impl AudioController {
             0 => {
                 state.sources.clear();
                 state.preview = None;
+                v.package_dialog().set_playable(false);
+                v.package_dialog().set_prepared(false);
                 v.package_dialog().set_selected(-1);
                 v.package_dialog().set_status(
                     "Choose tracks in the library. Repeated entries retain their positions.".into(),
@@ -331,11 +345,16 @@ impl AudioController {
             6 | 7 => {
                 let sources = state.sources.clone();
                 let all = v.package_dialog().get_playable();
+                let prepared = v.package_dialog().get_prepared();
                 if sources.is_empty() {
                     return Err("Add at least one track.".into());
                 }
                 let dialog = v.file_dialog();
                 state.submit(move |cancel| {
+                    let cache = prepared
+                        .then(drdjpro_ui_spike::prepared_stems::cache_directory)
+                        .transpose()
+                        .map_err(|e| e.to_string())?;
                     if n == 6 {
                         let (mut total, mut seen) = (0u64, HashSet::new());
                         for s in &sources {
@@ -345,6 +364,11 @@ impl AudioController {
                             if (all || s.attach) && seen.insert(&s.path) {
                                 total = total.saturating_add(md.len());
                             }
+                        }
+                        if let Some(cache) = cache.as_deref() {
+                            total = total
+                                .checked_add(portable_set::measure_stems(&sources, cache, cancel)?)
+                                .ok_or("Package size overflow")?;
                         }
                         return Ok(ResultView::Message(format!(
                             "{} entries · up to {:.1} MiB audio before content deduplication",
@@ -357,7 +381,13 @@ impl AudioController {
                         .set_file_name("DJ Set.drdjpackage")
                         .save_file()
                         .ok_or("Export cancelled.")?;
-                    portable_set::export(&sources, &name, &target, all, cancel)?;
+                    if let Some(cache) = cache.as_deref() {
+                        portable_set::export_prepared(
+                            &sources, &name, &target, all, cache, cancel,
+                        )?;
+                    } else {
+                        portable_set::export(&sources, &name, &target, all, cancel)?;
+                    }
                     Ok(ResultView::Message(format!(
                         "Set exported to {}",
                         target.display()
@@ -384,10 +414,8 @@ impl AudioController {
                         if p.damaged {
                             return Err("Repair the damaged package before import.".into());
                         }
-                        portable_set::verify_paths(&p.set, c)?;
-                        c.check()?;
                         p.set.manifest.name.clone_from(&name);
-                        store.save(name, &p.set)?;
+                        store.save_preview(name, &p, c)?;
                         return Ok(ResultView::Message("Set saved to this library.".into()));
                     }
                     let i = index
@@ -457,6 +485,9 @@ impl AudioController {
             p.preview = None;
             p.generation = self.library_generation.get();
             v.package_dialog().set_saved(ModelRc::default());
+            v.package_dialog().set_playable(false);
+            v.package_dialog().set_prepared(false);
+            v.package_dialog().set_selected(-1);
             v.package_dialog()
                 .set_status("Library changed. Reopen the package.".into());
             p.refresh();

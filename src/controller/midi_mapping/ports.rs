@@ -97,6 +97,12 @@ impl Drop for Native {
     }
 }
 impl Service {
+    #[cfg(test)]
+    pub(super) fn fixture(state: Arc<Mutex<Catalog>>) -> (Self, mpsc::Receiver<Command>) {
+        let (tx, rx) = mpsc::sync_channel(16);
+        (Self { tx, state }, rx)
+    }
+
     pub fn spawn(path: std::path::PathBuf, wake: crate::midi_wake::Wake) -> Result<Self, String> {
         let (tx, rx) = mpsc::sync_channel(16);
         let state = Arc::new(Mutex::new(Catalog::default()));

@@ -4,6 +4,25 @@ use rodio::cpal::{
     traits::{DeviceTrait, HostTrait},
 };
 use serde::{Deserialize, Serialize};
+pub(crate) mod stem_probe;
+
+/// User intent only. Neither selecting a mode nor restoring it grants inference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum StemMode {
+    #[default]
+    Auto,
+    Off,
+    Prepared,
+    OnLoad,
+    OnDemand,
+}
+
+impl StemMode {
+    pub(crate) fn permits_prepare(self) -> bool {
+        !matches!(self, Self::Off | Self::Prepared)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

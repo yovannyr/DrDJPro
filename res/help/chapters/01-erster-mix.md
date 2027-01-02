@@ -16,11 +16,13 @@ Für den ersten Übergang brauchst du zwei lokale Titel und Lautsprecher. Wähle
 
 Bleibt es trotz Pegelanzeige still, prüfe den Master-Ausgang unter Einstellungen → Audioausgang…, danach den Kanalfader und die Stellung des Crossfaders. Ist In Deck A laden oder In Deck B laden gesperrt, markiere eine verfügbare Datei und pausiere das Zieldeck.
 
-## Classic, Modern, Performance und die Anzahl der Decks
+## Fluid, Classic, Modern, Performance und die Anzahl der Decks
+
+Dr. DJ Pro startet standardmäßig in Fluid. Öffne Einstellungen → Alle Einstellungen… → Bibliothek & Ansicht. Mit Layout wechselst du sofort die Ansicht. Mit Startansicht wählst du Klassisch, Modern, Performance oder Fluid für den nächsten Start. Ein Wechsel über das Menü Ansicht lässt diese Wahl unverändert.
 
 Unter Ansicht → Classic findest du die Deckwerkzeuge neben RELOOP, darunter die großen Detailwellenformen mit RASTER BEARBEITEN sowie die Schalter EQ, FX, SAMPLER und MON. Ansicht → Modern zeigt Jogwheels und Kanalzüge. In Modern kannst du am Rand eines geladenen Jogwheels bei gedrückter linker Maustaste kreisförmig ziehen, um die Wiedergabeposition von Hand zu bewegen. Lass die Taste los, um die Bewegung zu beenden. LIBRARY AUSBLINDEN und BIBLIOTHEK ANZEIGEN blenden die gemeinsame Bibliothek aus und ein. Ansicht → Performance (Strg+3) legt die Detailwellenformen beider Decks in voller Breite übereinander, damit du Kicks direkt vergleichen kannst. Die Decks kommen dort ohne Jogwheel aus und tragen SYNC, KEYLOCK und QUANTIZE selbst. Der Mixer sitzt kompakt zwischen ihnen. Bei vier Slots zeigt Performance die Modern-Anordnung.
 
-Mit Ansicht → 2 Decks hast du mehr Platz für A und B. Ansicht → 4 Slots zeigt zusätzlich die inaktiven Plätze C und D. Beim Wechsel der Ansicht bleiben die Titel auf A und B geladen. Bei verbundenem MC4000 kannst du unter Einstellungen → Alle Einstellungen… → Decks zwischen Training und Virtuelle Decks wählen.
+Mit Ansicht → 2 Decks hast du mehr Platz für A und B. Ansicht → 4 Slots zeigt zusätzlich die Plätze C und D. Beim Wechsel der Ansicht bleiben die Titel auf A und B geladen. Bei verbundenem MC4000 kannst du unter Einstellungen → Alle Einstellungen… → Decks zwischen Training und Virtuelle Decks wählen.
 
 ## Befehle per Tastatur finden
 

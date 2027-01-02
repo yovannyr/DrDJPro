@@ -33,7 +33,11 @@ pub(crate) struct Audience {
 impl Audience {
     /// Mean of actual audience samples, including measured zeroes.
     pub fn average(&self) -> Option<f64> {
-        (self.samples > 0).then(|| self.total as f64 / self.samples as f64)
+        if self.samples > 0 {
+            Some(self.total as f64 / self.samples as f64)
+        } else {
+            None
+        }
     }
 
     fn sample(&mut self, viewers: Option<u64>) {

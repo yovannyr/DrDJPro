@@ -32,6 +32,10 @@ En caso de problemas de conexión, selecciona RECONECTAR MIDI. Si la app informa
 - Pads. En Classic, el botón MC: HOT CUES o MC: SAMPLER muestra el modo de los cuatro pads de hardware para cada deck. Presiónalo para cambiar. En el modo Hot-Cue, los pads establecen o reproducen los Cues 1 a 4. Con SHIFT borras el punto respectivo. En el modo Sampler, los pads inician las cuatro muestras de la banca compartida. Con SHIFT detienes el clip correspondiente.
 - Efectos. Las tres teclas FX activan los espacios de efectos del deck. Mientras en FX la opción Legacy knobs: Wet / Feedback / Time está activa, los tres botones regulan los parámetros de Delay del primer espacio. Desactiva la opción para que cada control cambie la intensidad de su propio espacio de efectos.
 
+## Stems preparados en los decks A y B
+Fuera del mezclador, F5 a F8 activan o silencian la voz, la batería, el bajo y el resto en el deck A. Con Solo activo cambian el grupo. F9 recupera el original. Mantén pulsada Mayús para el deck B. Los decks C y D reproducen audio normal.
+Suelta todos los pads del DN-MC4000. Selecciona MC en la barra de stems del deck. Los pads 1 a 4 siguen el mismo orden. Pulsa MC ✓ para volver al banco anterior. Comprueba SHIFT, los LED, la reconexión, los auriculares y la salida de PA en el equipo. Sigue pendiente la validación física. Los modos de separación al cargar o bajo demanda requieren autorización del dispositivo.
+
 ## Identificar dispositivo USB y cargar perfil HID
 
 Abre Configuración → Controlador MIDI…. En BUSCADOR DE DISPOSITIVOS USB, pulsa ACTUALIZAR y busca el dispositivo mediante la identificación del fabricante y del producto, así como la dirección del bus. LEER CADENAS DEL DISPOSITIVO solicita información adicional. Con ello puedes distinguir, por ejemplo, dos dispositivos con nombres similares.
@@ -48,6 +52,10 @@ El botón AUDIO DVS en BUSCADOR DE DISPOSITIVOS USB aparece en salidas con sopor
 
 ## Segunda pantalla y pads MIDI adicionales
 
-Vista → Abrir pantalla externa muestra una ventana de programa independiente. Arrástrala a tu segunda pantalla y selecciona Mesa A o Mesa B. Con Track, Loop, Cues, Levels, EQ o Crossfader, compón la visualización para tu posición en la mesa. Con 128 x 32, Transport page (32px) cambia a la página de transporte. 128 x 64 ofrece más espacio. CERRAR cierra la visualización, los decks siguen reproduciendo.
+Elige Vista → Abrir pantalla externa (Alt+Mayús+D) para mostrar A, B o ambos decks. Repite el comando para recuperar la barra de controles. Con la ventana abierta, Ctrl+Mayús+D muestra u oculta la barra.
+
+Abre el gestor de preajustes con Alt+Mayús+V. Abre la pantalla si hace falta, elige Visualizer (projectM) y activa un preajuste en directo. En Windows, selecciona el televisor de tu red privada con el prefijo Windows y la indicación DLNA. Inicia el envío y desconecta al terminar. El sonido sigue en el ordenador. El envío requiere FFmpeg con libx264. En Windows se busca primero en PATH y luego en %LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe. La aplicación conserva las reglas del cortafuegos.
+
+Con Track, Loop, Cues, Levels, EQ o Crossfader, compón la visualización para tu posición en la mesa. Con 128 x 32, Transport page (32px) cambia a la página de transporte. 128 x 64 ofrece más espacio. CERRAR cierra la visualización, los decks siguen reproduciendo.
 
 Para un controlador de pads MIDI adicional, presiona ACTUALIZAR en la ventana de la pantalla y selecciona el puerto de entrada, Channel, Primera nota y la curva de sensibilidad. OPEN PADS conecta 16 notas consecutivas con los Hot Cues. Si el conteo comienza en 36, las notas 36 a 43 activan los ocho cues de A y las 44 a 51 las de B. Verifica la sensibilidad en la pantalla de estado. Después de los cambios, abre la entrada nuevamente con OPEN PADS. DETENER PADS libera el puerto.

@@ -5,6 +5,8 @@ mod dispatch;
 mod feedback;
 mod ports;
 mod profile;
+#[cfg(test)]
+mod stem_tests;
 use profile::{Binding, Curve, Key, Mode, TARGETS};
 const MODES: [Mode; 4] = [
     Mode::Toggle,
@@ -16,6 +18,9 @@ const CURVES: [Curve; 3] = [Curve::Linear, Curve::Logarithmic, Curve::Exponentia
 #[derive(Default)]
 struct Inputs {
     edges: BTreeMap<Key, dispatch::Edge>,
+    // A conflicting Learn or interrupted hold consumes the entire gesture,
+    // even if its release arrives on a later wake or crosses a settings edit.
+    release_guard: std::collections::BTreeSet<Key>,
     bindings: BTreeMap<Key, Binding>,
     dropped: u64,
     skip_until: Option<Instant>,
@@ -74,7 +79,10 @@ fn key_text(k: Key) -> String {
 }
 fn form(p: &MidiMapping<'_>, key: Key) -> Option<Binding> {
     let target = TARGETS.get(p.get_target() as usize)?.0;
-    if target.performance_control() {
+    if target.stem_command().is_some() {
+        p.set_mode(0);
+        p.set_curve(0);
+    } else if target.performance_control() {
         p.set_mode(1);
     }
     Some(Binding {
@@ -139,6 +147,7 @@ impl State {
         }
     }
     fn draw(&self, p: &MidiMapping<'_>) {
+        p.set_stem_start((TARGETS.len() - profile::STEM_TARGETS.len()) as i32);
         p.set_targets(list(
             TARGETS
                 .iter()
@@ -201,6 +210,9 @@ impl State {
         if self.pending.is_some() || !self.catalog.writable || self.name.is_empty() {
             return Err("MIDI mapping storage unavailable.".into());
         }
+        if binding.is_some_and(|b| b.target.stem_command().is_some() && b.key.status >> 4 == 14) {
+            return Err("Stem buttons need a MIDI note or CC.".into());
+        }
         let mut next = self.catalog.settings.clone();
         let device = next.devices.entry(self.name.clone()).or_default();
         if let Some(key) = key {
@@ -248,16 +260,19 @@ impl State {
                 .collect::<BTreeMap<_, _>>();
             let reset_queue = changed || input.bindings != bindings;
             input.edges.retain(|key, edge| {
-                // Discarded packets may include the release of an unchanged performance pad.
+                // A discarded packet could release any held control, including Cue and Shift.
                 let keep = !changed
                     && bindings.get(key) == input.bindings.get(key)
                     && !(reset_queue
-                        && bindings
-                            .get(key)
-                            .is_some_and(|b| b.target.performance_control()));
+                        && bindings.get(key).is_some_and(|b| {
+                            dispatch::held_target(b.target) || b.target.stem_command().is_some()
+                        }));
                 if !keep && edge.on {
                     if let Some(b) = input.bindings.get(key) {
                         if dispatch::held_target(b.target) {
+                            if !changed && edge.down && matches!(key.status >> 4, 9 | 11) {
+                                input.release_guard.insert(*key);
+                            }
                             dispatch::hold(ui, *b, false, &mut self.holds);
                         }
                     }
@@ -266,6 +281,7 @@ impl State {
             });
             if changed {
                 input.dropped = 0;
+                input.release_guard.clear();
             }
             if reset_queue {
                 input.skip_until = Some(Instant::now());
@@ -593,6 +609,12 @@ impl AudioController {
                 if &port.name == name {
                     *activity = Some((event.key, event.value, event.time));
                 }
+                if input.release_guard.contains(&event.key) {
+                    if event.value == 0 || (event.key.status >> 4 == 11 && event.value < 64) {
+                        input.release_guard.remove(&event.key);
+                    }
+                    continue;
+                }
                 if input.skip_until.is_some_and(|t| event.time <= t)
                     || event.time < self.transport_accept_after()
                 {
@@ -601,10 +623,20 @@ impl AudioController {
                 if let Some(l) = learn.as_ref().filter(|l| l.device == port.name) {
                     if event.time >= l.since
                         && (event.key.status >> 4 != 9 || event.value > 0)
+                        && (l.binding.target.stem_command().is_none()
+                            || event.key.status >> 4 == 9
+                            || (event.key.status >> 4 == 11 && event.value >= 64))
                         && learned.is_none()
                     {
                         let mut b = l.binding;
                         b.key = event.key;
+                        if input.bindings.get(&event.key).is_some_and(|old| {
+                            (old.target.stem_command().is_some()
+                                || b.target.stem_command().is_some())
+                                && (event.key.status >> 4 == 9 || event.value >= 64)
+                        }) {
+                            input.release_guard.insert(event.key);
+                        }
                         learned = Some(b);
                     }
                     continue;
@@ -638,7 +670,15 @@ impl AudioController {
         if let Some(b) = learned {
             s.learn = None;
             s.row = Some(b.key);
-            if let Err(e) = s.edit(Some(b.key), Some(b), None) {
+            // MIDI Learn must not silently displace a transport or performance
+            // binding. Reassignment is available via an explicit row edit.
+            if s.rows().iter().any(|old| {
+                old.key == b.key
+                    && (b.target.stem_command().is_some() || old.target.stem_command().is_some())
+            }) {
+                s.select(&p, Some(b.key));
+                s.notice = "Already assigned. Select the existing row to edit it.".into();
+            } else if let Err(e) = s.edit(Some(b.key), Some(b), None) {
                 s.notice = e;
             }
             redraw = true;

@@ -1,10 +1,6 @@
-//! Bound the compressed file as it is written, including the zlib trailer.
+//! Keep the free-space reserve while writing the four aligned payloads.
 //! This code only runs on the preparation worker.
-use std::{
-    fs::File,
-    io::{self, Write},
-    path::Path,
-};
+use std::{io, path::Path};
 
 fn available_bytes(root: &Path) -> io::Result<u64> {
     #[cfg(windows)]
@@ -35,7 +31,10 @@ fn available_bytes(root: &Path) -> io::Result<u64> {
         }
         // SAFETY: statvfs succeeded.
         let stat = unsafe { stat.assume_init() };
-        Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+        // The native fields vary in width between supported Unix targets.
+        #[allow(clippy::unnecessary_cast)]
+        let bytes = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+        Ok(bytes)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -48,71 +47,12 @@ fn available_bytes(root: &Path) -> io::Result<u64> {
 }
 
 const MIN_FREE: u64 = 256 << 20;
-const CHECK_EVERY: u64 = 4 << 20;
-
-pub(super) struct Stage<'a> {
-    file: &'a mut File,
-    cache: &'a Path,
-    cap: u64,
-    written: u64,
-    allowance: u64,
-}
-
-impl<'a> Stage<'a> {
-    pub(super) fn new(file: &'a mut File, cache: &'a Path, budget: u64) -> io::Result<Self> {
-        let mut stage = Self {
-            file,
-            cache,
-            cap: budget.min(super::MAX_SLOT),
-            written: 0,
-            allowance: 0,
-        };
-        stage.reserve()?;
-        Ok(stage)
+pub(super) fn reserve(root: &Path, bytes: u64) -> io::Result<()> {
+    if available_bytes(root)?.saturating_sub(MIN_FREE) < bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "Insufficient space for stems and 256 MiB reserve",
+        ));
     }
-
-    // Only account for free space above the reserve, and re-query the target
-    // volume regularly in case another writer (e.g. recording) consumed space.
-    fn reserve(&mut self) -> io::Result<()> {
-        self.allowance = available_bytes(self.cache)?
-            .saturating_sub(MIN_FREE)
-            .min(CHECK_EVERY);
-        if self.allowance == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                "Not enough space for stems. Keep 256 MiB free on the cache drive.",
-            ));
-        }
-        Ok(())
-    }
-}
-
-impl Write for Stage<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        if buf.len() as u64 > self.cap - self.written {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                format!(
-                    "This track exceeds the {} MiB stem cache entry limit.",
-                    self.cap >> 20
-                ),
-            ));
-        }
-        if self.allowance == 0 {
-            self.reserve()?;
-        }
-        let count = self
-            .file
-            .write(&buf[..buf.len().min(self.allowance as usize)])?;
-        self.written += count as u64;
-        self.allowance -= count as u64;
-        Ok(count)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
-    }
+    Ok(())
 }

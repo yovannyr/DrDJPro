@@ -7184,3 +7184,174 @@ msgstr "Browser link"
 
 msgid "Select TV above, then Send live"
 msgstr "Select TV above, then Send live"
+
+msgid "All"
+msgstr "All"
+
+msgid "Cancelled"
+msgstr "Cancelled"
+
+msgid "Check cache"
+msgstr "Check cache"
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Filtered crate"
+msgstr "Filtered crate"
+
+msgid "Marked tracks"
+msgstr "Marked tracks"
+
+msgid "Not prepared"
+msgstr "Not prepared"
+
+msgid "Open playlist"
+msgstr "Open playlist"
+
+msgid "Partial"
+msgstr "Partial"
+
+msgid "Pause after track"
+msgstr "Pause after track"
+
+msgid "Pin"
+msgstr "Pin"
+
+msgid "Prepare all"
+msgstr "Prepare all"
+
+msgid "Protected playlists"
+msgstr "Protected playlists"
+
+msgid "Queued"
+msgstr "Queued"
+
+msgid "Release selected pin"
+msgstr "Release selected pin"
+
+msgid "Run next"
+msgstr "Run next"
+
+msgid "Stale"
+msgstr "Stale"
+
+msgid "Unpin"
+msgstr "Unpin"
+
+msgid "Working"
+msgstr "Working"
+
+msgid "Empty deck"
+msgstr "Empty deck"
+
+msgid "Prepared stems"
+msgstr "Prepared stems"
+
+msgid "Muted"
+msgstr "Muted"
+
+msgid "Acapella"
+msgstr "Acapella"
+
+msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+msgstr "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+
+msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+msgstr "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+
+msgid "MC4000 stem pads"
+msgstr "MC4000 stem pads"
+
+msgid "Return to previous pad mode"
+msgstr "Return to previous pad mode"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Use pads 1–4 for stems"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"
+
+msgid "Stem mode"
+msgstr "Stem mode"
+
+msgid "Stems off"
+msgstr "Stems off"
+
+msgid "Prepared only"
+msgstr "Prepared only"
+
+msgid "On load"
+msgstr "On load"
+
+msgid "On demand"
+msgstr "On demand"
+
+msgid "Mode not saved · Retry"
+msgstr "Mode not saved · Retry"
+
+msgid "On load and live locked · Use prepared stems"
+msgstr "On load and live locked · Use prepared stems"
+
+msgid "Test device"
+msgstr "Test device"
+
+msgid "Local backend missing"
+msgstr "Local backend missing"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Model, runtime or rights unverified"
+
+msgid "Audio device or buffer unverified"
+msgstr "Audio device or buffer unverified"
+
+msgid "Device profile incomplete"
+msgstr "Device profile incomplete"
+
+msgid "Audio stress test too slow"
+msgstr "Audio stress test too slow"
+
+msgid "Performance and listening evidence required"
+msgstr "Performance and listening evidence required"
+
+msgid "Device test failed"
+msgstr "Device test failed"
+
+msgid "Audio setup changed · Retest"
+msgstr "Audio setup changed · Retest"
+
+msgid "On load verified · Live locked"
+msgstr "On load verified · Live locked"
+
+msgid "Cold start"
+msgstr "Cold start"
+
+msgid "Warm start"
+msgstr "Warm start"
+
+msgid "Waiting for stems"
+msgstr "Waiting for stems"
+
+msgid "Live verified · On load locked"
+msgstr "Live verified · On load locked"
+
+msgid "On load and live verified"
+msgstr "On load and live verified"
+
+msgid "Include all originals"
+msgstr "Include all originals"
+
+msgid "Toggle full original"
+msgstr "Toggle full original"
+
+msgid "Include prepared stems (local only)"
+msgstr "Include prepared stems (local only)"
+
+msgid "Startansicht"
+msgstr "Startup view"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "Could not save the startup view."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Toggle display controls"

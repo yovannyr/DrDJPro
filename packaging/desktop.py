@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import tomllib
 
+from stem_checks import cache_only, check_files
+
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "Dr. DJ Pro"
@@ -23,7 +25,7 @@ def output(*args, cwd=ROOT):
 
 
 def notices(destination, target):
-    metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1",
+    metadata = json.loads(output("cargo", "metadata", "--offline", "--locked", "--format-version", "1",
                                  "--filter-platform", target, *(["--features", "projectm"] if "windows" in target else [])))
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
@@ -67,6 +69,7 @@ def windows(binary, work, dest):
                      "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"))
     version = (vs / "VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").read_text().strip()
     runtime, = (vs / "VC/Redist/MSVC" / version / "x64").glob("Microsoft.VC*.CRT")
+    check_files(runtime.glob("*.dll"))
     libs = sorted(p.name for p in runtime.glob("*.dll"))
     if not {"msvcp140.dll", "vcruntime140.dll"}.issubset(libs):
         raise ValueError("Missing redistributable x64 C++ runtime")
@@ -146,6 +149,7 @@ def main():
                 "Darwin": f"{'aarch64' if platform.machine() == 'arm64' else 'x86_64'}-apple-darwin"}[system]
     if info["target"] != expected or info["profile"] != "release":
         raise ValueError(f"Expected a native {expected} release executable")
+    cache_only(binary)
     dest = args.destination.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="drdj-package-") as directory:

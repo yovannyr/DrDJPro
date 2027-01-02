@@ -15,11 +15,17 @@ mod prepare_grid;
 mod prepare_tags;
 mod sampler_patterns;
 pub(crate) mod smart_playlists;
+mod stem_mode;
+pub(crate) mod stem_pages;
+use crate::audio_devices::StemMode;
 pub(crate) mod track_structure;
 use crate::library::{self, Catalog, Library, SavedTrack};
 use crate::output_preferences::{OutputRoute, OutputRoutes, MAX_ROUTES_BYTES};
 use crate::preferences::QuantizePreferences;
 pub(crate) use chords::ChordConfirmations;
+use drdjpro_ui_spike::prepared_stems::{
+    CatalogTrack, PackageKey, PackageProof, PreparedStems, StemCatalog, StemIdentity,
+};
 pub(crate) use local_keys::LocalKeyCache;
 use prepare_grid::PrepareGridWrite;
 const OUTPUT_ROUTES_QUERY:&str="SELECT CASE WHEN length(CAST(value AS BLOB))<=65536 THEN value ELSE '' END FROM library_meta WHERE key='audio_output_routes_v1'";
@@ -31,14 +37,15 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
+        Arc, Weak,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 const APPLICATION_ID: i32 = 0x4452444a;
-const SCHEMA_VERSION: i32 = 49;
+const SCHEMA_VERSION: i32 = 51;
 
 /// Read and upgrade the saved presentation for both desktop startup and cloud capture.
 pub(crate) fn read_library_columns(
@@ -1203,6 +1210,25 @@ fn write_analysis(connection: &Connection, track: &SavedTrack) -> Result<(), Str
     }
     Ok(())
 }
+// A sparse record of the last verified package, never a persisted Ready flag.
+// The same media and package may legitimately belong to several catalog IDs.
+fn create_stem_schema(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS track_stems (
+            track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            media_sha256 BLOB NOT NULL CHECK(length(media_sha256)=32),
+            package_key BLOB NOT NULL CHECK(length(package_key)=32),
+            legacy INTEGER NOT NULL CHECK(legacy IN (0,1))
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS stem_page_indexes(
+          media BLOB NOT NULL UNIQUE CHECK(length(media)=32),
+          data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 1300000)
+        ) STRICT;",
+        )
+        .map_err(|e| e.to_string())
+}
+
 fn initialize(connection: &mut Connection, catalog: &Catalog, source: &str) -> Result<(), String> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -1226,6 +1252,7 @@ fn initialize(connection: &mut Connection, catalog: &Catalog, source: &str) -> R
     create_saved_loop_schema(&transaction)?;
     create_history_schema(&transaction)?;
     create_prep_schema(&transaction)?;
+    create_stem_schema(&transaction)?;
     gigs::schema(&transaction)?;
     local_keys::schema(&transaction)?;
     chords::schema(&transaction)?;
@@ -1346,6 +1373,117 @@ struct Store {
     _locks: [File; 2],
 }
 impl Store {
+    fn stem_identity(
+        &mut self,
+        path: &Path,
+        update: Option<(i32, Box<PackageProof>)>,
+        guard: &StemGuard,
+    ) -> Result<Option<CatalogTrack>, String> {
+        guard.check()?;
+        let track = self.stem_track(path)?;
+        if let Some((id, proof)) = update {
+            let identity = proof.identity();
+            let track = track
+                .filter(|t| t.id == id)
+                .ok_or("Stem source or library changed during preparation")?;
+            guard.check()?;
+            // Wait for earlier writers before the final source and package
+            // checks. Rebuild stale/missing page indexes even for the same key.
+            let tx = if track.last_verified == Some(identity) && !proof.is_lossless() {
+                None
+            } else {
+                Some(
+                    self.connection
+                        .transaction_with_behavior(TransactionBehavior::Immediate)
+                        .map_err(|e| e.to_string())?,
+                )
+            };
+            let index = proof
+                .catalog_index(&|| guard.check().is_err())
+                .map_err(|e| e.to_string())?;
+            identity
+                .verify_path(path, &|| guard.check().is_err())
+                .map_err(|e| e.to_string())?;
+            guard.check()?;
+            let Some(tx) = tx else {
+                return Ok(Some(track));
+            };
+            if let Some(index) = &index {
+                if track.last_verified == Some(identity) && stem_pages::matches(&tx, index) {
+                    return Ok(Some(track));
+                }
+                stem_pages::save(&tx, index)?;
+            }
+            let path = path.to_str().ok_or("Invalid stem source path")?;
+            let (key, legacy) = match &identity.key {
+                PackageKey::Versioned(key) => (key, false),
+                PackageKey::Legacy(key) => (key, true),
+            };
+            // Reject late results if relocation/removal happened during Prepare.
+            let count = tx
+                .execute(
+                    "INSERT INTO track_stems(track_id,media_sha256,package_key,legacy)
+                 SELECT id,?5,?6,?7 FROM tracks WHERE id=?1 AND path=?2
+                 AND (SELECT application_id FROM pragma_application_id)=?3
+                 AND (SELECT user_version FROM pragma_user_version)=?4
+                 ON CONFLICT(track_id) DO UPDATE SET media_sha256=excluded.media_sha256,
+                 package_key=excluded.package_key,legacy=excluded.legacy",
+                    rusqlite::params![
+                        id,
+                        path,
+                        APPLICATION_ID,
+                        SCHEMA_VERSION,
+                        identity.media_sha256.as_slice(),
+                        key.as_slice(),
+                        legacy
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            if count != 1 {
+                return Err("Stem source or library changed during preparation".into());
+            }
+            guard.check()?;
+            tx.commit().map_err(|e| e.to_string())?;
+            self.backup_pending = true;
+            return Ok(Some(CatalogTrack {
+                id,
+                last_verified: Some(identity),
+            }));
+        }
+        Ok(track)
+    }
+
+    fn stem_track(&self, path: &Path) -> Result<Option<CatalogTrack>, String> {
+        let path = path.to_str().ok_or("Invalid stem source path")?;
+        let key = library::identity(Path::new(path));
+        self.connection
+            .query_row(
+                "SELECT t.id,s.media_sha256,s.package_key,s.legacy FROM tracks t
+             LEFT JOIN track_stems s ON s.track_id=t.id WHERE t.path_key=?1 AND t.path=?2
+             AND (SELECT application_id FROM pragma_application_id)=?3
+             AND (SELECT user_version FROM pragma_user_version)=?4",
+                rusqlite::params![key.to_str(), path, APPLICATION_ID, SCHEMA_VERSION],
+                |row| {
+                    let id = row.get(0)?;
+                    let last_verified =
+                        if let Some(media_sha256) = row.get::<_, Option<[u8; 32]>>(1)? {
+                            let key = row.get(2)?;
+                            let key = if row.get(3)? {
+                                PackageKey::Legacy(key)
+                            } else {
+                                PackageKey::Versioned(key)
+                            };
+                            Some(StemIdentity { media_sha256, key })
+                        } else {
+                            None
+                        };
+                    Ok(CatalogTrack { id, last_verified })
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
     fn read_sampler(&self) -> Result<crate::sampler::Preferences, String> {
         let raw:Option<String>=self.connection.query_row("SELECT CASE WHEN length(CAST(value AS BLOB))<=65536 THEN value ELSE '' END FROM library_meta WHERE key='sampler_v1'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
         let Some(raw) = raw else {
@@ -1605,6 +1743,7 @@ impl Store {
             if (27..49).contains(&version) {
                 smart_playlists::capacity::migrate(&tx)?;
             }
+            create_stem_schema(&tx)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)
                 .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| e.to_string())?;
@@ -2206,6 +2345,7 @@ pub(crate) type MixRestoreReply = Result<(usize, usize), String>;
 mod mixer_session;
 use crate::playback::mixer_routing::Session as MixerSession;
 pub struct LoadedLibrary {
+    pub stem_mode: Result<StemMode, String>,
     pub mixer: Result<Option<MixerSession>, String>,
     pub sampler_patterns: Result<crate::sampler::phrase::Patterns, String>,
     pub sampler_preferences: Result<crate::sampler::Preferences, String>,
@@ -2228,6 +2368,14 @@ pub enum Event {
     CheckpointFailed(String),
 }
 enum Command {
+    #[cfg(test)]
+    PauseStorage(Receiver<()>),
+    StemIdentity(
+        PathBuf,
+        Option<(i32, Box<PackageProof>)>,
+        StemGuard,
+        mpsc::Sender<Result<Option<CatalogTrack>, String>>,
+    ),
     TrackGain(
         std::sync::Arc<Path>,
         Option<f64>,
@@ -2283,6 +2431,7 @@ enum Command {
         crate::sampler::Preferences,
         Option<mpsc::Sender<Result<(), String>>>,
     ),
+    SaveStemMode(StemMode, mpsc::Sender<Result<(), String>>),
     SaveStartupAudio(crate::audio_devices::StartupSelection),
     #[cfg(test)]
     Save(Catalog),
@@ -2309,9 +2458,151 @@ pub struct Worker {
     requested_path: PathBuf,
     tx: SyncSender<Command>,
     pub events: Receiver<Event>,
+    #[cfg(test)]
+    pub(crate) stem_queue: Receiver<StemQueueEvent>,
     join: JoinHandle<Result<(), String>>,
 }
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StemQueueEvent {
+    Full,
+    Enqueued,
+}
+
+struct StemBindings {
+    path: PathBuf,
+    tx: SyncSender<Command>,
+    generation: Weak<()>,
+    #[cfg(test)]
+    events: mpsc::Sender<StemQueueEvent>,
+}
+
+#[derive(Clone)]
+struct StemGuard {
+    generation: Weak<()>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl StemGuard {
+    fn check(&self) -> Result<(), &'static str> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("Cancelled");
+        }
+        if self.generation.strong_count() == 0 {
+            return Err("Stem catalog closed");
+        }
+        Ok(())
+    }
+}
+
+impl StemBindings {
+    fn request(
+        &self,
+        path: &Path,
+        update: Option<(i32, Box<PackageProof>)>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Option<CatalogTrack>, Box<dyn std::error::Error>> {
+        const RETRY: Duration = Duration::from_millis(10);
+        let guard = StemGuard {
+            generation: self.generation.clone(),
+            cancel,
+        };
+        let (reply, result) = mpsc::channel();
+        #[cfg(test)]
+        let writing = update.is_some();
+        let mut command = Command::StemIdentity(path.to_owned(), update, guard.clone(), reply);
+        #[cfg(test)]
+        let mut report_full = writing;
+        // Only the stem worker waits. Keep the one-slot queue and let cancellation
+        // interrupt both admission and the wait for an already queued command.
+        loop {
+            guard.check()?;
+            match self.tx.try_send(command) {
+                Ok(()) => {
+                    #[cfg(test)]
+                    if writing {
+                        let _ = self.events.send(StemQueueEvent::Enqueued);
+                    }
+                    break;
+                }
+                Err(mpsc::TrySendError::Full(pending)) => {
+                    #[cfg(test)]
+                    if report_full {
+                        let _ = self.events.send(StemQueueEvent::Full);
+                        report_full = false;
+                    }
+                    command = pending;
+                    thread::sleep(RETRY);
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    return Err("Stem catalog closed".into())
+                }
+            }
+        }
+        loop {
+            guard.check()?;
+            match result.recv_timeout(RETRY) {
+                Ok(track) => {
+                    guard.check()?;
+                    return Ok(track?);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+}
+
+impl StemCatalog for StemBindings {
+    fn find(&self, path: &Path) -> Result<Option<CatalogTrack>, Box<dyn std::error::Error>> {
+        self.request(path, None, Arc::default())
+    }
+
+    fn find_cancellable(
+        &self,
+        path: &Path,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<CatalogTrack>, Box<dyn std::error::Error>> {
+        self.request(path, None, cancel.clone())
+    }
+
+    fn seek_index(&self, id: i32, path: &Path, identity: StemIdentity) -> Option<Vec<u8>> {
+        let _active = self.generation.upgrade()?;
+        let key = drdjpro_ui_spike::prepared_stems::StemProfile::LOSSLESS
+            .package_key(&identity.media_sha256);
+        if identity.key != PackageKey::Versioned(key) {
+            return None;
+        }
+        stem_pages::read(&self.path, &identity.media_sha256, Some((id, path)))
+    }
+
+    fn bind(
+        &self,
+        id: i32,
+        path: &Path,
+        stems: &PreparedStems,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.request(path, Some((id, Box::new(stems.proof()))), cancel.clone())?;
+        Ok(())
+    }
+}
+
 impl Worker {
+    /// Hold the actual storage loop and optionally occupy its one pending slot.
+    #[cfg(test)]
+    pub(crate) fn pause_storage(&self, fill_queue: bool) -> mpsc::Sender<()> {
+        let (release, wait) = mpsc::channel();
+        self.tx.send(Command::PauseStorage(wait)).unwrap();
+        if fill_queue {
+            self.tx
+                .send(Command::PauseStorage(mpsc::channel().1))
+                .unwrap();
+        }
+        release
+    }
+
     pub(crate) fn cloud_library_path(&self) -> Result<PathBuf, String> {
         paths(&self.requested_path).map(|p| p.0)
     }
@@ -2366,11 +2657,14 @@ impl Worker {
     fn start_with_checkpoint_interval(path: PathBuf, interval: Duration) -> Result<Self, String> {
         let requested_path = path.clone();
         let (tx, rx) = mpsc::sync_channel(1);
+        let stem_tx = tx.clone();
+        #[cfg(test)]
+        let (stem_events, stem_queue) = mpsc::channel();
         let (events_tx, events) = mpsc::channel();
         let join = thread::Builder::new()
             .name("library-storage".into())
             .spawn(move || {
-                let (mut store, library, note) = match Store::open(path) {
+                let (mut store, mut library, note) = match Store::open(path) {
                     Ok(loaded) => loaded,
                     Err(error) => {
                         let _ = events_tx.send(Event::Loaded(Err(error.clone())));
@@ -2383,7 +2677,15 @@ impl Worker {
                         Err(error) => (QuantizePreferences::default(), Some(error)),
                     };
                 let deck_session = store.read_deck_session(&library);
+                library.stem_catalog = Some(Arc::new(StemBindings {
+                    path: store.path.clone(),
+                    tx: stem_tx,
+                    generation: Arc::downgrade(&library.stem_generation),
+                    #[cfg(test)]
+                    events: stem_events,
+                }));
                 let loaded = LoadedLibrary {
+                    stem_mode: stem_mode::read(&store.connection),
                     sampler_patterns: sampler_patterns::read(&store.connection),
                     table_columns: store.read_table_columns(),
                     startup_audio: startup_selection(&store.connection),
@@ -2425,6 +2727,13 @@ impl Worker {
                         }
                     };
                     match command {
+                        #[cfg(test)]
+                        Command::PauseStorage(wait) => {
+                            let _ = wait.recv();
+                        }
+                        Command::StemIdentity(path, update, guard, reply) => {
+                            let _ = reply.send(store.stem_identity(&path, update, &guard));
+                        }
                         Command::TrackGain(path, value, reply) => {
                             let _ = reply.send(mixer_session::track_gain(&mut store, &path, value));
                         }
@@ -2440,6 +2749,11 @@ impl Worker {
                             }
                             let _ = events_tx
                                 .send(Event::SamplerSaved(result.map(|()| Box::new(prefs))));
+                        }
+                        Command::SaveStemMode(mode, reply) => {
+                            let result = stem_mode::write(&mut store.connection, mode);
+                            store.backup_pending |= result.is_ok();
+                            let _ = reply.send(result);
                         }
                         Command::SaveStartupAudio(selection) => {
                             let result = (|| {
@@ -2600,6 +2914,8 @@ impl Worker {
         Ok(Self {
             tx,
             events,
+            #[cfg(test)]
+            stem_queue,
             join,
             requested_path,
         })
@@ -2769,6 +3085,180 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prep_queue_order_filter_relocation_binds_stems_by_id_across_restart() {
+        use drdjpro_ui_spike::prepared_stems::StemProfile;
+        use flate2::{write::ZlibEncoder, Compression};
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+
+        // Isolate CLI cache settings. The controller tests exercise job dispatch,
+        // this test covers migration and durability of the storage endpoint.
+        const CHILD: &str = "DRDJ_H1_03_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let dir = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "library_store::tests::prep_queue_order_filter_relocation_binds_stems_by_id_across_restart"])
+                .env(CHILD, "1")
+                .env("DRDJ_STEM_CACHE", dir.path())
+                .env_remove("DRDJ_STEM_MODELS")
+                .env_remove("DRDJ_ORT_LIBRARY")
+                .output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let dir = drdjpro_ui_spike::prepared_stems::cache_directory().unwrap();
+        let media = tempfile::tempdir().unwrap();
+        let db = media.path().join("library.sqlite3");
+        let first = media.path().join("first.flac");
+        let second = media.path().join("copy.flac");
+        let moved = media.path().join("moved.flac");
+        let bytes = include_bytes!("../tests/fixtures/format-flac.flac");
+        fs::write(&first, bytes).unwrap();
+        fs::copy(&first, &second).unwrap();
+
+        // A pre-H1-03 database has no stem associations.
+        let (mut store, mut library, _) = Store::open(db.clone()).unwrap();
+        library.insert([first.clone(), second.clone()]);
+        library.prep_add(2).unwrap();
+        library.prep_add(1).unwrap();
+        store.save_delta(&library.changes()).unwrap();
+        store
+            .connection
+            .execute_batch("DROP TABLE track_stems; PRAGMA user_version=49;")
+            .unwrap();
+        drop(store);
+
+        // Independent, one-frame DRDJST03 fixture for the default (no ML) build.
+        let profile = StemProfile::CURRENT;
+        let media_sha256: [u8; 32] = Sha256::digest(bytes).into();
+        let key = profile.package_key(&media_sha256);
+        let hex = key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex,
+            "36b71a9dbeeec5f3330e43e893e6029ab574e6b49ff12e6b4f86d13fd047b02e"
+        );
+        let slot = dir.join(format!("spleeter-v3-{hex}.stems"));
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
+        z.write_all(&[7; 16]).unwrap();
+        let compressed = z.finish().unwrap();
+        let mut payload = b"DRDJST03".to_vec();
+        payload.extend(key);
+        payload.extend(1u64.to_le_bytes());
+        let checksum = Sha256::new_with_prefix(&payload)
+            .chain_update(&compressed)
+            .finalize();
+        payload.extend(checksum);
+        payload.extend(compressed);
+        File::create_new(&slot)
+            .unwrap()
+            .write_all(&payload)
+            .unwrap();
+
+        let reopen = || {
+            let worker = Worker::start(db.clone()).unwrap();
+            let Event::Loaded(Ok(loaded)) = worker.events.recv().unwrap() else {
+                panic!("catalog reopen failed")
+            };
+            (worker, loaded.library)
+        };
+        let prepare = |path: &Path| {
+            PreparedStems::prepare(path, || false, |_| panic!("unexpected extraction"))
+        };
+        let (worker, mut library) = reopen();
+        let bindings = library.stem_catalog.as_ref().unwrap();
+        let verified = StemIdentity {
+            media_sha256,
+            key: PackageKey::Versioned(key),
+        };
+        let hit = prepare(&first).unwrap();
+        let cancel = Arc::default();
+        assert_eq!(hit.identity(), verified);
+        assert_eq!(bindings.find(&first).unwrap().unwrap().last_verified, None);
+        // Equal bytes do not let the other catalog ID claim this path.
+        assert!(bindings.bind(2, &first, &hit, &cancel).is_err());
+        assert_eq!(bindings.find(&first).unwrap().unwrap().last_verified, None);
+        bindings.bind(1, &first, &hit, &cancel).unwrap();
+        assert!(PreparedStems::prepare(&second, || true, |_| unreachable!()).is_err());
+        assert_eq!(bindings.find(&second).unwrap().unwrap().last_verified, None);
+        let copy = prepare(&second).unwrap();
+        assert_eq!(copy.identity(), verified);
+        bindings.bind(2, &second, &copy, &cancel).unwrap();
+        fs::rename(&first, &moved).unwrap();
+        assert!(library
+            .relocate_track(1, moved.clone(), crate::track_metadata::read(&moved))
+            .unwrap());
+        worker.save_delta(library.changes()).unwrap();
+        assert!(matches!(
+            worker.events.recv().unwrap(),
+            Event::Saved(Ok(()))
+        ));
+        assert!(library
+            .stem_catalog
+            .as_ref()
+            .unwrap()
+            .bind(1, &first, &hit, &cancel)
+            .is_err());
+        drop(library);
+        worker.close_delta(None).unwrap();
+
+        let (worker, library) = reopen();
+        assert_eq!(library.prep_queue(), &[2, 1]);
+        let bindings = library.stem_catalog.as_ref().unwrap();
+        for (id, path) in [(1, &moved), (2, &second)] {
+            assert_eq!(library.track_by_id(id).unwrap().path, *path);
+            assert_eq!(
+                bindings.find(path).unwrap(),
+                Some(CatalogTrack {
+                    id,
+                    last_verified: Some(verified)
+                })
+            );
+            assert_eq!(prepare(path).unwrap().identity(), verified);
+        }
+        // Exercise the already-bound path before and after a same-stamp edit.
+        bindings.bind(1, &moved, &hit, &cancel).unwrap();
+        let other = StemProfile {
+            quality: "different",
+            ..profile
+        };
+        assert!(
+            PreparedStems::cached_for(&mut File::open(&moved).unwrap(), &dir, &other, || false)
+                .is_err()
+        );
+        let stamp = fs::metadata(&moved).unwrap().modified().unwrap();
+        let mut changed = bytes.to_vec();
+        changed[0] ^= 1;
+        fs::write(&moved, &changed).unwrap();
+        File::options()
+            .write(true)
+            .open(&moved)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        assert_eq!(fs::metadata(&moved).unwrap().modified().unwrap(), stamp);
+        assert_eq!(
+            bindings
+                .bind(1, &moved, &hit, &cancel)
+                .unwrap_err()
+                .to_string(),
+            "Stem source changed during preparation"
+        );
+        assert!(prepare(&moved).is_err());
+        assert_eq!(fs::read(&moved).unwrap(), changed);
+        fs::remove_file(&moved).unwrap();
+        assert!(prepare(&moved).is_err());
+        assert_eq!(prepare(&second).unwrap().identity(), verified);
+        assert_eq!(fs::read(&second).unwrap(), bytes.as_slice());
+        assert_eq!(fs::read(slot).unwrap(), payload);
+        worker.close_delta(None).unwrap();
+    }
+
     #[test]
     fn music_labels_migrate_relocate_and_survive_full_and_delta_saves() {
         use crate::track_metadata::MusicLabels;

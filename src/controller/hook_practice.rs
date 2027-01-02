@@ -38,6 +38,12 @@ pub(super) struct State {
     pressed: [u8; 2],
 }
 impl State {
+    pub(super) fn release_pads(&mut self) -> [u8; 2] {
+        std::mem::take(&mut self.pressed)
+    }
+    pub(super) fn owns_pads(&self) -> bool {
+        self.running() || self.pressed != [0; 2]
+    }
     fn running(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.active)
     }
@@ -342,6 +348,10 @@ impl AudioController {
     fn practice_trigger(&self, index: Option<usize>, start: bool, requested_deck: Option<DeckId>) {
         let mut s = self.hook_practice.borrow_mut();
         let (index, next) = if start {
+            if (0..2).any(|deck| self.pad_routing.borrow().stems(deck)) {
+                s.publish("Exit MC4000 stem pad mode before starting hook practice.");
+                return;
+            }
             if s.running() || !(3..=5).contains(&s.steps.len()) {
                 return;
             }
@@ -433,18 +443,14 @@ impl AudioController {
     pub(super) fn practice_pad(&self, deck: usize, slot: usize, held: bool, delete: bool) -> bool {
         let mut s = self.hook_practice.borrow_mut();
         let mask = 1u8 << slot;
-        if !held && s.pressed[deck] & mask != 0 {
-            s.pressed[deck] &= !mask;
-            return true;
-        }
-        if !s.running() {
-            return false;
-        }
-        if !held {
-            return false;
-        }
         if s.pressed[deck] & mask != 0 {
+            if !held {
+                s.pressed[deck] &= !mask;
+            }
             return true;
+        }
+        if !s.running() || !held {
+            return false;
         }
         s.pressed[deck] |= mask;
         if delete {
@@ -528,7 +534,15 @@ mod acceptance {
         }
         engine.load_a(&a_path).unwrap();
         engine.load_b(&b_path).unwrap();
+        ui.set_mc4000_connected(true);
+        let stems = ui.global::<crate::StemDialog>();
+        stems.invoke_toggle_mc(0);
         c.practice_trigger(None, true, None);
+        assert!(!c.hook_practice.borrow().running());
+        stems.invoke_toggle_mc(0);
+        c.practice_trigger(None, true, None);
+        stems.invoke_toggle_mc(1);
+        assert!(!stems.get_mc_right());
         let hit = |deck, slot| {
             assert!(c.practice_pad(deck, slot, true, false));
             assert!(c.practice_pad(deck, slot, false, false));
@@ -562,7 +576,18 @@ mod acceptance {
                 matches!(run.outcomes[2], Some(Outcome::Played(time)) if time==Duration::from_secs(60))
             );
         }
+        c.practice_trigger(None, true, None);
+        assert!(c.practice_pad(1, 0, true, false));
+        c.mc4000_release_holds();
         c.close_hook_practice();
+        stems.invoke_toggle_mc(0);
+        assert!(stems.get_mc_left());
+        assert!(stems.invoke_mc_pad(1, 0, true, false));
+        assert!(stems.invoke_mc_pad(1, 0, false, false));
+        assert!(stems.invoke_mc_pad(1, 0, true, false));
+        assert!(engine.snapshot(DeckId::B).playing);
+        assert!(stems.invoke_mc_pad(1, 0, false, false));
+        assert!(!engine.snapshot(DeckId::B).playing);
         for ((path, slot), pos) in [(&a_path, 0), (&b_path, 0), (&a_path, 1)]
             .into_iter()
             .zip(positions)

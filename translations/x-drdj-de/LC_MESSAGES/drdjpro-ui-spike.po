@@ -2593,7 +2593,7 @@ msgid "Measure loudness"
 msgstr "Lautstärke messen"
 
 msgid "Measure size"
-msgstr "Taktgröße"
+msgstr "Paketgröße ermitteln"
 
 msgid "Melody"
 msgstr "Melodie"
@@ -7184,3 +7184,174 @@ msgstr "Browser-Link"
 
 msgid "Select TV above, then Send live"
 msgstr "Oben TV wählen, dann Live senden"
+
+msgid "All"
+msgstr "Alle"
+
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+msgid "Check cache"
+msgstr "Cache prüfen"
+
+msgid "Error"
+msgstr "Fehler"
+
+msgid "Filtered crate"
+msgstr "Gefilterte Crate"
+
+msgid "Marked tracks"
+msgstr "Markierte Titel"
+
+msgid "Not prepared"
+msgstr "Nicht vorbereitet"
+
+msgid "Open playlist"
+msgstr "Geöffnete Playlist"
+
+msgid "Partial"
+msgstr "Unvollständig"
+
+msgid "Pause after track"
+msgstr "Nach Titel pausieren"
+
+msgid "Pin"
+msgstr "Schützen"
+
+msgid "Prepare all"
+msgstr "Alle vorbereiten"
+
+msgid "Protected playlists"
+msgstr "Geschützte Playlists"
+
+msgid "Queued"
+msgstr "Eingereiht"
+
+msgid "Release selected pin"
+msgstr "Ausgewählten Schutz aufheben"
+
+msgid "Run next"
+msgstr "Als Nächstes"
+
+msgid "Stale"
+msgstr "Veraltet"
+
+msgid "Unpin"
+msgstr "Schutz aufheben"
+
+msgid "Working"
+msgstr "In Arbeit"
+
+msgid "Empty deck"
+msgstr "Leeres Deck"
+
+msgid "Prepared stems"
+msgstr "Vorbereitete Stems"
+
+msgid "Muted"
+msgstr "Stumm"
+
+msgid "Acapella"
+msgstr "A cappella"
+
+msgid "Outside mixer: F5–F8 mute or edit active solo group · F9 original · Shift for deck B"
+msgstr "Außerhalb des Mixers: F5–F8 stumm oder aktive Sologruppe ändern · F9 Original · Umschalt für Deck B"
+
+msgid "Stem buttons use notes or CC (off below 64). Release once after mapping or reconnecting. Note LEDs show active pads, solos and original playback."
+msgstr "Stem-Tasten nutzen Noten oder CC (unter 64 aus). Nach Zuordnung oder Neuverbindung einmal loslassen. Noten-LEDs zeigen aktive Pads, Solos und Originalwiedergabe."
+
+msgid "MC4000 stem pads"
+msgstr "MC4000-Stem-Pads"
+
+msgid "Return to previous pad mode"
+msgstr "Zum vorherigen Pad-Modus zurückkehren"
+
+msgid "Use pads 1–4 for stems"
+msgstr "Pads 1–4 für Stems verwenden"
+
+msgid "MC: STEMS"
+msgstr "MC: STEMS"
+
+msgid "Stem mode"
+msgstr "Stem-Modus"
+
+msgid "Stems off"
+msgstr "Stems aus"
+
+msgid "Prepared only"
+msgstr "Nur vorbereitet"
+
+msgid "On load"
+msgstr "Beim Laden"
+
+msgid "On demand"
+msgstr "Auf Knopfdruck"
+
+msgid "Mode not saved · Retry"
+msgstr "Modus nicht gespeichert · Erneut versuchen"
+
+msgid "On load and live locked · Use prepared stems"
+msgstr "Beim Laden und Live gesperrt · Vorbereitete Stems verwenden"
+
+msgid "Test device"
+msgstr "Gerät testen"
+
+msgid "Local backend missing"
+msgstr "Lokales Backend fehlt"
+
+msgid "Model, runtime or rights unverified"
+msgstr "Modell, Laufzeit oder Rechte ungeprüft"
+
+msgid "Audio device or buffer unverified"
+msgstr "Audiogerät oder Puffer ungeprüft"
+
+msgid "Device profile incomplete"
+msgstr "Geräteprofil unvollständig"
+
+msgid "Audio stress test too slow"
+msgstr "Audio-Lasttest zu langsam"
+
+msgid "Performance and listening evidence required"
+msgstr "Leistungs- und Hörnachweis erforderlich"
+
+msgid "Device test failed"
+msgstr "Gerätetest fehlgeschlagen"
+
+msgid "Audio setup changed · Retest"
+msgstr "Audioeinstellung geändert · Erneut testen"
+
+msgid "On load verified · Live locked"
+msgstr "Beim Laden geprüft · Live gesperrt"
+
+msgid "Cold start"
+msgstr "Kaltstart"
+
+msgid "Warm start"
+msgstr "Warmstart"
+
+msgid "Waiting for stems"
+msgstr "Warte auf Stems"
+
+msgid "Live verified · On load locked"
+msgstr "Live geprüft · Beim Laden gesperrt"
+
+msgid "On load and live verified"
+msgstr "Beim Laden und Live geprüft"
+
+msgid "Include all originals"
+msgstr "Alle Originale einbeziehen"
+
+msgid "Toggle full original"
+msgstr "Original ein- oder ausschließen"
+
+msgid "Include prepared stems (local only)"
+msgstr "Vorbereitete Stems einbeziehen (nur lokal)"
+
+msgid "Startansicht"
+msgstr "Startansicht"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "Startansicht konnte nicht gespeichert werden."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Anzeigeleiste umschalten"

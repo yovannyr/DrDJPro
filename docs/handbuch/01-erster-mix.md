@@ -32,6 +32,8 @@ Wiederhole den Übergang mit demselben Musikpaar. Höre zuerst auf den Anfang de
 
 ## Die Ansicht wechseln, ohne den Mix zu verlieren
 
+Dr. DJ Pro startet standardmäßig in Fluid. Öffne Einstellungen → Alle Einstellungen… → Bibliothek & Ansicht. Mit Layout wechselst du sofort die Ansicht. Mit Startansicht wählst du Klassisch, Modern, Performance oder Fluid für den nächsten Start. Ein Wechsel über das Menü Ansicht lässt diese Wahl unverändert. Mit **Strg+4** wechselst du unter Windows direkt zu Fluid.
+
 **Ansicht → Klassisch** zeigt unter den beiden Decks die Detailwellen und die Bereiche **EQ**, **FX**, **SAMPLER** und **MON**. Hier findest du auch den Rastereditor. **Ansicht → Modern** zeigt die Jogwheels und die Kanalzüge. Ziehe mit gedrückter linker Maustaste am Rand eines geladenen Jogwheels entlang, um eine Stelle von Hand anzufahren. In Modern kannst du die Bibliothek ausblenden und wieder einblenden.
 
 ![In der modernen Ansicht liegen die virtuellen Decks links und rechts von den Wellenformen.](bilder/modern.png)
@@ -42,7 +44,7 @@ Wiederhole den Übergang mit demselben Musikpaar. Höre zuerst auf den Anfang de
 
 *Die deutsche Oberfläche nennt Classic an dieser Stelle „Klassisch“. Häkchen zeigen Layout und sichtbare Deckanzahl.*
 
-Probiere den Ansichtswechsel bei pausierten Decks. Kontrolliere danach Titel und Position beider Decks. **Ansicht → 2 Decks** gibt A und B mehr Platz. **4 Slots** zeigt zusätzlich die inaktiven Plätze C und D. Bei verbundenem MC4000 wählst du unter **Einstellungen → Alle Einstellungen… → Decks** zwischen Training und virtuellen Decks.
+Probiere den Ansichtswechsel bei pausierten Decks. Kontrolliere danach Titel und Position beider Decks. **Ansicht → 2 Decks** gibt A und B mehr Platz. **4 Slots** zeigt zusätzlich die Plätze C und D. Bei verbundenem MC4000 wählst du unter **Einstellungen → Alle Einstellungen… → Decks** zwischen Training und virtuellen Decks.
 
 ## Kürzel und Sprache wiederfinden
 

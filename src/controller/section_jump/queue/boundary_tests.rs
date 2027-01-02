@@ -80,3 +80,54 @@ fn queued_jump_displays_only_the_outgoing_section_then_the_rendered_target() {
         assert_eq!(done.rows.row_count(), 0);
     }
 }
+
+#[test]
+fn stem_mode_change_cancels_pending_mutes_but_keeps_independent_transport() {
+    i_slint_backend_testing::init_no_event_loop();
+    let file = wav_file(4096, 48_000);
+    let ui = AppWindow::new().unwrap();
+    let (mixer, mut out) = rodio::mixer::mixer(2, 48_000);
+    let engine = Rc::new(DualDeckEngine::from_mixer(mixer, 2, 48_000));
+    let c = AudioController::wire(&ui, engine.clone(), Arc::new(|| None), Arc::new(|| None));
+    engine.load_a(file.path()).unwrap();
+    engine.load_b(file.path()).unwrap();
+    let ctl = engine.stem_control(DeckId::A).unwrap();
+    ctl.set(crate::stem_control::Mix {
+        enabled: true,
+        ..Default::default()
+    });
+    engine.play(DeckId::A);
+    engine.play(DeckId::B);
+    assert_eq!(out.by_ref().take(96).count(), 96);
+    {
+        let mut states = c.section_jumps.borrow_mut();
+        for (index, id) in [DeckId::A, DeckId::B].into_iter().enumerate() {
+            let q = &mut states[index].queue;
+            q.sections.push(Section::new(0, 100, "Intro"));
+            q.current = Some(0);
+            let snap = engine.snapshot(id);
+            if index == 0 {
+                q.edit(&c, id, &snap, 17, 0, None).unwrap();
+            } else {
+                q.edit(
+                    &c,
+                    id,
+                    &snap,
+                    11,
+                    0,
+                    Some(Step::Transport {
+                        pause: true,
+                        play_other: false,
+                    }),
+                )
+                .unwrap();
+            }
+            assert!(q.pending());
+        }
+    }
+    ui.global::<crate::StemDialog>().invoke_choose_mode(2);
+    assert!(!c.section_jumps.borrow()[0].queue.pending());
+    assert!(c.section_jumps.borrow()[1].queue.pending());
+    assert_eq!(out.by_ref().take(10000).count(), 10000);
+    assert!(ctl.active() && !ctl.mix().strips[0].mute);
+}

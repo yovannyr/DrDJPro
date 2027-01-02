@@ -39,6 +39,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libudev-dev libssl-dev libasound2-dev libfontconfig1-dev libfreetype-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgl1-mesa-dev
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: '22'
+      - name: Check hybrid stem measurements and offline packaging policy
+        if: runner.os == 'Linux'
+        run: |
+          node --test docs/specs/44-Stem-Engine/harness.test.mjs
+          python -B -m unittest discover -s packaging -p test_stem_checks.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Test software factory plan and requirement coverage
@@ -60,6 +69,8 @@ jobs:
         run: |
           cargo check --locked --features ml-import --bin drdjpro-ui-spike --target ${{ matrix.target }}
           cargo test --locked --features ml-import --lib cached_stems_mix_by_category --target ${{ matrix.target }}
+          cargo test --locked --features ml-import --lib prepared_stems --target ${{ matrix.target }}
+          cargo test --locked --features ml-import --bin drdjpro-ui-spike --target ${{ matrix.target }} -- controller::stem_mixer stem_control:: audio_devices::stem_probe --test-threads=1
       - name: Lint Rust
         run: cargo clippy --workspace --locked --all-targets --target ${{ matrix.target }} -- -D warnings
       - name: Verify crash-handler UI and HTTPS transport

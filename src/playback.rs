@@ -17,6 +17,7 @@ pub(crate) mod master_dynamics;
 pub(crate) mod master_meter;
 mod master_output;
 mod master_stages;
+mod measured_output;
 pub(crate) mod mixer_routing;
 pub(crate) mod tempo_preview;
 #[cfg(any(feature = "projectm", test))]
@@ -31,7 +32,7 @@ pub(crate) use sample_preview::SamplePreviewCache;
 pub(crate) use visualizer::VisualizerCapture;
 /// Maximum resident decoded PCM capacity in the local sample browser cache.
 pub(crate) const MAX_SAMPLE_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
-use rodio::{mixer::Mixer, Decoder, OutputStream, OutputStreamBuilder, Source};
+use rodio::{mixer::Mixer, Decoder, Source};
 use std::{
     cell::{Cell, RefCell},
     error::Error,
@@ -117,7 +118,7 @@ impl MixerLevels {
 
 #[derive(Clone)]
 pub struct PreparedTrack {
-    disk_stamp: Option<(u64, std::time::SystemTime)>,
+    disk_stamp: Option<crate::stem_control::DeckSource>,
     keylock: Option<(f64, Arc<drdj_keylock::PreparedKeylock>)>,
     pub title: String,
     path: Arc<Path>,
@@ -161,10 +162,29 @@ impl PreparedTrack {
         cancel: &crate::cancellation::Cancellation,
         bpm_hint: f32,
     ) -> Result<Self, String> {
+        // Perform no speculative I/O for unsupported inputs. A failure to
+        // fingerprint disables stems for this load, never original playback.
+        cancel.check()?;
         let before = crate::stem_control::disk_stamp(path);
+        let source = before
+            .filter(|_| {
+                crate::audio_formats::supported(path) || crate::video_media::demux(path).is_some()
+            })
+            .and_then(|_| {
+                drdjpro_ui_spike::prepared_stems::DecodeSource::capture(path, &|| {
+                    cancel.is_cancelled()
+                })
+                .ok()
+            });
         let (canonical, channels, rate, samples) = decode_pcm(path, limit, cancel)?;
-        let disk_stamp =
-            before.filter(|stamp| Some(*stamp) == crate::stem_control::disk_stamp(&canonical));
+        let disk_stamp = before
+            .filter(|stamp| Some(*stamp) == crate::stem_control::disk_stamp(&canonical))
+            .and_then(|stamp| {
+                Some(crate::stem_control::DeckSource {
+                    stamp,
+                    media_sha256: source?.finish(&canonical).ok()?,
+                })
+            });
         let overview = crate::waveform::peak_overview(&samples, channels).into();
         cancel.check()?;
         let detail = Arc::new(crate::waveform::DetailPeaks::new(&samples, channels, rate));
@@ -568,6 +588,7 @@ pub struct DualDeckEngine {
     output_device_key: Option<crate::output_preferences::OutputDeviceKey>,
     output_device_label: String,
     output_failed: Arc<AtomicBool>,
+    pub(crate) watch_output_clock: bool,
     output_errors: Arc<std::sync::atomic::AtomicU64>,
     retired: RefCell<Vec<RetiredTrack>>,
     // Shared producer timeline; completed-frame stamps are consumed by one-shot sync.
@@ -576,7 +597,7 @@ pub struct DualDeckEngine {
     clock_observer: RefCell<crate::render_bus::ClockObserver>,
     control_clock: Box<dyn Fn() -> std::time::Instant>,
     // Drop explicitly stops the owned device before releasing track-buffer owners.
-    _stream: Option<OutputStream>,
+    _stream: Option<measured_output::Stream>,
 }
 impl Drop for DualDeckEngine {
     fn drop(&mut self) {
@@ -665,28 +686,23 @@ impl DualDeckEngine {
             })
             .unwrap_or(0);
         // Format fallback stays on this device: a different device cannot inherit its route.
-        let output_failed = Arc::new(AtomicBool::new(false));
-        let failure = output_failed.clone();
-        let output_errors = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let reports = output_errors.clone();
-        let stream = OutputStreamBuilder::from_device(device)?
-            .with_error_callback(move |_| {
-                reports.fetch_add(1, Ordering::Relaxed);
-                failure.store(true, Ordering::Release);
-            })
-            .open_stream_or_fallback()?;
-        if stream.config().channel_count() > crate::mixer_dsp::MAX_CHANNELS {
+        let requested = crate::audio_devices::stem_probe::requested_frames(
+            std::env::var("DRDJ_AUDIO_BUFFER_FRAMES").ok().as_deref(),
+        );
+        let stream = measured_output::Stream::open(device, requested)?;
+        if stream.channels > crate::mixer_dsp::MAX_CHANNELS {
             return Err("Mixer DSP supports output devices with at most 32 channels".into());
         }
         let mut engine = Self::try_from_mixer_with_clock(
-            stream.mixer().clone(),
-            stream.config().channel_count(),
-            stream.config().sample_rate(),
+            stream.mixer.clone(),
+            stream.channels,
+            stream.rate,
             Box::new(std::time::Instant::now),
         )?;
+        engine.output_failed = stream.failed.clone();
+        engine.watch_output_clock = host.id().name() == "WASAPI";
+        engine.output_errors = stream.errors.clone();
         engine._stream = Some(stream);
-        engine.output_failed = output_failed;
-        engine.output_errors = output_errors;
         engine.output_device_label = name
             .clone()
             .unwrap_or_else(|| "Unnamed output device".into());
@@ -843,6 +859,7 @@ impl DualDeckEngine {
             output_device_key: None,
             output_device_label: "Injected audio output".into(),
             output_failed: Arc::new(AtomicBool::new(false)),
+            watch_output_clock: false,
             output_errors: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             retired: RefCell::new(Vec::new()),
             render_clock,
@@ -895,9 +912,6 @@ impl DualDeckEngine {
         id: DeckId,
         clip: Option<(f64, drdj_keylock::PreparedKeylock)>,
     ) -> Result<(), String> {
-        if clip.is_some() && self.stem_control(id).is_some_and(|s| s.active()) {
-            return Err("Turn off the stem mix before enabling Keylock.".into());
-        }
         let snapshot = self.snapshot(id);
         let mut track = self.decks[id.index()]
             .borrow()
@@ -1048,6 +1062,7 @@ impl DualDeckEngine {
                 return false;
             }
             if let Some(render) = &deck.render {
+                render.stems.invalidate_preview();
                 render.cancel_trigger();
                 render.stopped.store(true, Ordering::Release);
             }
@@ -1102,13 +1117,12 @@ impl DualDeckEngine {
                 )
             }
         };
-        let handoff = {
+        let previous = {
             let deck = self.decks[id.index()].borrow();
             deck.track
                 .as_ref()
                 .filter(|old| {
-                    playing
-                        && Arc::ptr_eq(&old.detail, &track.detail)
+                    Arc::ptr_eq(&old.detail, &track.detail)
                         && old.keylock.as_ref().map(|k| Arc::as_ptr(&k.1))
                             != track.keylock.as_ref().map(|k| Arc::as_ptr(&k.1))
                 })
@@ -1140,6 +1154,9 @@ impl DualDeckEngine {
                 }
             }
             if let Some(render) = &deck.render {
+                if previous.is_none() {
+                    render.stems.invalidate_preview();
+                }
                 render.cancel_trigger();
                 render.stopped.store(true, Ordering::Release);
             }
@@ -1158,8 +1175,9 @@ impl DualDeckEngine {
                 output_rate: self.output_rate,
                 frames: track.samples.frames(),
             },
-            handoff.as_deref(),
+            previous.as_deref(),
         );
+        let handoff = previous.filter(|_| playing);
         render.attach_beat_start(
             id.index(),
             self.beat_start.clone(),
@@ -1203,7 +1221,8 @@ impl DualDeckEngine {
             ),
             Arc::clone(&self.mix_controls[id.index()]),
         )
-        .with_render(render.clone());
+        .with_render(render.clone())
+        .with_routing(self.output_routing.clone());
         self.deck_inputs[id.index()].replace(Some(DeckOutput {
             source,
             render: Arc::clone(&render),
@@ -2019,6 +2038,20 @@ impl DualDeckEngine {
     pub fn sampler(&self) -> Arc<crate::sampler::Shared> {
         Arc::clone(&self.sampler)
     }
+    pub(crate) fn stem_sample_format(&self) -> Option<rodio::cpal::SampleFormat> {
+        self._stream.as_ref().map(measured_output::Stream::format)
+    }
+
+    /// The observed callback size can become unknown during playback.
+    /// Never qualify a device from a requested buffer size alone.
+    pub(crate) fn stem_stream_config(&self) -> (Option<u32>, u8) {
+        let frames = self
+            ._stream
+            .as_ref()
+            .and_then(measured_output::Stream::frames);
+        (frames, if self.extra.mode.get() { 4 } else { 2 })
+    }
+
     pub fn output_rate(&self) -> u32 {
         self.output_rate
     }
@@ -2030,6 +2063,36 @@ impl DualDeckEngine {
     }
     pub fn output_failed(&self) -> bool {
         self.output_failed.load(Ordering::Acquire)
+    }
+    /// Retire this output permanently. Never let a returning driver resume a
+    /// stale render, even when it never delivered a stream error callback.
+    pub(crate) fn retire_output(&self) {
+        self.output_routing.inhibit();
+        self.output_failed.store(true, Ordering::Release);
+        for i in 0..2 {
+            let _ = self.extra_play(i, false);
+        }
+    }
+
+    /// Only for a verified reopen of the same endpoint, after paused handoff.
+    /// Keep prepared samples and mix, never re-arm a headphone send or live job.
+    pub(crate) fn restore_prepared_mix(&self, old: &Self) -> Result<(), String> {
+        for id in [DeckId::A, DeckId::B] {
+            let Some(source) = old.stem_control(id) else {
+                continue;
+            };
+            let Some(audio) = source.audio.get().filter(|a| !a.failed()) else {
+                continue;
+            };
+            let target = self.stem_control(id).ok_or("Missing paused deck")?;
+            if !target.install(audio.clone()) {
+                return Err("Cannot restore prepared stems".into());
+            }
+            let mut mix = source.mix();
+            mix.cue = 0;
+            self.set_stem_mix(id, mix)?;
+        }
+        Ok(())
     }
     /// Reports from the stream error callback. Silent glitches are not counted.
     pub(crate) fn output_error_reports(&self) -> u64 {
@@ -2875,7 +2938,29 @@ impl DualDeckEngine {
     pub fn monitor_settings(&self) -> crate::output_routing::MonitorSettings {
         self.monitor_settings.get()
     }
-    pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<(u64, std::time::SystemTime)> {
+    pub(crate) fn stem_channels_supported(&self, id: DeckId) -> bool {
+        self.decks[id.index()]
+            .borrow()
+            .track
+            .as_ref()
+            .is_some_and(|t| t.samples.channels() <= 2)
+    }
+    /// Share the exact already-decoded samples for the verified live profile.
+    /// No copying or resampling on the UI or audio thread.
+    pub(crate) fn demand_pcm(&self, id: DeckId) -> Option<Arc<Vec<f32>>> {
+        let deck = self.decks[id.index()].borrow();
+        let track = deck.track.as_ref()?;
+        let render = deck.render.as_ref()?;
+        (render.frame() < track.samples.frames()
+            && !render.censoring()
+            && !render.scratching()
+            && render.active_pad_token() == 0
+            && track.samples.channels() == 2
+            && track.samples.sample_rate() == crate::stem_control::RATE
+            && track.disk_stamp.is_some())
+        .then(|| track.samples.shared_samples())
+    }
+    pub(crate) fn stem_disk_stamp(&self, id: DeckId) -> Option<crate::stem_control::DeckSource> {
         self.decks[id.index()].borrow().track.as_ref()?.disk_stamp
     }
     pub(crate) fn stem_control(&self, id: DeckId) -> Option<Arc<crate::stem_control::Control>> {
@@ -2890,6 +2975,22 @@ impl DualDeckEngine {
             .into_iter()
             .any(|id| self.stem_control(id).is_some_and(|s| s.cued()))
     }
+    /// Recompute all shared headphone reservations on the control plane.
+    /// Until then the normal eject/replace path still sees the requested PFL.
+    pub(crate) fn release_failed_stems(&self) {
+        for id in [DeckId::A, DeckId::B] {
+            let Some(control) = self.stem_control(id) else {
+                continue;
+            };
+            if control.active() && control.failed() {
+                let mut mix = control.mix();
+                mix.enabled = false;
+                mix.cue = 0;
+                // Keep the reservation for another poll if routing cannot change.
+                let _ = self.set_stem_mix(id, mix);
+            }
+        }
+    }
     pub(crate) fn set_stem_mix(
         &self,
         id: DeckId,
@@ -2901,17 +3002,24 @@ impl DualDeckEngine {
         if !mix.valid() {
             return Err("Invalid stem settings.".into());
         }
-        if mix.enabled
-            && self.decks[id.index()]
-                .borrow()
-                .track
-                .as_ref()
-                .is_some_and(|t| t.samples.channels() > 2)
-        {
+        if mix.enabled && !self.stem_channels_supported(id) {
             return Err("Stem mixing supports mono and stereo source tracks.".into());
         }
-        if mix.enabled && (control.audio.get().is_none() || self.keylock_factor(id).is_some()) {
-            return Err("Load prepared stems and turn off Keylock for this deck.".into());
+        let releasing = mix.releases_only(control.mix());
+        if mix.enabled && !releasing && control.failed() {
+            return Err("Stem read failed. Check the cache and reload the deck.".into());
+        }
+        if mix.enabled
+            && !releasing
+            && control.audio.get().is_none()
+            && !control
+                .preview_position(
+                    self.snapshot(id).position.as_secs_f64() * f64::from(crate::stem_control::RATE),
+                    self.keylock_factor(id).is_some(),
+                )
+                .is_some_and(|(_, ready)| ready)
+        {
+            return Err("Load prepared stems for this deck.".into());
         }
         if !mix.enabled {
             mix.cue = 0;
@@ -4413,6 +4521,69 @@ mod tests {
             engine.censor(id, false).unwrap();
         }
     }
+    #[test]
+    fn keylock_replacement_keeps_stems_and_cue_only_for_the_same_recording() {
+        use crate::stem_control::{Audio, Mix};
+        use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+        let rate = 44100;
+        let raw = vec![3200; 12000];
+        let song = crate::test_support::wav_samples(&raw, rate, 1);
+        let other = crate::test_support::wav_samples(&[8; 2000], rate, 1);
+        let cache = tempfile::tempdir().unwrap();
+        crate::portable_set::fixture_frames(cache.path(), song.path(), raw.len() as u64);
+        let hit = PreparedStems::cached_for(
+            &mut std::fs::File::open(song.path()).unwrap(),
+            cache.path(),
+            &StemProfile::LOSSLESS,
+            || false,
+        )
+        .unwrap();
+        let audio = Arc::new(Audio::load(hit, || false).unwrap());
+        for (id, playing) in [(DeckId::A, true), (DeckId::B, false)] {
+            let (mixer, mut output) = rodio::mixer::mixer(4, rate);
+            let engine = DualDeckEngine::from_mixer(mixer, 4, rate);
+            let load = |path: &std::path::Path| match id {
+                DeckId::A => engine.load_a(path).unwrap(),
+                DeckId::B => engine.load_b(path).unwrap(),
+            };
+            load(song.path());
+            let control = engine.stem_control(id).unwrap();
+            assert!(control.audio.set(audio.clone()).is_ok());
+            let mut mix = Mix {
+                enabled: true,
+                cue: 1,
+                ..Default::default()
+            };
+            mix.strips[1].solo = true;
+            engine.set_stem_mix(id, mix).unwrap();
+            if playing {
+                engine.play(id);
+            }
+            for _ in 0..4000 {
+                let _ = output.next();
+            }
+            let samples: Vec<_> = raw.iter().map(|&x| f32::from(x) / 32768.).collect();
+            let clip = drdj_keylock::PreparedKeylock::prepare(&samples, 1, rate, 1.25).unwrap();
+            for prepared in [Some((1.25, clip)), None] {
+                engine.adopt_keylock(id, prepared).unwrap();
+                let next = engine.stem_control(id).unwrap();
+                assert!(Arc::ptr_eq(&control, &next));
+                assert!(next.cued() && next.mix().strips[1].solo);
+                assert_eq!(engine.snapshot(id).playing, playing);
+                assert!(engine.set_output_pair(1).is_err());
+                engine.set_stem_mix(id, mix).unwrap();
+                for _ in 0..4000 {
+                    let _ = output.next();
+                }
+            }
+            load(other.path());
+            let next = engine.stem_control(id).unwrap();
+            assert!(!Arc::ptr_eq(&control, &next));
+            assert!(next.audio.get().is_none() && !next.active() && !next.cued());
+            assert!(engine.set_output_pair(1).is_ok());
+        }
+    }
+
     #[test]
     fn keylock_preserves_pitch_source_position_and_transport_on_both_decks() {
         use std::time::Instant;

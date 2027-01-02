@@ -30,6 +30,7 @@ export component CompactDeck inherits Rectangle {
     in property <brush> accent;
     in property <string> track-title;
     in property <bool> pad-sampler;
+    in property <bool> pad-stems;
     callback pad-mode();
     in property <string> time-text;
     in property <string> platter-bpm: "—";
@@ -323,9 +324,9 @@ Slider { minimum: 0; maximum: 100; value <=> position; accessible-label: deck-la
             Text { height: 12px; text: MessageText.display(root.bpm-caption); color: DjTheme.text-secondary; font-size: 10px; overflow: elide; }
         }
         HorizontalLayout { height: 20px; spacing: 3px;
-DjAction { height: 20px; text: root.pad-sampler ? @tr("MC: SAMPLER") : @tr("MC: HOT CUES");
+DjAction { height: 20px; text: root.pad-stems ? @tr("MC: STEMS") : root.pad-sampler ? @tr("MC: SAMPLER") : @tr("MC: HOT CUES");
                 accessible-label: root.deck-label + @tr(" hardware pad mode");
-                accessible-description: @tr("Four MC4000 pads: ") + (root.pad-sampler ? @tr("sampler play, SHIFT stop") : @tr("hot cue hold, SHIFT delete")) + @tr(". Click to switch. GUI and keyboard hot cues stay independent.");
+                accessible-description: root.pad-stems ? @tr("Return to previous pad mode") : @tr("Four MC4000 pads: ") + (root.pad-sampler ? @tr("sampler play, SHIFT stop") : @tr("hot cue hold, SHIFT delete")) + @tr(". Click to switch. GUI and keyboard hot cues stay independent.");
                 clicked => { root.pad-mode(); }
             }
 DjAction { height: 20px; text: @tr("START"); accessible-label: deck-label + @tr(" track start"); enabled: !audio-enabled || (loaded && !loading); clicked => { root.cue(); } }

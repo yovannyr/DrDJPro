@@ -743,6 +743,8 @@ impl AudioAnalyzer {
         path_ref: &Path,
         cancel: &crate::cancellation::Cancellation,
     ) -> Result<TrackAnalysisResult, AnalyzerError> {
+        #[cfg(all(test, feature = "ml-import"))]
+        stem_test::CANCELLABLE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self::analyze_with_progress(path_ref, cancel, |_| {})
     }
 
@@ -1088,19 +1090,6 @@ impl AudioAnalyzer {
         if cancel.is_cancelled() {
             return Err(AnalyzerError::Cancelled);
         }
-        #[cfg(feature = "ml-import")]
-        if !is_corrupt && std::env::var_os("DRDJ_STEM_MODELS").is_some() {
-            if let Err(error) =
-                drdjpro_ui_spike::prepared_stems::PreparedStems::configured(path_ref, || {
-                    cancel.is_cancelled()
-                })
-            {
-                log::warn!("Optional stem preparation skipped: {error}");
-            }
-            if cancel.is_cancelled() {
-                return Err(AnalyzerError::Cancelled);
-            }
-        }
         let energy = energy.filter(|_| !is_corrupt).and_then(TrackEnergy::levels);
         Ok(TrackAnalysisResult {
             file_path: path_str,
@@ -1130,9 +1119,106 @@ impl AudioAnalyzer {
     }
 }
 
+#[cfg(all(test, feature = "ml-import"))]
+pub(crate) mod stem_test {
+    use std::{process::Command, sync::atomic::AtomicUsize};
+
+    pub(crate) static CANCELLABLE_CALLS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) const CHILD: &str = "DRDJ_H1_01_TEST";
+
+    #[derive(Debug)]
+    pub(crate) enum Config {
+        ModelsOnly,
+        Standard,
+        A2,
+        Beat,
+    }
+
+    // A2 is a process-wide LazyLock. Isolate both its first access and the
+    // worker counters from other tests, without changing the parent's environment.
+    pub(crate) fn run_isolated(name: &str, config: Config) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .env("DRDJ_STEM_MODELS", root)
+            .env_remove("DRDJ_STEM_CACHE")
+            .env_remove("DRDJ_STEM_CACHE_MIB")
+            .env_remove("DRDJ_ORT_LIBRARY")
+            .env_remove("DRDJ_ML_IMPORT_CACHE")
+            .env_remove("DRDJ_ML_FIXTURE")
+            .env_remove("DRDJ_BEAT_MODELS");
+        if !matches!(config, Config::ModelsOnly) {
+            // Absolute settings reach the real cache writer. No weights or
+            // runtime are installed, so a Prepare request must report failure.
+            child
+                .env("DRDJ_STEM_CACHE", root.join("stems"))
+                .env("DRDJ_ORT_LIBRARY", root.join("missing-runtime"));
+        }
+        match config {
+            Config::A2 => {
+                child
+                    .env("DRDJ_ML_IMPORT_CACHE", root.join("a2"))
+                    .env("DRDJ_ML_FIXTURE", root.join("missing.onnx"));
+            }
+            Config::Beat => {
+                child.env("DRDJ_BEAT_MODELS", root.join("beats"));
+            }
+            Config::ModelsOnly | Config::Standard => {}
+        }
+        let result = child.output().unwrap();
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(
+            result.status.success() && stdout.contains("1 passed"),
+            "{config:?}: {stdout}{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ml-import")]
+    #[test]
+    fn only_explicit_prepare_starts_a_stem_job() {
+        if std::env::var_os(stem_test::CHILD).is_none() {
+            stem_test::run_isolated(
+                "audio_analyzer::tests::only_explicit_prepare_starts_a_stem_job",
+                stem_test::Config::Standard,
+            );
+            return;
+        }
+        crate::controller::tests::check_explicit_stem_preparation();
+    }
+
+    #[cfg(feature = "ml-import")]
+    #[test]
+    fn a2_and_beat_imports_still_analyze_without_stem_jobs() {
+        if std::env::var_os(stem_test::CHILD).is_none() {
+            for config in [stem_test::Config::A2, stem_test::Config::Beat] {
+                stem_test::run_isolated(
+                    "audio_analyzer::tests::a2_and_beat_imports_still_analyze_without_stem_jobs",
+                    config,
+                );
+            }
+            return;
+        }
+
+        let file = crate::test_support::wav_file(8192, 48_000);
+        let batch = crate::library::inspect_paths(vec![file.path().into()]);
+        assert_eq!(
+            stem_test::CANCELLABLE_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        let analysis = batch.metadata[0].1.analysis.as_ref().unwrap();
+        assert!(analysis.validate() && !analysis.is_corrupt);
+        crate::controller::tests::assert_no_stem_jobs();
+    }
+
     #[test]
     fn old_analysis_and_bounded_phrase_times_validate() {
         let mut analysis: TrackAnalysisResult = serde_json::from_str(r#"{"file_path":"old","bpm":120,"gain":1,"musical_key":"","waveform_overview":[],"is_corrupt":false}"#).unwrap();

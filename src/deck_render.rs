@@ -168,7 +168,9 @@ impl RenderControl {
         assert!(format.frames as u128 * u128::from(format.output_rate) <= u128::from(u64::MAX));
         Arc::new(Self {
             launch: std::sync::OnceLock::new(),
-            stems: Arc::default(),
+            // The same recording survives Keylock renderer replacement,
+            // including while paused. A different track always starts clean.
+            stems: previous.map_or_else(Arc::default, |old| old.stems.clone()),
             pad_start: AtomicUsize::new(0),
             pad_end: AtomicUsize::new(0),
             pad_token: AtomicUsize::new(0),
@@ -330,6 +332,7 @@ impl RenderControl {
     }
     /// Publish only a source-position change, retaining the rate and its sync expiry.
     pub(crate) fn pad_seek(&self, seek: SeekFrame) {
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.pad_end.store(0, Ordering::SeqCst);
@@ -369,6 +372,7 @@ impl RenderControl {
         if region.is_none() && self.pad_token.load(Ordering::SeqCst) != token {
             return;
         }
+        self.stems.invalidate_preview();
         if region.is_some() {
             self.invalidate_beat_start();
             if self.boundary.frame_pending() && self.trigger_pending() {
@@ -397,6 +401,7 @@ impl RenderControl {
     }
     /// Single control-plane writer; signed source-time motion, no audio-thread allocation.
     pub fn scratch_touch(&self, held: bool) {
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         let target = if !held && self.scratching() && !self.external.load(Ordering::SeqCst) {
             self.scratch_target.load(Ordering::SeqCst)
@@ -444,6 +449,7 @@ impl RenderControl {
     /// Called by the sole control-plane writer after validating DVS ownership.
     #[cfg(any(feature = "dvs-xwax", test))]
     pub fn external_position(&self, seconds: f64, speed: f64) {
+        self.stems.invalidate_preview();
         let end = self.format.frames as u64 * u64::from(self.format.output_rate);
         let target =
             seconds * f64::from(self.format.source_rate) * f64::from(self.format.output_rate);
@@ -519,6 +525,7 @@ impl RenderControl {
         if self.censoring() == held {
             return;
         }
+        self.stems.invalidate_preview();
         self.invalidate_beat_start();
         self.sequence.fetch_add(1, Ordering::SeqCst);
         self.censor.store(held, Ordering::SeqCst);
@@ -592,6 +599,12 @@ impl RenderControl {
         expiry: Option<(u32, u64)>,
     ) {
         self.invalidate_beat_start();
+        if seek.is_some()
+            || self.start.load(Ordering::SeqCst) != region.map_or(0, |r| r.start)
+            || self.end.load(Ordering::SeqCst) != region.map_or(0, |r| r.end)
+        {
+            self.stems.invalidate_preview();
+        }
         let target = seek
             .map(|s| {
                 (
@@ -920,7 +933,7 @@ impl DeckRenderer {
         assert_eq!(control.format.output_rate, rate);
         assert_eq!(control.format.frames, samples.frames());
         Self {
-            stem_reader: crate::stem_control::Reader::new(rate),
+            stem_reader: crate::stem_control::Reader::for_control(rate, &control.stems),
             censor_serial: 0,
             reverse_phase: 0,
             pad_phase: settings
@@ -1184,6 +1197,12 @@ impl DeckRenderer {
                 self.pad_fade = 0;
                 self.pad_seek_fading = false;
             }
+            if settings.boundary.frame == 0
+                || settings.boundary.jump
+                || settings.boundary.region != self.settings.region
+            {
+                self.control.stems.invalidate_preview();
+            }
             if settings.boundary.frame == 0 || settings.boundary.jump {
                 self.section_fade = settings.section_jump.then_some(SectionFade {
                     phase: self.phase,
@@ -1274,31 +1293,46 @@ impl Iterator for DeckRenderer {
             self.settings.paused
         };
         let finished = (scratch || self.settings.region.is_none()) && self.phase >= end;
-        if self.channel == 0 && (self.stem_reader.blend > 0. || self.control.stems.active()) {
-            let stem_position = audible_phase as f64 * f64::from(crate::stem_control::RATE)
-                / (f64::from(self.output_rate) * f64::from(self.samples.sample_rate()));
-            self.stem_reader.begin(
-                &self.control.stems,
-                stem_position,
-                !paused && !finished && !(censor && self.reverse_exhausted),
-            );
-        }
-        if self.channel == 0 && !paused && !finished && !scratch && !censor {
-            if let Some(clip) = &self.keylock {
-                let region = pad.or(self.settings.region);
-                self.keylock_frame = self.micro.frame(
-                    audible_phase as f64 / f64::from(self.output_rate),
+        if self.channel == 0 {
+            let audible = !paused && !finished && !(censor && self.reverse_exhausted);
+            let position = audible_phase as f64 / f64::from(self.output_rate);
+            let region = pad.or(self.settings.region);
+            let locked = self.keylock.as_ref().filter(|_| !scratch);
+            let mut master = drdj_keylock::micro::Head::direct(position);
+            if let Some(clip) = locked.filter(|_| audible && !censor) {
+                let read = |frame: f64, channel| {
+                    let frame = region.map_or(frame, |r| {
+                        r.start as f64
+                            + (frame - r.start as f64).rem_euclid((r.end - r.start) as f64)
+                    });
+                    clip.sample_at_source(frame, channel)
+                };
+                master = self.micro.head(
+                    position,
                     f64::from(self.keylock_rate) / f64::from(self.output_rate),
                     applied_rate != self.keylock_rate,
                     self.samples.channels(),
-                    |frame, channel| {
-                        let frame = region.map_or(frame, |r| {
-                            r.start as f64
-                                + (frame - r.start as f64).rem_euclid((r.end - r.start) as f64)
-                        });
-                        clip.sample_at_source(frame, channel)
-                    },
+                    read,
                 );
+                self.keylock_frame = master.read(self.samples.channels(), read);
+            }
+            if self.control.stems.has_samples() {
+                let center = audible_phase as f64 * f64::from(crate::stem_control::RATE)
+                    / (f64::from(self.output_rate) * f64::from(self.samples.sample_rate()));
+                let heads = match locked {
+                    Some(clip) if audible => crate::stem_control::ReadHeads::locked(
+                        center,
+                        master,
+                        clip,
+                        self.samples.sample_rate(),
+                        if censor { None } else { region },
+                    ),
+                    _ => crate::stem_control::ReadHeads::from(center).with_loop(
+                        self.samples.sample_rate(),
+                        if scratch || censor { None } else { region },
+                    ),
+                };
+                self.stem_reader.begin(&self.control.stems, heads, audible);
             }
         }
         let value = if paused || finished || (censor && self.reverse_exhausted) {
@@ -1366,13 +1400,25 @@ impl Iterator for DeckRenderer {
                         .sample_at((i + 1).min(self.control.format.frames - 1), channel);
                     a + (b - a) * (pos - i as f64) as f32
                 };
-                let old = if self.stem_reader.blend > 0. {
+                let old = if self.stem_reader.fading() {
+                    let center = pos * f64::from(crate::stem_control::RATE)
+                        / f64::from(self.samples.sample_rate());
+                    let heads = match &self.keylock {
+                        Some(clip) => crate::stem_control::ReadHeads::locked(
+                            center,
+                            drdj_keylock::micro::Head::direct(pos),
+                            clip,
+                            self.samples.sample_rate(),
+                            None,
+                        ),
+                        None => center.into(),
+                    };
                     self.stem_reader.outgoing(
                         &self.control.stems,
-                        pos * f64::from(crate::stem_control::RATE)
-                            / f64::from(self.samples.sample_rate()),
+                        heads,
                         usize::from(self.channel),
                         old,
+                        fade.blend(0., 1.),
                     )
                 } else {
                     old
@@ -2317,6 +2363,207 @@ mod tests {
             assert_eq!(control.read(None).unwrap().rate, (rate as f64 * 1.1) as u32);
         }
     }
+    #[test]
+    fn keylock_loop_retains_both_edges_beyond_the_moving_window() {
+        use crate::stem_control::{Audio, Mix, ReadHeads, Reader};
+        use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+        let rate = 44100;
+        let frames = 225_000usize;
+        let cache = tempfile::tempdir().unwrap();
+        let song = crate::test_support::wav_file(8100, 4800);
+        crate::portable_set::fixture_frames(cache.path(), song.path(), frames as u64);
+        let hit = PreparedStems::cached_for(
+            &mut std::fs::File::open(song.path()).unwrap(),
+            cache.path(),
+            &StemProfile::LOSSLESS,
+            || false,
+        )
+        .unwrap();
+        let control = crate::stem_control::Control::default();
+        assert!(control
+            .audio
+            .set(Arc::new(Audio::load(hit, || false).unwrap()))
+            .is_ok());
+        let mut mix = Mix {
+            enabled: true,
+            cue: 1,
+            ..Default::default()
+        };
+        mix.strips[0].solo = true;
+        control.set(mix);
+        let mut reader = Reader::for_control(rate, &control);
+        let region = Some(FrameLoop::new(100, 220500, frames).unwrap());
+        let clip =
+            drdj_keylock::PreparedKeylock::prepare(&vec![0.1; frames], 1, rate, 0.8).unwrap();
+        let locked = |pos| {
+            ReadHeads::locked(
+                pos,
+                drdj_keylock::micro::Head::direct(pos),
+                &clip,
+                rate,
+                region,
+            )
+        };
+        let boundary = ReadHeads::from(220499.5).with_loop(rate, region);
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            reader.begin(&control, boundary, true);
+            if reader.frame == [0.0625, 0.] {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "loop did not prefetch both edges"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let count = crate::looping::counted_allocations(|| {
+            for _ in 0..300 {
+                reader.begin(&control, boundary, true);
+            }
+            assert_eq!(control.cue_frame(), [0.0625, 0.]);
+            for frame in 219000..220500 {
+                reader.begin(&control, locked(frame as f64), true);
+                assert_eq!(reader.blend, 1.);
+            }
+            for frame in 100..1500 {
+                reader.begin(&control, locked(frame as f64), true);
+                assert_eq!(reader.blend, 1.);
+            }
+        });
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn linked_stems_keep_impulses_aligned_across_transport_keylock_and_sync() {
+        use crate::stem_control::{Audio, Mix};
+        use drdjpro_ui_spike::prepared_stems::{PreparedStems, StemProfile};
+        let rate = 44100;
+        let frames = 14_000;
+        let cache = tempfile::tempdir().unwrap();
+        let song = crate::test_support::wav_file(8100, 4800);
+        crate::portable_set::fixture_frames(cache.path(), song.path(), frames as u64);
+        let hit = PreparedStems::cached_for(
+            &mut std::fs::File::open(song.path()).unwrap(),
+            cache.path(),
+            &StemProfile::LOSSLESS,
+            || false,
+        )
+        .unwrap();
+        let audio = Arc::new(Audio::load(hit, || false).unwrap());
+        for (tempo, output_rate) in [(0.8, 48000), (1., 44100), (1.25, 44100)] {
+            let mut raw = vec![0.; frames * 2];
+            raw[200] = 0.5;
+            let clip =
+                Arc::new(drdj_keylock::PreparedKeylock::prepare(&raw, 2, rate, tempo).unwrap());
+            let speed = (f64::from(rate) * tempo).round() as u32;
+            let mut reference = Vec::new();
+            for lane in 0..4 {
+                let pcm = PcmSource::new(2, rate, raw.clone());
+                let start = SeekFrame {
+                    time: Duration::ZERO,
+                    frame: 0,
+                };
+                let control = RenderControl::new(
+                    speed,
+                    true,
+                    None,
+                    start,
+                    RenderFormat {
+                        source_rate: rate,
+                        output_rate,
+                        frames,
+                    },
+                );
+                assert!(control.stems.audio.set(audio.clone()).is_ok());
+                let mut mix = Mix {
+                    enabled: true,
+                    cue: 1,
+                    ..Default::default()
+                };
+                mix.strips[lane].solo = true;
+                control.stems.set(mix);
+                let mut render = DeckRenderer::new(pcm, control.clone(), 2, output_rate)
+                    .with_keylock(Some((clip.clone(), speed)));
+                let mut original = vec![0.; 11500];
+                let mut trace = vec![0.; 11500];
+                let region = FrameLoop::new(0, 3200, frames).unwrap();
+                let count = crate::looping::counted_allocations(|| {
+                    for _ in 0..300 {
+                        render.stem_reader.begin(&control.stems, 0., true);
+                    }
+                    for (i, sample) in trace.iter_mut().enumerate() {
+                        match i {
+                            2000 => control.publish(speed, true, Some(region), Some(start)),
+                            6500 => control.publish(speed + speed / 100, true, None, Some(start)),
+                            9100 => {
+                                control.scratch_touch(true);
+                                control.scratch_move(-0.02);
+                            }
+                            9700 => control.scratch_touch(false),
+                            9800 => control.publish(speed, false, None, None),
+                            10000 => control.publish(speed, true, None, Some(start)),
+                            _ => {}
+                        }
+                        let left = render.next().unwrap();
+                        let right = render.next().unwrap();
+                        assert!(left.is_finite() && right.is_finite());
+                        *sample = left / (lane + 1) as f32;
+                        original[i] = render.keylock_frame[0];
+                        if i < 9000 {
+                            assert!((*sample - control.stems.cue_frame()[0]).abs() < 1e-5);
+                        }
+                    }
+                });
+                assert_eq!(count, 0);
+                // Check the whole loop, including the final overlap of
+                // the WSOLA grains. An early repeat is a second peak.
+                let peaks = |wave: &[f32], threshold: f32| {
+                    wave.windows(3)
+                        .enumerate()
+                        .filter(|(_, w)| {
+                            w[1].abs() > threshold
+                                && w[1].abs() > w[0].abs()
+                                && w[1].abs() >= w[2].abs()
+                        })
+                        .map(|(i, _)| i + 1)
+                        .collect::<Vec<_>>()
+                };
+                let played = peaks(&trace[2000..6500], 0.025);
+                let master = peaks(&original[2000..6500], 0.13);
+                assert!(!master.is_empty());
+                assert_eq!(
+                    played.len(),
+                    master.len(),
+                    "{tempo}: {played:?} vs {master:?}"
+                );
+                assert!(
+                    played
+                        .iter()
+                        .zip(&master)
+                        .all(|(&a, &b)| a.abs_diff(b) <= 1),
+                    "{tempo}: {played:?} vs {master:?}"
+                );
+                for part in [
+                    &trace[..1000],
+                    &trace[2000..3200],
+                    &trace[6500..7500],
+                    &trace[10000..],
+                ] {
+                    assert!(part.iter().any(|x| x.abs() > 0.03));
+                }
+                if lane == 0 {
+                    reference = trace;
+                } else {
+                    assert!(reference
+                        .iter()
+                        .zip(trace)
+                        .all(|(a, b)| (a - b).abs() < 1e-5));
+                }
+            }
+        }
+    }
+
     #[test]
     fn keylock_micro_render_is_stereo_coherent_and_allocation_free() {
         for (rate, output_rate) in [(48000, 48000), (44100, 48000)] {

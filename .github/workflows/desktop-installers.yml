@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - 'packaging/**'
+      - 'src/stem_diagnostics.rs'
+      - 'src/prepared_stems.rs'
+      - 'src/prepared_stems/**'
       - 'tools/windows-cast/**'
       - '.github/workflows/desktop-installers.yml'
 
@@ -53,8 +56,12 @@ jobs:
       - name: Build Windows visualizer and verify live buffer
         if: runner.os == 'Windows'
         run: python packaging/windows_visuals.py target/windows-visuals
+      - name: Test offline stem packaging policy
+        run: python -B -m unittest discover -s packaging -p test_stem_checks.py
+      - name: Fetch locked build dependencies
+        run: cargo fetch --locked --target ${{ matrix.target }}
       - name: Build release
-        run: cargo build --release --locked --bin drdjpro-ui-spike --target ${{ matrix.target }} ${{ runner.os == 'Windows' && '--features projectm' || '' }}
+        run: cargo build --offline --release --locked --bin drdjpro-ui-spike --target ${{ matrix.target }} ${{ runner.os == 'Windows' && '--features projectm' || '' }}
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
       - name: Build and verify installer
@@ -94,7 +101,7 @@ jobs:
           cd dist
           sha256sum *.msi *.dmg *.deb > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'EOF'
-          Testversion für Windows x64, macOS ab 14 (Intel und Apple Silicon) und Ubuntu 24.04 amd64. Das Windows-Paket ist ohne Herausgebersignatur, die Mac-Pakete sind ad hoc signiert und nicht notarisiert. Die automatisierten Paket- und Decodertests liefen auf allen vier Zielsystemen. Hör-, Hardware- und manuelle Tests stehen aus.
+          Testversion für Windows x64, macOS ab 14 (Intel und Apple Silicon) und Ubuntu 24.04 amd64. Das Windows-Paket ist ohne Herausgebersignatur, die Mac-Pakete sind ad hoc signiert und nicht notarisiert. Die automatisierten Paket- und Decodertests liefen auf allen vier Zielsystemen. Stem-Wiedergabe setzt vorab erstellte Pakete voraus. Modellgewichte und Inferenz-Runtime sind nicht enthalten. Hör-, Hardware- und manuelle Tests stehen aus.
 
           [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev/)
           EOF

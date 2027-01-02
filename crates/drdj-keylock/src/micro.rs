@@ -34,15 +34,22 @@ impl MicroStretch {
         channels: u16,
         sample: impl Fn(f64, u16) -> f32,
     ) -> [f32; 2] {
-        let channels = channels.min(2);
+        self.head(position, neutral_step, corrected, channels, &sample)
+            .read(channels, sample)
+    }
+
+    /// Compute one set of synchronized read positions for a complete output
+    /// frame. All channels, including prepared stems, use the same anchors.
+    pub fn head(
+        &mut self,
+        position: f64,
+        neutral_step: f64,
+        corrected: bool,
+        channels: u16,
+        sample: impl Fn(f64, u16) -> f32,
+    ) -> Head {
         if !self.active && !corrected {
-            return std::array::from_fn(|c| {
-                if c < usize::from(channels) {
-                    sample(position, c as u16)
-                } else {
-                    0.
-                }
-            });
+            return Head::direct(position);
         }
         if !self.active {
             self.old = position - f64::from(self.hop) * neutral_step;
@@ -54,7 +61,7 @@ impl MicroStretch {
             self.old = self.current;
             self.current = if corrected {
                 self.neutral_hops = 0;
-                self.align(position, neutral_step, channels, &sample)
+                self.align(position, neutral_step, channels.min(2), &sample)
             } else {
                 self.neutral_hops += 1;
                 position
@@ -62,28 +69,16 @@ impl MicroStretch {
             self.age = 0;
             if self.neutral_hops >= 2 {
                 self.reset();
-                return std::array::from_fn(|c| {
-                    if c < usize::from(channels) {
-                        sample(position, c as u16)
-                    } else {
-                        0.
-                    }
-                });
+                return Head::direct(position);
             }
         }
         let old = self.old + f64::from(self.hop + self.age) * neutral_step;
         let new = self.current + f64::from(self.age) * neutral_step;
         let weight = self.age as f32 / self.hop as f32;
-        let result = std::array::from_fn(|c| {
-            if c < usize::from(channels) {
-                sample(old, c as u16) * (1. - weight) + sample(new, c as u16) * weight
-            } else {
-                0.
-            }
-        });
         self.age += 1;
-        result
+        Head { old, new, weight }
     }
+
     fn align(
         &self,
         position: f64,
@@ -134,6 +129,205 @@ impl MicroStretch {
             }
         }
         position + f64::from(best) * step
+    }
+}
+
+/// Two grains on one source clock. Weight applies to the second grain.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Head {
+    pub old: f64,
+    pub new: f64,
+    pub weight: f32,
+}
+impl Head {
+    /// An exact read with no time stretching.
+    pub fn direct(position: f64) -> Self {
+        Self {
+            old: position,
+            new: position,
+            weight: 0.,
+        }
+    }
+    /// Sample a stereo or mono source at the shared overlap positions.
+    pub fn read(self, channels: u16, sample: impl Fn(f64, u16) -> f32) -> [f32; 2] {
+        std::array::from_fn(|i| {
+            if i >= usize::from(channels) {
+                return 0.;
+            }
+            let a = sample(self.old, i as u16);
+            if self.weight == 0. {
+                return a;
+            }
+            a * (1. - self.weight) + sample(self.new, i as u16) * self.weight
+        })
+    }
+}
+
+/// Sparse worker-built WSOLA anchors. The master recording decides every
+/// overlap, even when individual stems are muted or have no energy. Source
+/// positions are always absolute, so arbitrary seeks need no decoder history.
+#[derive(Default)]
+pub(crate) struct GrainMap {
+    anchors: Vec<f64>,
+    attacks: Vec<(u32, u32)>,
+    hop: usize,
+}
+impl GrainMap {
+    pub(crate) fn build(
+        input: &[f32],
+        channels: u16,
+        rate: u32,
+        master: &[f32],
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        let stride = usize::from(channels);
+        let source_frames = input.len() / stride;
+        let output_frames = master.len() / stride;
+        if output_frames == source_frames {
+            return Ok(Self::default());
+        }
+        let mut stretch = MicroStretch::new(rate);
+        let hop = stretch.hop as usize;
+        let count = output_frames.div_ceil(hop);
+        let mut anchors = Vec::new();
+        anchors
+            .try_reserve_exact(count)
+            .map_err(|_| "Keylock map allocation failed")?;
+        anchors.push(0.);
+        let sample = |pos: f64, ch: u16| {
+            if pos < 0. || pos >= source_frames as f64 {
+                return 0.;
+            }
+            input[pos as usize * stride + usize::from(ch)]
+        };
+        for i in 1..count {
+            if cancelled() {
+                return Err("Keylock cancelled");
+            }
+            stretch.old = anchors[i - 1];
+            let desired = ((i * hop) as f64 * source_frames as f64 / output_frames as f64).round();
+            let next = stretch.align(desired, 1., channels, &sample);
+            anchors.push(next.clamp(0., (source_frames - 1) as f64));
+        }
+        // A sparse transient can be missed by overlap correlation (in
+        // particular at 2x), or duplicated by two different grains. Lock
+        // every contributing grain to the same peak of the processed master.
+        // Work in bounded 20 ms blocks and use the strongest channel, so
+        // opposite polarity stereo does not cancel the onset detector.
+        let mut attacks = Vec::new();
+        attacks
+            .try_reserve_exact(source_frames.div_ceil(hop))
+            .map_err(|_| "Keylock attack map allocation failed")?;
+        for (block, pcm) in input.chunks(hop * stride).enumerate() {
+            if cancelled() {
+                return Err("Keylock cancelled");
+            }
+            let mut energy = 0.;
+            let mut peak = 0.;
+            let mut index = 0;
+            for (i, &sample) in pcm.iter().enumerate() {
+                let power = f64::from(sample).powi(2);
+                energy += power;
+                if power > peak {
+                    peak = power;
+                    index = i / stride;
+                }
+            }
+            // Require a large crest factor to avoid anchoring periodic tones.
+            if peak < 1e-8 || peak * hop as f64 <= 32. * energy {
+                continue;
+            }
+            let attack = block * hop + index;
+            let nominal =
+                (attack as f64 * output_frames as f64 / source_frames as f64).round() as usize;
+            let from = nominal.saturating_sub(hop / 6);
+            let until = (nominal + hop / 6 + 1).min(output_frames);
+            let mut best = 0.;
+            let mut target = nominal;
+            for (n, v) in master[from * stride..until * stride].iter().enumerate() {
+                if v.abs() > best {
+                    best = v.abs();
+                    target = from + n / stride;
+                }
+            }
+            if best < 1e-6 {
+                continue;
+            }
+            // Keep distinct, time-ordered landmarks. A nearby second
+            // attack must never rewrite the first one's source coordinates.
+            if let Some(&(last, previous)) = attacks.last() {
+                let dx = attack - previous as usize;
+                let dy = target.saturating_sub(last as usize);
+                if dx < 16 || dy < 16 || dx * 4 < dy + 12 || dx + 8 > 3 * dy {
+                    continue;
+                }
+            }
+            attacks.push((target as u32, attack as u32));
+        }
+        Ok(Self {
+            anchors,
+            attacks,
+            hop,
+        })
+    }
+
+    // Constrain the read points between adjacent transients. For four
+    // samples at an attack, move both at unit speed. Outside that interval
+    // allow a widening range of WSOLA positions. Even a grain reaching
+    // across a second onset cannot replay it ahead of the master.
+    fn follow_attacks(&self, frame: f64, head: Head) -> Head {
+        if self.attacks.is_empty() {
+            return head;
+        }
+        // One entry per 20 ms of input at most, bounded by the clip limit.
+        let i = self
+            .attacks
+            .partition_point(|&(target, _)| f64::from(target) <= frame);
+        let bounds = |d: f64| {
+            let tail = (d - 4.).max(0.);
+            (d.min(4.) + tail * 0.25, d.min(4.) + tail * 3.)
+        };
+        let mut lo = f64::NEG_INFINITY;
+        let mut hi = f64::INFINITY;
+        if i > 0 {
+            let (last, x) = self.attacks[i - 1];
+            let (near, far) = bounds(frame - f64::from(last));
+            lo = f64::from(x) + near;
+            hi = f64::from(x) + far;
+        }
+        if let Some(&(next, x)) = self.attacks.get(i) {
+            let (near, far) = bounds(f64::from(next) - frame);
+            lo = lo.max(f64::from(x) - far);
+            hi = hi.min(f64::from(x) - near);
+        }
+        Head {
+            old: head.old.max(lo).min(hi),
+            new: head.new.max(lo).min(hi),
+            ..head
+        }
+    }
+
+    pub(crate) fn head(&self, source: f64, source_frames: usize, output_frames: usize) -> Head {
+        if self.anchors.is_empty()
+            || source < 0.
+            || source >= source_frames as f64
+            || !source.is_finite()
+        {
+            return Head::direct(source);
+        }
+        let frame = source * output_frames as f64 / source_frames as f64;
+        let slot = (frame as usize / self.hop).min(self.anchors.len() - 1);
+        let phase = frame - (slot * self.hop) as f64;
+        let head = if slot == 0 {
+            Head::direct(phase)
+        } else {
+            Head {
+                old: self.anchors[slot - 1] + self.hop as f64 + phase,
+                new: self.anchors[slot] + phase,
+                weight: (phase / self.hop as f64) as f32,
+            }
+        };
+        self.follow_attacks(frame, head)
     }
 }
 

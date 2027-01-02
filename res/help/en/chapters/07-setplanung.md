@@ -21,8 +21,8 @@ If you have Vocal Stems for both recordings, you can check whether two voices si
 
 ## Take a set to another computer
 1. Open Set → Export Portable Set…, start with New and name the set. Add selected track adds the selected title, Add prep queue adds your preparation list, and Add crate adds a selected regular Crate. Remove removes the selected entry from the draft.
-2. Activate Playable set (all media) if the package is to contain all recordings. Otherwise, decide with Include / exclude clip for each entry which files you take with you. The remaining entries refer to suitable recordings. In (s), Out (s), and Set marks define playback limits. Included source files are copied completely.
-3. Check the size with Measure size and select Export package…. Take the entire generated package folder with you.
+2. Select Include all originals or use Toggle full original for individual entries. Playback marks do not shorten the copied files.
+3. Select Include prepared stems (local only) separately. Each track needs a v4 package. Choose Measure size, then Export package…. Copy the entire folder to its permanent location. Originals remain there. Saving to the catalog copies stems to the local cache. Four different four-minute tracks exceed its default 1024 MiB limit.
 4. On the target computer, select Open package… and then the file set.json. If a referenced recording is missing, select a content-equivalent file with Match file…. Save the set with Save to catalog. You can retrieve it later via Open saved set.
 5. In the opened set, mark an available entry and load it with Load A or Load B. If there are different cue allocations, first replace the conflicting library cues with the explicit action Apply this entry’s cue slots to the library track.
 

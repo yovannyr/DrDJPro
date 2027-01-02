@@ -76,11 +76,13 @@ Hast du für beide Aufnahmen Vocal-Stems, kannst du prüfen, ob während des Üb
 
 ## Ein Set auf einen anderen Rechner mitnehmen
 
-1. Öffne Set → Portables Set exportieren…, beginne mit New und benenne das Set. Ausgewählte Spur hinzufügen ergänzt den markierten Titel, Prep-Warteschlange hinzufügen deine Vorbereitungsliste und Kiste hinzufügen eine gewählte gewöhnliche Crate. Remove entfernt den gewählten Eintrag aus dem Entwurf.
-2. Aktiviere Playable set (all media), wenn das Paket sämtliche Aufnahmen enthalten soll. Sonst entscheidest du mit Include / exclude clip je Eintrag, welche Dateien du mitnimmst. Die übrigen Einträge verweisen auf passende Aufnahmen. In (s), Out (s) und Set-Markierungen setzen legen Abspielgrenzen fest. Eingeschlossene Quelldateien werden vollständig kopiert.
-3. Prüfe die Größe mit Taktgröße und wähle Paket exportieren…. Nimm den gesamten erzeugten Paketordner mit.
+1. Öffne Set → Portables Set exportieren…, beginne mit **Neu** und benenne das Set. Ausgewählte Spur hinzufügen ergänzt den markierten Titel, Prep-Warteschlange hinzufügen deine Vorbereitungsliste und Kiste hinzufügen eine gewählte gewöhnliche Crate. **Entfernen** löscht den gewählten Eintrag aus dem Entwurf.
+2. Aktiviere **Alle Originale einbeziehen**, wenn das Paket sämtliche Aufnahmen enthalten soll. Sonst entscheidest du mit **Original ein- oder ausschließen** für jeden Eintrag einzeln. In (s), Aus (s) und die Set-Markierungen begrenzen die Wiedergabe. Eingeschlossene Quelldateien werden vollständig kopiert.
+3. Wähle für den lokalen Transfer zusätzlich **Vorbereitete Stems einbeziehen (nur lokal)**. Diese Option ist unabhängig von der Wahl der Originale und zunächst ausgeschaltet. Jede Aufnahme benötigt ein vollständiges v4-Paket. Fehlt eines, bricht der Export mit Stems ab. Prüfe mit **Paketgröße ermitteln** den Platzbedarf und wähle **Paket exportieren…**. Kopiere den gesamten Ordner auf den Zielrechner. Der Cloud-Abgleich enthält keine Stem-Spuren.
 4. Wähle auf dem Zielrechner Paket öffnen… und darin die Datei set.json. Falls eine referenzierte Aufnahme fehlt, wähle mit Datei abgleichen… eine inhaltsgleiche Datei. Speichere das Set mit In Katalog speichern. Über Gespeichertes Set öffnen rufst du es später wieder auf.
-5. Markiere im geöffneten Set einen verfügbaren Eintrag und lade ihn mit In Deck A laden oder In Deck B laden. Liegen unterschiedliche Cue-Belegungen vor, ersetzt erst die ausdrückliche Aktion Apply this entry’s cue slots to the library track die kollidierenden Bibliotheks-Cues.
+5. Markiere im geöffneten Set einen verfügbaren Eintrag und lade ihn mit In Deck A laden oder In Deck B laden. Liegen unterschiedliche Cue-Belegungen vor, ersetzt erst die ausdrückliche Aktion **Cue-Slots dieses Eintrags auf Bibliothekstitel anwenden** die kollidierenden Bibliotheks-Cues.
+
+Beim Speichern gelangen die Stems in den lokalen Cache. Beigefügte Originale bleiben im Paketordner. Kopiere ihn daher vor dem Öffnen an seinen dauerhaften Platz. Prüfe auch das Cache-Limit am Ziel. Vier unterschiedliche vierminütige Titel benötigen zusammen rund 1292 MiB und überschreiten bereits den Standardwert von 1024 MiB. Bei Bedarf vor dem App-Start DRDJ_STEM_CACHE_MIB auf einen Wert zwischen 128 und 8192 setzen und genügend freien Speicher einplanen.
 
 ![Der Entwurf enthält Studio B mit In- und Out-Grenzen. Die Medienwahl entscheidet, was auf dem Zielrechner vorhanden sein muss.](bilder/portabel.png)
 
