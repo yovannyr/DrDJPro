@@ -14,6 +14,7 @@ export struct SectionJumpView {
 export component SectionJumpControl inherits HorizontalLayout {
     private property <bool> pending: (root.jump.deck-index == 0 ? SectionQueue.left.rows.length : SectionQueue.right.rows.length) > 0;
     in property <SectionJumpView> jump;
+    in property <bool> compact;
     in property <string> deck-label;
     callback select-target(int);
     callback arm();
@@ -22,7 +23,7 @@ export component SectionJumpControl inherits HorizontalLayout {
         if (show-actions) { actions.show(); } else { menu.show(); }
     }
     spacing: 3px; horizontal-stretch: 0;
-    if root.jump.status != "" : Text {
+    if !root.compact && root.jump.status != "" : Text {
         width: 94px; text: MessageText.display(root.jump.status); color: DjTheme.text-secondary;
         font-size: 10px; overflow: elide; vertical-alignment: center;
         accessible-role: text; accessible-label: root.deck-label + @tr(" bar jump status"); accessible-description: self.text;
@@ -30,9 +31,10 @@ export component SectionJumpControl inherits HorizontalLayout {
     LibraryButton {
         height: 20px; text: @tr("Bar jump"); active: root.jump.mark >= 0 || root.pending;
         accessible-label: root.deck-label + @tr(" choose next-bar jump target");
+        accessible-description: MessageText.display(root.jump.status);
         clicked => { root.open-menu(root.pending); }
     }
-    if root.jump.mark >= 0 || root.pending : LibraryButton {
+    if !root.compact && (root.jump.mark >= 0 || root.pending) : LibraryButton {
         height: 20px; text: @tr("Cancel"); accessible-label: root.deck-label + @tr(" cancel armed section jump");
         clicked => { root.cancel-jump(); }
     }

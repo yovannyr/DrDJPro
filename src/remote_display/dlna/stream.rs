@@ -83,30 +83,10 @@ impl Drop for Cast {
     }
 }
 
+mod lookup;
+
 fn program(name: &str) -> Result<Command> {
-    let exe = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    };
-    let path = std::env::var_os("PATH")
-        .and_then(|v| {
-            std::env::split_paths(&v)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join(&exe))
-                .find(|p| p.is_file())
-        })
-        .or_else(|| {
-            if cfg!(target_os = "macos") {
-                ["/opt/homebrew/bin", "/usr/local/bin"]
-                    .iter()
-                    .map(|p| std::path::Path::new(p).join(&exe))
-                    .find(|p| p.is_file())
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| format!("{name} required in PATH"))?;
+    let path = lookup::resolve(name)?;
     let mut cmd = Command::new(path);
     #[cfg(windows)]
     {

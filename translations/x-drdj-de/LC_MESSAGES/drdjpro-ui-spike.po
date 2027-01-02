@@ -7346,3 +7346,12 @@ msgstr "Original ein- oder ausschließen"
 
 msgid "Include prepared stems (local only)"
 msgstr "Vorbereitete Stems einbeziehen (nur lokal)"
+
+msgid "Startansicht"
+msgstr "Startansicht"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "Startansicht konnte nicht gespeichert werden."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Anzeigeleiste umschalten"

@@ -2,7 +2,11 @@
 
 Du möchtest beim nächsten Übergang den Refrain von B genau auf die Eins von A setzen? Beginne mit zwei vertrauten Aufnahmen und dem ersten Mix. Wenn du bereits auflegst, springe direkt zu deinem Thema. Jede Übung verlangt eine konkrete Entscheidung am Deck, am Kopfhörer oder in der Vorbereitung.
 
-**Für unterwegs** · [A5-Druckfassung herunterladen](Dr_DJ_Pro_Handbuch_A5.pdf) · [HTML-Einzeldatei herunterladen](https://raw.githubusercontent.com/yovannyr/DrDJPro/main/docs/handbuch/Dr_DJ_Pro_Handbuch.html). Speichere die HTML-Datei und öffne sie im Browser. Bilder und Kapitel sind darin eingebettet.
+**[Fluid als Startansicht](01-erster-mix.md)** · [Takt-Sprung und Wellenformen](02-decks-und-beatgrid.md) · [Visualizer auf dem Fernseher](08-audio-und-controller.md)
+
+**Für Version 0.6.0** · [Installation und Downloads](00-installation.md) · [Vorbereitete Stems nutzen](06-vorbereitung.md#vorbereitete-stems-auf-dem-intel-mac-nutzen) · [Steuerung auf Deck A und B](08-audio-und-controller.md#vorbereitete-stems-auf-deck-a-und-b-steuern)
+
+**Ältere Offline-Ausgaben** · PDF und HTML enthalten frühere Installationshinweise und Downloadlinks. Für die aktuellen Pakete gilt die Installationsanleitung oben. · [A5-Druckfassung herunterladen](Dr_DJ_Pro_Handbuch_A5.pdf) · [HTML-Einzeldatei herunterladen](https://raw.githubusercontent.com/yovannyr/DrDJPro/main/docs/handbuch/Dr_DJ_Pro_Handbuch.html). Speichere die HTML-Datei und öffne sie im Browser. Bilder und Kapitel sind darin eingebettet.
 
 Die Performance-Übungen zeigen die Windows-App vom 7. Dezember 2026. Die früheren Aufnahmen zeigen die Fassung vom 29. November 2026. Jedes der 13 Kapitel enthält eine Performance-Übung mit Bildschirmaufnahme und Prüfpunkt. Kapitel 1 ordnet die direkten Wege in der veröffentlichten Vorschau 0.1.0 RC1 zu. Für DVS, Stem-Werkzeuge, externe KI und getrenntes Vorhören stehen die jeweiligen Voraussetzungen bei der Funktion.
 

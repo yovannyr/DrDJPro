@@ -7346,3 +7346,12 @@ msgstr "Toggle full original"
 
 msgid "Include prepared stems (local only)"
 msgstr "Include prepared stems (local only)"
+
+msgid "Startansicht"
+msgstr "Startup view"
+
+msgid "Startansicht konnte nicht gespeichert werden."
+msgstr "Could not save the startup view."
+
+msgid "Anzeigeleiste umschalten"
+msgstr "Toggle display controls"

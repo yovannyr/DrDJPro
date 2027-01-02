@@ -71,6 +71,7 @@ mod scene_transcription;
 mod set_planner;
 mod set_timeline;
 mod source_monitor;
+mod startup_layout;
 mod stem_control;
 mod stem_diagnostics;
 mod sync_control;
@@ -257,6 +258,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = desktop_window()?;
     ui.window().set_maximized(true);
     language::wire(&ui);
+    startup_layout::wire(&ui);
     let updates = desktop_updates::Updates::wire(&ui);
     let weak = ui.as_weak();
     ui.on_quit_requested(move || {

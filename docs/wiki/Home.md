@@ -1,5 +1,9 @@
 # Dr. DJ Pro · Das Praxis-Handbuch
 
+In der [Fluid-Aktualisierung](https://github.com/yovannyr/DrDJPro/commit/af4a21f) stehen diese Funktionen zur Verfügung.
+
+**Fluid und Visualizer** · [Startansicht und Takt-Sprung](Decks-und-Mixer.md) · [Zweites Display und Fernseher](Controller-und-Anschluesse.md)
+
 Das illustrierte Handbuch begleitet dich vom ersten Soundcheck bis zur Planung und zum Export eines Sets. Die Kapitel enthalten Aufnahmen aus Dr. DJ Pro, Übungen und Signalbilder.
 
 **[Zum vollständigen Handbuch](../handbuch/README.md)** · [PDF für den Druck](../handbuch/Dr_DJ_Pro_Handbuch_A5.pdf) · [HTML für unterwegs](https://raw.githubusercontent.com/yovannyr/DrDJPro/main/docs/handbuch/Dr_DJ_Pro_Handbuch.html)

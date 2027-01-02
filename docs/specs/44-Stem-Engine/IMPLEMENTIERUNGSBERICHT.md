@@ -1,8 +1,34 @@
 # Spec 44 · Implementierungsbericht
 
-Stand 31.12.2026 · [Code bis H5-04a](https://github.com/yovannyr/DrDJPro/tree/09314bc35dedd355d65ea7d654a58f3ab5ba1882) · [Testgruppen und übersprungene Tests](TESTERGEBNISSE.json) · [GitHub-Commits](#github-commits)
+Implementierungsstand 31.12.2026 · Manuelle Teilabnahme ergänzt am 02.01.2027 · [Code bis H5-04a](https://github.com/yovannyr/DrDJPro/tree/09314bc35dedd355d65ea7d654a58f3ab5ba1882) · [Testgruppen und übersprungene Tests](TESTERGEBNISSE.json) · [GitHub-Commits](#github-commits)
 
 Der isolierte Branch enthält die Code- und Testarbeiten von H1-03 bis H5-04a. **H4 ist nicht abgenommen. Live-Stems bleiben offen und gesperrt.** Auch die abschließende Produktabnahme H5 steht aus. Neun der 14 Kriterien sind teilweise belegt. Bei fünf fehlt die eigentliche Zielmessung. Für keinen Live-Modus liegt eine Hardwarefreigabe vor.
+
+## Manuelle Teilabnahme unter Windows am 1. und 2. Januar 2027
+
+Die Rückmeldungen stammen vom Anwender am DN-MC4000 mit einem lokalen Entwicklungsbuild der Version 0.5.0. Die Tests begannen mit vorbereiteten Testdateien. Für die spätere Hörprobe lief der Build [3587a76](https://github.com/yovannyr/DrDJPro/commit/3587a765ff1ee488e6e31f266e6e2d6c012b59c7). Die Abnahme des installierten Releases auf den Zielgeräten steht aus. Die Kriterien und automatisierten Ergebnisse unten beschreiben den früheren Stand vom 31.12.2026.
+
+| Bereich | Beobachtung |
+| --- | --- |
+| Decks und MC4000 | Einzelne und alle Spuren stumm, fortlaufender Transport, unabhängige Decks, acht Pads und LED-Rückmeldung über Controller und Tastatur bestätigt. SHIFT, Bankwechsel und Rückkehr in den Stem-Modus erhielten den Zustand. |
+| Transport und Mischung | Positionssprünge, Loop, Reloop, Tempo mit und ohne Keylock, Kanal- und Crossfader ohne gemeldete Aussetzer. Umschaltungen, Pegel, Mehrfach-Solo, Delay, Reverb und Preset-Wiederherstellung funktionierten. |
+| Cache und Warteschlange | Bei fünf markierten Titeln drei Treffer und zwei erwartete Fehler ohne Extraktionsbackend. Die Wiedergabe blieb verfügbar. Aktives Paket beim Bereinigen erhalten, ungeschütztes Paket entfernt und separat wiederhergestellt. Nach Umbenennen und Verschieben wurde der unveränderte Inhalt erkannt. |
+| Neustart und Rückfall | Modus und Preset blieben erhalten. Ohne passendes Paket spielte das Original. On Load und Live blieben gesperrt. WAV-Export und Ablehnung eines bereits vorhandenen Zielordners wurden beobachtet. |
+| Kopfhörer | Bei einem Stereoausgang blieb der Master beim Stem-Cue-Versuch unverändert. Das getrennte Vorhören auf einem zweiten Ausgang ist offen. |
+
+### Hörprobe mit einer lokalen AAC-Datei im M4A-Container
+
+Für diese einzelne Aufnahme wurden vier Stems mit einem separaten Offline-Worker erzeugt. Die Modellgewichte, die Runtime und der Worker sind kein Bestandteil der Installer. Die Aufnahme und die Stems verbleiben lokal. Die Bewertung ist subjektiv und gilt für diese eine Aufnahme.
+
+- Gesang fast vollständig entfernt, Instrumente blieben erhalten. Isolierter Gesang mit Chor, Percussion, Bass und übrige Instrumente erhielten jeweils 8/10.
+- Beim Wechsel zwischen Original und unveränderter Mischung war kein Unterschied hörbar (10/10). Bei neutraler Mischung kann der Renderer den Originalpfad verwenden. Dieser Vergleich belegt für sich keine perfekte Rekonstruktion.
+- Drei Durchgänge mit wechselnden Pad-Kombinationen und synchronen LEDs erhielten 10/10. Keine hörbaren Aussetzer oder Knackser gemeldet. Die erweiterte Keylock-Hörprobe mit diesem Titel wurde vor Durchführung beendet.
+
+### Bekannte Grenzen für 0.6.0
+
+- **AAC-Timing.** Beim Testtitel übersprang FFmpeg 1.600 Anfangsframes pro Kanal, die der Deck-Decoder ausgab. Das entspricht 36,3 ms bei 44,1 kHz. Die Deck-Prüfung wies das Paket trotz erfolgreicher Dateiprüfung als „Not prepared“ zurück. Ein einmaliger, auf diese Aufnahme begrenzter Lauf mit `-ignore_editlist 1` lieferte 17.002.496 Frames je Stereospur und die Deck-Anzeige „Ready“. Die allgemeine Decoder-Abstimmung und die präzisere Fehlermeldung sind offen. Die Option ist keine allgemeine Empfehlung für andere Dateien.
+- **DENON-01.** Der Ausgabetakt blieb während der Abnahme zeitweise stehen. Der Entwicklungsbranch enthält eine Überwachung und einen begrenzten Wiederanlauf. Die spätere erfolgreiche Hörprobe ersetzt keinen reproduzierten Ausfall mit kontrollierter Wiederherstellung. Ein Langzeittest mit Gerätewechsel, getrenntem Vorhören und Pegelmessung bleibt offen.
+- **Freigaben.** Intel-MacBook Pro 2014, weitere Hardware und Audiotreiber, Modell- und Vertriebsrechte, repräsentativer Musikkorpus sowie Latenz-, Last- und Dauertests bleiben offen. Es gibt keine Freigabe für Live-Inferenz.
 
 ## Was sich heute einsetzen lässt
 
