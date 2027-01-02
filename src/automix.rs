@@ -581,7 +581,11 @@ pub fn compare_catalog_pair(a: &PairFeatures, b: &PairFeatures) -> PairCompariso
         }
     }
     PairComparison {
-        overall: (weight > 0.0).then(|| total / weight),
+        overall: if weight > 0.0 {
+            Some(total / weight)
+        } else {
+            None
+        },
         bpm,
         key,
         energy,

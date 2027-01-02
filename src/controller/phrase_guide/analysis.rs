@@ -100,7 +100,11 @@ fn similarity(a: &[f64; 8], b: &[f64; 8]) -> Option<f64> {
     let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let norms =
         (a.iter().map(|x| x * x).sum::<f64>() * b.iter().map(|x| x * x).sum::<f64>()).sqrt();
-    (norms > 1.).then(|| dot / norms)
+    if norms > 1. {
+        Some(dot / norms)
+    } else {
+        None
+    }
 }
 
 /// A metrical estimate alone does not establish a downbeat. Require repeated

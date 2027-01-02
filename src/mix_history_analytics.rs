@@ -1397,6 +1397,24 @@ impl Default for SessionReplayBuilder {
     }
 }
 
+/// Filter options for session queries (FR-023-007).
+#[derive(Debug, Clone, Default)]
+pub struct SessionFilter {
+    pub date_range_start: Option<SystemTime>, // Date range
+    pub date_range_end: Option<SystemTime>,   // Date range
+    pub genre: Option<String>,                // Genre filter
+    pub min_track_count: Option<u32>,         // Minimum track count
+    pub min_quality_score: Option<f32>,       // Minimum quality score (0-1)
+    pub venue: Option<String>,                // Venue filter
+    pub recording_status: Option<bool>,       // true=recorded, false=not recorded, None=any
+}
+
+fn epoch_seconds(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3437,22 +3455,4 @@ mod tests {
         }
         assert_eq!(analytics.active_sessions().len(), 3);
     }
-}
-
-/// Filter options for session queries (FR-023-007).
-#[derive(Debug, Clone, Default)]
-pub struct SessionFilter {
-    pub date_range_start: Option<SystemTime>, // Date range
-    pub date_range_end: Option<SystemTime>,   // Date range
-    pub genre: Option<String>,                // Genre filter
-    pub min_track_count: Option<u32>,         // Minimum track count
-    pub min_quality_score: Option<f32>,       // Minimum quality score (0-1)
-    pub venue: Option<String>,                // Venue filter
-    pub recording_status: Option<bool>,       // true=recorded, false=not recorded, None=any
-}
-
-fn epoch_seconds(time: SystemTime) -> u64 {
-    time.duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }

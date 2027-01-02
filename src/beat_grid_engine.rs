@@ -662,6 +662,26 @@ impl Default for PhaseAnalyzer {
     }
 }
 
+/// Ordered source-time key for waveform visualization, using IEEE total ordering.
+#[derive(Debug, Clone, Copy)]
+pub struct BeatTime(pub f64);
+impl PartialEq for BeatTime {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.total_cmp(&other.0).is_eq()
+    }
+}
+impl Eq for BeatTime {}
+impl PartialOrd for BeatTime {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for BeatTime {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -978,25 +998,5 @@ mod tests {
         assert_eq!(grid.events[0].time, 0.5);
         assert_eq!(grid.events[1].time, 1.0);
         assert_eq!(grid.events[2].time, 2.0);
-    }
-}
-
-/// Ordered source-time key for waveform visualization, using IEEE total ordering.
-#[derive(Debug, Clone, Copy)]
-pub struct BeatTime(pub f64);
-impl PartialEq for BeatTime {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.total_cmp(&other.0).is_eq()
-    }
-}
-impl Eq for BeatTime {}
-impl PartialOrd for BeatTime {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for BeatTime {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.0.total_cmp(&other.0)
     }
 }

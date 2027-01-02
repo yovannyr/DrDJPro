@@ -250,69 +250,6 @@ enum Work {
     Audition(Arc<Version>, u64),
     Save(Arc<Version>),
 }
-
-#[cfg(test)]
-mod qualification {
-    use super::*;
-    #[test]
-    fn d05_cue_relative_grid_and_free_frame_bounds_do_not_mutate_saved_slots() {
-        let ms = Duration::from_millis;
-        let rate = 48_000;
-        let last = rate as u64 * 2 - 1;
-        let grid = BeatGrid::new(120., Duration::ZERO).unwrap();
-        let mut slots = HotCues::default();
-        for i in 0..2 {
-            slots
-                .set(
-                    i,
-                    Some(HotCue::new(ms(1030), format!("cue {i}"), 0).unwrap()),
-                )
-                .unwrap();
-        }
-        let mut session = Session {
-            id: 1,
-            path: "track.wav".into(),
-            generation: 1,
-            revision: 0,
-            slots,
-            basis: Basis {
-                saved: Some(grid),
-                tempo: Some(grid),
-                grid: true,
-            },
-            info: Some(Info {
-                rate,
-                last,
-                version: Arc::new(Version::Digest([0; 32])),
-            }),
-            draft: None,
-            recent: Vec::new(),
-            wait_save: false,
-        };
-        session.choose_slot(1).unwrap();
-        session.choose_reference(0).unwrap();
-        session.step(frame(ms(1030), rate), 1).unwrap();
-        assert_eq!(
-            time(session.draft.as_ref().unwrap().position, rate),
-            ms(1155)
-        );
-        session.choose_reference(-1).unwrap();
-        session.step(frame(ms(1030), rate), 1).unwrap();
-        assert_eq!(
-            time(session.draft.as_ref().unwrap().position, rate),
-            ms(1125)
-        );
-        session.choose_reference(-2).unwrap();
-        for (at, direction, expected) in [(0, -1, 0), (last, 1, last)] {
-            session.step(at, direction).unwrap();
-            assert_eq!(session.draft.as_ref().unwrap().position, expected);
-        }
-        assert!(session.choose_reference(3).is_err());
-        for cue in &session.slots.slots()[..2] {
-            assert_eq!(cue.as_ref().unwrap().position(), ms(1030));
-        }
-    }
-}
 enum ResultData {
     Info(Info),
     Audio(PreviewClip),
@@ -822,6 +759,69 @@ impl AudioController {
             }
             Some(Err(e)) => s.publish(&ui, &e),
             None => (),
+        }
+    }
+}
+
+#[cfg(test)]
+mod qualification {
+    use super::*;
+    #[test]
+    fn d05_cue_relative_grid_and_free_frame_bounds_do_not_mutate_saved_slots() {
+        let ms = Duration::from_millis;
+        let rate = 48_000;
+        let last = rate as u64 * 2 - 1;
+        let grid = BeatGrid::new(120., Duration::ZERO).unwrap();
+        let mut slots = HotCues::default();
+        for i in 0..2 {
+            slots
+                .set(
+                    i,
+                    Some(HotCue::new(ms(1030), format!("cue {i}"), 0).unwrap()),
+                )
+                .unwrap();
+        }
+        let mut session = Session {
+            id: 1,
+            path: "track.wav".into(),
+            generation: 1,
+            revision: 0,
+            slots,
+            basis: Basis {
+                saved: Some(grid),
+                tempo: Some(grid),
+                grid: true,
+            },
+            info: Some(Info {
+                rate,
+                last,
+                version: Arc::new(Version::Digest([0; 32])),
+            }),
+            draft: None,
+            recent: Vec::new(),
+            wait_save: false,
+        };
+        session.choose_slot(1).unwrap();
+        session.choose_reference(0).unwrap();
+        session.step(frame(ms(1030), rate), 1).unwrap();
+        assert_eq!(
+            time(session.draft.as_ref().unwrap().position, rate),
+            ms(1155)
+        );
+        session.choose_reference(-1).unwrap();
+        session.step(frame(ms(1030), rate), 1).unwrap();
+        assert_eq!(
+            time(session.draft.as_ref().unwrap().position, rate),
+            ms(1125)
+        );
+        session.choose_reference(-2).unwrap();
+        for (at, direction, expected) in [(0, -1, 0), (last, 1, last)] {
+            session.step(at, direction).unwrap();
+            assert_eq!(session.draft.as_ref().unwrap().position, expected);
+        }
+        assert!(session.choose_reference(3).is_err());
+        for cue in &session.slots.slots()[..2] {
+            assert_eq!(cue.as_ref().unwrap().position(), ms(1030));
         }
     }
 }
